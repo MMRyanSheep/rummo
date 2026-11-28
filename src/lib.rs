@@ -17,7 +17,7 @@ use tracing::info;
 use abilities::ability_registry::AbilityRegistry;
 use events::{
     attact_event, block_drop_item_event, mining_event::MiningEvent, player_join_event,
-    player_leave_event, right_click_air_event,
+    player_leave_event, right_click_air_event, right_click_block_event,
 };
 use skills::mining::{self, MiningEffects};
 use skills::skill_manager::SkillManager;
@@ -63,6 +63,7 @@ impl Plugin for Rummo {
         attact_event::register(&context)?;
         block_drop_item_event::register(&context)?;
         right_click_air_event::register(&context, ability_registry)?;
+        right_click_block_event::register(&context)?;
         bossbar_scheduler::register(&context, &boss_bars);
         info!("rummo loaded");
         Ok(())
