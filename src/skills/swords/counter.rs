@@ -1,9 +1,6 @@
 //! Counter attack: a player holding a sword may negate a melee hit and send it back.
 
-const MAX_CHANCE: f64 = 0.30;
-/// The chance grows linearly from level 0 up to this level, then stays.
-const MAX_LEVEL: u32 = 1000;
-const REFLECT_CHANCE: f64 = 0.5;
+use super::config::CounterConfig;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Counter {
@@ -14,22 +11,33 @@ pub(crate) enum Counter {
 }
 
 /// Rolls a counter attack for a defender with this swords level.
-pub(crate) fn roll(level: u32) -> Option<Counter> {
-    outcome(level, fastrand::f64(), fastrand::f64())
+pub(crate) fn roll(config: &CounterConfig, level: u32) -> Option<Counter> {
+    outcome(
+        chance(config, level),
+        config.reflect_chance,
+        fastrand::f64(),
+        fastrand::f64(),
+    )
 }
 
-fn outcome(level: u32, counter_roll: f64, reflect_roll: f64) -> Option<Counter> {
-    if counter_roll >= chance(level) {
+fn outcome(
+    chance: f64,
+    reflect_chance: f64,
+    counter_roll: f64,
+    reflect_roll: f64,
+) -> Option<Counter> {
+    if counter_roll >= chance {
         None
-    } else if reflect_roll < REFLECT_CHANCE {
+    } else if reflect_roll < reflect_chance {
         Some(Counter::Reflected)
     } else {
         Some(Counter::Blocked)
     }
 }
 
-fn chance(level: u32) -> f64 {
-    MAX_CHANCE * f64::from(level.min(MAX_LEVEL)) / f64::from(MAX_LEVEL)
+/// Grows linearly from 0 at level 0 up to the configured level, then stays.
+fn chance(config: &CounterConfig, level: u32) -> f64 {
+    config.max_chance * f64::from(level.min(config.max_level)) / f64::from(config.max_level)
 }
 
 #[cfg(test)]
@@ -39,15 +47,16 @@ mod tests {
     #[test]
     fn chance_grows_linearly_to_30_percent_at_level_1000() {
         for (level, expected) in [(0, 0.0), (500, 0.15), (1000, 0.30), (u32::MAX, 0.30)] {
-            assert!((chance(level) - expected).abs() < 1e-9);
+            assert!((chance(&CounterConfig::default(), level) - expected).abs() < 1e-9);
         }
     }
 
     #[test]
-    fn reflects_half_of_the_countered_hits() {
-        assert_eq!(outcome(0, 0.0, 0.0), None);
-        assert_eq!(outcome(1000, 0.31, 0.0), None);
-        assert_eq!(outcome(1000, 0.29, 0.49), Some(Counter::Reflected));
-        assert_eq!(outcome(1000, 0.29, 0.5), Some(Counter::Blocked));
+    fn reflects_countered_hits_by_the_reflect_chance() {
+        assert_eq!(outcome(0.0, 0.5, 0.0, 0.0), None);
+        assert_eq!(outcome(0.3, 0.5, 0.31, 0.0), None);
+        assert_eq!(outcome(0.3, 0.5, 0.29, 0.49), Some(Counter::Reflected));
+        assert_eq!(outcome(0.3, 0.5, 0.29, 0.5), Some(Counter::Blocked));
+        assert_eq!(outcome(0.3, 0.0, 0.29, 0.0), Some(Counter::Blocked));
     }
 }

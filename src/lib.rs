@@ -21,6 +21,7 @@ use events::{
 };
 use skills::mining::{self, MiningEffects};
 use skills::skill_manager::SkillManager;
+use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
 use ui::{bossbar_manager::BossBarManager, bossbar_scheduler};
 
@@ -56,12 +57,13 @@ impl Plugin for Rummo {
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
+        let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         SkillManager::initialize(&context, boss_bars.clone())?;
         mining::register(mining_effects.clone())?;
         player_join_event::register(&context, mining_effects, boss_bars.clone())?;
         player_leave_event::register(&context, boss_bars.clone())?;
         mining_event.register(&context)?;
-        attact_event::register(&context)?;
+        attact_event::register(&context, swords_config)?;
         block_drop_item_event::register(&context)?;
         right_click_air_event::register(&context, ability_registry)?;
         right_click_block_event::register(&context)?;

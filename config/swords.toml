@@ -1,0 +1,19 @@
+# Counter attack: holding a sword, a player may negate a melee hit.
+[counter]
+# Chance to counter at max_level, from 0.0 to 1.0. It grows linearly from 0 at level 0.
+max_chance = 0.30
+# Swords level at which the chance stops growing. At least 1.
+max_level = 1000
+# Chance that a countered hit is also dealt back to the attacker, from 0.0 to 1.0.
+reflect_chance = 0.5
+
+# Rupture: sword hits may make a player bleed.
+[rupture]
+# Chance to rupture at max_level, from 0.15 (the level 1 chance) to 1.0.
+max_chance = 0.66
+# Health lost every tick at max_level, at least 0.1 (the level 1 damage).
+max_damage_per_tick = 0.3
+# Swords level at which chance and damage stop growing. At least 2.
+max_level = 900
+# How long the bleeding lasts, in ticks (20 ticks = 1 second). At least 1.
+duration_ticks = 60

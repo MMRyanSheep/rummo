@@ -1,3 +1,4 @@
+pub(crate) mod config;
 pub(crate) mod counter;
 pub(crate) mod effects;
 pub(crate) mod rupture_manager;

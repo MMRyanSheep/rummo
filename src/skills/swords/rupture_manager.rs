@@ -7,15 +7,12 @@ use pumpkin_plugin_api::common::GameMode;
 use pumpkin_plugin_api::scheduler::SchedulerExt;
 use pumpkin_plugin_api::{Context, Player, Server};
 
+use super::config::RuptureConfig;
 use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
 
-const MIN_CHANCE: f64 = 0.15;
-const MAX_CHANCE: f64 = 0.66;
-const MIN_DAMAGE_PER_TICK: f32 = 0.1;
-const MAX_DAMAGE_PER_TICK: f32 = 0.3;
-/// Chance and damage grow linearly from level 1 up to this level, then stay.
-const MAX_LEVEL: u32 = 900;
-const DURATION_TICKS: u32 = 20 * 3;
+/// Chance and damage at level 1.
+pub(super) const MIN_CHANCE: f64 = 0.15;
+pub(super) const MIN_DAMAGE_PER_TICK: f32 = 0.1;
 /// Bleeding never takes a player below this.
 const MIN_HEALTH: f32 = 1.0;
 
@@ -32,8 +29,8 @@ pub(crate) fn register(context: &Context) {
 }
 
 /// Rolls the rupture chance and starts or refreshes the target's bleeding.
-pub(crate) fn try_rupture(target: &Player, level: u32) {
-    if fastrand::f64() >= chance(level) {
+pub(crate) fn try_rupture(config: &RuptureConfig, target: &Player, level: u32) {
+    if fastrand::f64() >= chance(config, level) {
         return;
     }
     let target_id = player_uuid(target);
@@ -41,7 +38,8 @@ pub(crate) fn try_rupture(target: &Player, level: u32) {
     start(
         bleeding.get_or_insert_default(),
         target_id,
-        damage_per_tick(level),
+        damage_per_tick(config, level),
+        config.duration_ticks,
     );
 }
 
@@ -75,13 +73,18 @@ fn tick(server: &Server) {
 }
 
 /// Refreshes the duration without stacking, keeping the stronger damage.
-fn start(bleeding: &mut HashMap<u128, Bleed>, target_id: u128, damage_per_tick: f32) {
+fn start(
+    bleeding: &mut HashMap<u128, Bleed>,
+    target_id: u128,
+    damage_per_tick: f32,
+    duration_ticks: u32,
+) {
     let bleed = bleeding.entry(target_id).or_insert(Bleed {
         damage_per_tick,
-        remaining_ticks: DURATION_TICKS,
+        remaining_ticks: duration_ticks,
     });
     bleed.damage_per_tick = bleed.damage_per_tick.max(damage_per_tick);
-    bleed.remaining_ticks = DURATION_TICKS;
+    bleed.remaining_ticks = duration_ticks;
 }
 
 /// Spends one tick of every bleed, returning the damage due and dropping finished ones.
@@ -100,16 +103,17 @@ fn bleed_health(health: f32, damage: f32) -> f32 {
 }
 
 /// How far `level` is from level 1 to the level where rupture stops growing, from 0 to 1.
-fn growth(level: u32) -> f64 {
-    f64::from(level.clamp(1, MAX_LEVEL) - 1) / f64::from(MAX_LEVEL - 1)
+fn growth(config: &RuptureConfig, level: u32) -> f64 {
+    f64::from(level.clamp(1, config.max_level) - 1) / f64::from(config.max_level - 1)
 }
 
-fn chance(level: u32) -> f64 {
-    MIN_CHANCE + (MAX_CHANCE - MIN_CHANCE) * growth(level)
+fn chance(config: &RuptureConfig, level: u32) -> f64 {
+    MIN_CHANCE + (config.max_chance - MIN_CHANCE) * growth(config, level)
 }
 
-fn damage_per_tick(level: u32) -> f32 {
-    MIN_DAMAGE_PER_TICK + (MAX_DAMAGE_PER_TICK - MIN_DAMAGE_PER_TICK) * growth(level) as f32
+fn damage_per_tick(config: &RuptureConfig, level: u32) -> f32 {
+    MIN_DAMAGE_PER_TICK
+        + (config.max_damage_per_tick - MIN_DAMAGE_PER_TICK) * growth(config, level) as f32
 }
 
 #[cfg(test)]
@@ -118,23 +122,24 @@ mod tests {
 
     #[test]
     fn grows_linearly_until_level_900() {
+        let config = RuptureConfig::default();
         for (level, expected_chance, expected_damage) in
             [(1, 0.15, 0.1), (900, 0.66, 0.3), (u32::MAX, 0.66, 0.3)]
         {
-            assert!((chance(level) - expected_chance).abs() < 1e-9);
-            assert!((damage_per_tick(level) - expected_damage).abs() < 1e-6);
+            assert!((chance(&config, level) - expected_chance).abs() < 1e-9);
+            assert!((damage_per_tick(&config, level) - expected_damage).abs() < 1e-6);
         }
-        let step = chance(2) - chance(1);
-        assert!((chance(451) - chance(450) - step).abs() < 1e-9);
+        let step = chance(&config, 2) - chance(&config, 1);
+        assert!((chance(&config, 451) - chance(&config, 450) - step).abs() < 1e-9);
     }
 
     #[test]
     fn refreshes_without_stacking_and_expires() {
         let mut bleeding = HashMap::new();
-        start(&mut bleeding, 1, 0.3);
+        start(&mut bleeding, 1, 0.3, 3);
         assert_eq!(advance(&mut bleeding), [(1, 0.3)]);
-        start(&mut bleeding, 1, 0.1);
-        for _ in 0..DURATION_TICKS {
+        start(&mut bleeding, 1, 0.1, 3);
+        for _ in 0..3 {
             assert_eq!(advance(&mut bleeding), [(1, 0.3)]);
         }
         assert!(bleeding.is_empty());

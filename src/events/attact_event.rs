@@ -10,16 +10,19 @@ use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
 use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
 
-pub(crate) fn register(context: &Context) -> Result<()> {
-    context.register_event_handler(CombatAttack, EventPriority::Normal, true)?;
+pub(crate) fn register(context: &Context, swords: SwordsConfig) -> Result<()> {
+    context.register_event_handler(CombatAttack { swords }, EventPriority::Normal, true)?;
     Ok(())
 }
 
-struct CombatAttack;
+struct CombatAttack {
+    swords: SwordsConfig,
+}
 
 impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
     fn handle(
@@ -41,7 +44,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             .iter()
             .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
             && data.damager_id != data.entity_id
-            && let Some(counter) = roll_counter(defender)
+            && let Some(counter) = roll_counter(&self.swords.counter, defender)
         {
             data.cancelled = true;
             if counter == Counter::Reflected {
@@ -103,7 +106,11 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                         .iter()
                         .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
                     {
-                        swords::rupture_manager::try_rupture(target, skill.level);
+                        swords::rupture_manager::try_rupture(
+                            &self.swords.rupture,
+                            target,
+                            skill.level,
+                        );
                     }
                 }
                 Err(error) => {
@@ -131,13 +138,13 @@ fn attack_skill(stack: Option<&ItemStack>) -> Option<SkillType> {
 }
 
 /// Rolls the defender's counter attack, which needs a sword in the main hand.
-fn roll_counter(defender: &Player) -> Option<Counter> {
+fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Counter> {
     let stack = defender.get_item_in_hand(Hand::Right)?;
     if !stack.get_item().is_some_and(is_sword) {
         return None;
     }
     match SkillManager::get_skill(defender, SkillType::Swords) {
-        Ok(skill) => counter::roll(skill.level),
+        Ok(skill) => counter::roll(config, skill.level),
         Err(error) => {
             tracing::error!(defender_id = defender.as_entity().get_id(), %error, "Failed to read swords level for counter");
             None
