@@ -2,3 +2,6 @@
 /server
 /tools/*
 !/tools/run-server/
+/wiki/node_modules/
+/wiki/.vitepress/cache/
+/wiki/.vitepress/dist/
