@@ -22,7 +22,7 @@ pub(crate) fn activate_berserk(
     let Some(living) = player.as_entity().as_living() else {
         return Ok(false);
     };
-    println!("123");
+    //println!("123");
     let ability_id = AbilityId::Berserk;
     if let Some(remaining) =
         CooldownManager::start_cooldown(player, player_id, ability_id, definition)?
