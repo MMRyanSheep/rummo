@@ -21,6 +21,7 @@ use events::{
 };
 use skills::mining::{self, MiningEffects};
 use skills::skill_manager::SkillManager;
+use skills::swords::rupture_manager;
 use ui::{bossbar_manager::BossBarManager, bossbar_scheduler};
 
 pub use skills::skill_manager;
@@ -65,6 +66,7 @@ impl Plugin for Rummo {
         right_click_air_event::register(&context, ability_registry)?;
         right_click_block_event::register(&context)?;
         bossbar_scheduler::register(&context, &boss_bars);
+        rupture_manager::register(&context);
         info!("rummo loaded");
         Ok(())
     }

@@ -1,4 +1,5 @@
 pub(crate) mod effects;
+pub(crate) mod rupture_manager;
 
 use pumpkin_plugin_api::Item;
 

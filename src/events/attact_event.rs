@@ -79,6 +79,12 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             SkillType::Swords => match SkillManager::get_skill(attacker, SkillType::Swords) {
                 Ok(skill) => {
                     data.damage = swords::effects::add_bonus_damage(data.damage, skill.level);
+                    if let Some(target) = players
+                        .iter()
+                        .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
+                    {
+                        swords::rupture_manager::try_rupture(target, skill.level);
+                    }
                 }
                 Err(error) => {
                     tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
