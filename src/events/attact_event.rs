@@ -8,6 +8,7 @@ use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
 use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
 
 pub(crate) fn register(context: &Context) -> Result<()> {
@@ -75,6 +76,14 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                 }
                 data.damage = berserk::boost_damage(attacker, data.damage);
             }
+            SkillType::Swords => match SkillManager::get_skill(attacker, SkillType::Swords) {
+                Ok(skill) => {
+                    data.damage = swords::effects::add_bonus_damage(data.damage, skill.level);
+                }
+                Err(error) => {
+                    tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
+                }
+            },
             SkillType::Mining => {}
         }
         data
@@ -90,6 +99,7 @@ fn attack_skill(stack: Option<&ItemStack>) -> Option<SkillType> {
     match stack.get_item()? {
         Item::Air => Some(SkillType::Unarmed),
         item if is_axe(item) => Some(SkillType::Axes),
+        item if is_sword(item) => Some(SkillType::Swords),
         _ => None,
     }
 }

@@ -2,6 +2,7 @@ pub(crate) mod axes;
 mod experience;
 pub(crate) mod mining;
 pub mod skill_manager;
+pub(crate) mod swords;
 pub(crate) mod unarmed;
 
 /// Combat experience for one hit: one point per whole point of damage.

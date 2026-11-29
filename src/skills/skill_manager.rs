@@ -16,6 +16,7 @@ pub enum SkillType {
     Mining,
     Axes,
     Unarmed,
+    Swords,
 }
 
 impl SkillType {
@@ -24,6 +25,7 @@ impl SkillType {
             Self::Mining => "mining",
             Self::Axes => "axes",
             Self::Unarmed => "unarmed",
+            Self::Swords => "swords",
         }
     }
 
@@ -32,6 +34,7 @@ impl SkillType {
             "mining" => Some(Self::Mining),
             "axes" => Some(Self::Axes),
             "unarmed" => Some(Self::Unarmed),
+            "swords" => Some(Self::Swords),
             _ => None,
         }
     }
@@ -41,6 +44,7 @@ impl SkillType {
             Self::Mining => "skill.mining",
             Self::Axes => "skill.axes",
             Self::Unarmed => "skill.unarmed",
+            Self::Swords => "skill.swords",
         }
     }
 }

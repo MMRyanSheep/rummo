@@ -284,6 +284,7 @@ mod tests {
         for key in [
             SkillType::Mining.name_key(),
             SkillType::Axes.name_key(),
+            SkillType::Swords.name_key(),
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),
         ] {
