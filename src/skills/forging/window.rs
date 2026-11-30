@@ -198,8 +198,8 @@ impl ForgingSessions {
 
 /// Classifies a click in an open forging window in O(1) without host calls.
 pub(crate) fn classify_click(raw_slot: i16, click_type: ClickType) -> ClickAction {
-    if raw_slot < 0 {
-        return ClickAction::Allow;
+    if raw_slot > 26 {
+        return ClickAction::AllowAndRefresh;
     }
     let slot = raw_slot as usize;
     if INPUT_SLOTS.contains(&slot) {
@@ -327,10 +327,10 @@ impl ChestWindowTemplate {
             }
         }
         let inventory = Arc::new(gui.get_inventory());
+        player.open_gui(gui);
         if let Some(previous) = sessions.track(player_uuid(player), inventory) {
             return_input_items(player, &previous);
         }
-        player.open_gui(gui);
     }
 }
 

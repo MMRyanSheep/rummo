@@ -81,6 +81,7 @@ Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<n
 - Player-facing text lives in `config/lang/*.toml` (`en_us` and `zh_cn`, same keys and placeholders) and is rendered through `crate::i18n`; log messages, errors and code comments are English.
 
 ### Style
+- If this commit is done by you(any AI), please add "Co-Authored-By: Your modelname <noreply@your company> in commit message.
 - Do not make simple things complicated: If it's not obvious, it's not simple.
 - Copy the closest existing code: how it registers, handles errors and orders imports (std, external crates, then `crate`/`super`).
 - Name magic numbers as constants (see `FLUSH_INTERVAL_TICKS`, `HIDE_AFTER`). Tick values are written as `20 * seconds`.
