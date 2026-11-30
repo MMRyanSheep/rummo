@@ -6,9 +6,12 @@ use std::sync::{Arc, Mutex};
 use pumpkin_plugin_api::common::ClickType;
 use pumpkin_plugin_api::gui::Gui;
 use pumpkin_plugin_api::item_stack::DataComponentValue;
+use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
+use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::{Inventory, Item, ItemStack, Player, Screen};
 
+use super::repair;
 use crate::i18n;
 use crate::skills::skill_manager::player_uuid;
 
@@ -20,17 +23,35 @@ pub(crate) const CHEST_SIZE: usize = CHEST_ROWS * CHEST_COLUMNS;
 pub(crate) const FIRST_INPUT_SLOT: usize = 10;
 pub(crate) const SECOND_INPUT_SLOT: usize = 12;
 pub(crate) const OUTPUT_SLOT: usize = 16;
+pub(crate) const INPUT_SLOTS: [usize; 2] = [FIRST_INPUT_SLOT, SECOND_INPUT_SLOT];
 pub(crate) const RESERVED_SLOTS: [usize; 3] = [FIRST_INPUT_SLOT, SECOND_INPUT_SLOT, OUTPUT_SLOT];
 
 const WINDOW_TITLE_KEY: &str = "forging.window_title";
 const FILLER_COUNT: u8 = 1;
 const FILLER_NAME: &str = " ";
+const REFRESH_DELAY_TICKS: u64 = 1;
+const ANVIL_USE_SOUND: &str = "minecraft:block.anvil.use";
+const ANVIL_SOUND_VOLUME: f32 = 1.0;
+const ANVIL_SOUND_PITCH: f32 = 1.0;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ClickAction {
+    Allow,
+    AllowAndRefresh,
+    TakeOutput,
+    Cancel,
+}
+
+struct ForgingSession {
+    inventory: Arc<Inventory>,
+    refresh_scheduled: bool,
+}
 
 /// Tracks players who currently have a forging window open.
 #[derive(Default)]
 pub(crate) struct ForgingSessions {
     active_count: AtomicUsize,
-    open: Mutex<HashMap<u128, Inventory>>,
+    open: Mutex<HashMap<u128, ForgingSession>>,
 }
 
 impl ForgingSessions {
@@ -46,21 +67,124 @@ impl ForgingSessions {
             .contains_key(&uuid)
     }
 
-    fn track(&self, uuid: u128, inventory: Inventory) -> Option<Inventory> {
+    fn track(&self, uuid: u128, inventory: Arc<Inventory>) -> Option<Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
-        let previous = open.insert(uuid, inventory);
+        let previous = open
+            .insert(
+                uuid,
+                ForgingSession {
+                    inventory,
+                    refresh_scheduled: false,
+                },
+            )
+            .map(|session| session.inventory);
         self.active_count.store(open.len(), Ordering::Relaxed);
         previous
     }
 
-    fn take(&self, uuid: u128) -> Option<Inventory> {
+    fn take(&self, uuid: u128) -> Option<Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
-        let removed = open.remove(&uuid);
+        let removed = open.remove(&uuid).map(|session| session.inventory);
         self.active_count.store(open.len(), Ordering::Relaxed);
         removed
     }
 
-    /// Closes a tracked forging session and returns any items left in the reserved slots.
+    fn inventory(&self, uuid: u128) -> Option<Arc<Inventory>> {
+        self.open
+            .lock()
+            .expect("forging sessions lock")
+            .get(&uuid)
+            .map(|session| Arc::clone(&session.inventory))
+    }
+
+    /// Schedules a deduplicated next-tick refresh of the output preview slot.
+    pub(crate) fn schedule_refresh(self: &Arc<Self>, uuid: u128) {
+        let should_schedule = {
+            let mut open = self.open.lock().expect("forging sessions lock");
+            if let Some(session) = open.get_mut(&uuid)
+                && !session.refresh_scheduled
+            {
+                session.refresh_scheduled = true;
+                true
+            } else {
+                false
+            }
+        };
+        if !should_schedule {
+            return;
+        }
+        let sessions = Arc::clone(self);
+        schedule_delayed_task(REFRESH_DELAY_TICKS, move |_server| {
+            sessions.refresh_preview(uuid);
+        });
+    }
+
+    fn refresh_preview(&self, uuid: u128) {
+        let inventory = {
+            let mut open = self.open.lock().expect("forging sessions lock");
+            let Some(session) = open.get_mut(&uuid) else {
+                return;
+            };
+            session.refresh_scheduled = false;
+            Arc::clone(&session.inventory)
+        };
+        let preview = match (
+            inventory.get_item(FIRST_INPUT_SLOT as u32),
+            inventory.get_item(SECOND_INPUT_SLOT as u32),
+        ) {
+            (Some(first), Some(second)) => repair::plan_repair(&first, &second)
+                .map(|plan| repair::build_repaired_stack(&first, plan.new_damage)),
+            _ => None,
+        };
+        inventory.set_item(OUTPUT_SLOT as u32, preview);
+    }
+
+    /// Re-validates the live input slots, consumes inputs, and gives the repaired tool to the player.
+    pub(crate) fn take_output(&self, player: &Player, uuid: u128) {
+        let Some(inventory) = self.inventory(uuid) else {
+            return;
+        };
+        let (Some(first), Some(second)) = (
+            inventory.get_item(FIRST_INPUT_SLOT as u32),
+            inventory.get_item(SECOND_INPUT_SLOT as u32),
+        ) else {
+            inventory.set_item(OUTPUT_SLOT as u32, None);
+            return;
+        };
+        let Some(plan) = repair::plan_repair(&first, &second) else {
+            inventory.set_item(OUTPUT_SLOT as u32, None);
+            return;
+        };
+        let storage = player.get_inventory().as_inventory();
+        let Some(target_slot) =
+            (0..storage.get_size()).find(|&index| storage.get_item(index).is_none())
+        else {
+            return;
+        };
+        let repaired = repair::build_repaired_stack(&first, plan.new_damage);
+        let remaining = second.get_count().saturating_sub(plan.consumed);
+
+        // Consume inputs before granting the output so a re-entrant click cannot duplicate items.
+        inventory.set_item(FIRST_INPUT_SLOT as u32, None);
+        if remaining == 0 {
+            inventory.set_item(SECOND_INPUT_SLOT as u32, None);
+        } else {
+            second.set_count(remaining);
+            inventory.set_item(SECOND_INPUT_SLOT as u32, Some(second));
+        }
+        inventory.set_item(OUTPUT_SLOT as u32, None);
+        storage.set_item(target_slot, Some(repaired));
+
+        player.get_world().play_custom_sound(
+            ANVIL_USE_SOUND,
+            SoundCategory::Blocks,
+            player.get_position(),
+            ANVIL_SOUND_VOLUME,
+            ANVIL_SOUND_PITCH,
+        );
+    }
+
+    /// Closes a tracked forging session, clears the preview slot, and returns input items.
     pub(crate) fn close_for_player(&self, player: &Player) {
         if !self.has_active() {
             return;
@@ -68,31 +192,52 @@ impl ForgingSessions {
         let Some(inventory) = self.take(player_uuid(player)) else {
             return;
         };
-        return_reserved_items(player, &inventory);
+        return_input_items(player, &inventory);
     }
 }
 
-pub(crate) fn should_cancel_click(raw_slot: i16, click_type: ClickType) -> bool {
+/// Classifies a click in an open forging window in O(1) without host calls.
+pub(crate) fn classify_click(raw_slot: i16, click_type: ClickType) -> ClickAction {
     if raw_slot < 0 {
-        return false;
+        return ClickAction::Allow;
     }
     let slot = raw_slot as usize;
-    if slot < CHEST_SIZE {
-        !RESERVED_SLOTS.contains(&slot) || click_type == ClickType::DoubleClick
-    } else {
-        matches!(
+    if INPUT_SLOTS.contains(&slot) {
+        if click_type == ClickType::DoubleClick {
+            ClickAction::Cancel
+        } else {
+            ClickAction::AllowAndRefresh
+        }
+    } else if slot == OUTPUT_SLOT {
+        if matches!(
+            click_type,
+            ClickType::Left | ClickType::Right | ClickType::ShiftLeft | ClickType::ShiftRight
+        ) {
+            ClickAction::TakeOutput
+        } else {
+            ClickAction::Cancel
+        }
+    } else if slot < CHEST_SIZE
+        || matches!(
             click_type,
             ClickType::ShiftLeft | ClickType::ShiftRight | ClickType::DoubleClick
         )
+    {
+        ClickAction::Cancel
+    } else {
+        ClickAction::Allow
     }
 }
 
-fn return_reserved_items(player: &Player, window_inventory: &Inventory) {
+fn return_input_items(player: &Player, window_inventory: &Inventory) {
+    // Discard the virtual preview slot so players cannot duplicate outputs on close.
+    window_inventory.set_item(OUTPUT_SLOT as u32, None);
+
     let storage = player.get_inventory().as_inventory();
     let storage_size = storage.get_size();
     let mut next_slot = 0;
 
-    for &slot in &RESERVED_SLOTS {
+    for &slot in &INPUT_SLOTS {
         let Some(stack) = window_inventory.remove_item(slot as u32) else {
             continue;
         };
@@ -181,9 +326,9 @@ impl ChestWindowTemplate {
                 gui.set_item(slot as u32, item.instantiate());
             }
         }
-        let inventory = gui.get_inventory();
+        let inventory = Arc::new(gui.get_inventory());
         if let Some(previous) = sessions.track(player_uuid(player), inventory) {
-            return_reserved_items(player, &previous);
+            return_input_items(player, &previous);
         }
         player.open_gui(gui);
     }
@@ -230,23 +375,81 @@ mod tests {
     }
 
     #[test]
-    fn click_rules_protect_filler_panes_and_allow_reserved_slots() {
-        assert!(!should_cancel_click(-999, ClickType::Left));
+    fn classifies_input_output_filler_and_player_clicks() {
+        assert_eq!(classify_click(-999, ClickType::Left), ClickAction::Allow);
 
         for slot in 0..CHEST_SIZE as i16 {
-            let reserved = RESERVED_SLOTS.contains(&(slot as usize));
-            assert_eq!(should_cancel_click(slot, ClickType::Left), !reserved);
-            assert_eq!(should_cancel_click(slot, ClickType::Right), !reserved);
-            assert_eq!(should_cancel_click(slot, ClickType::ShiftLeft), !reserved);
-            assert_eq!(should_cancel_click(slot, ClickType::NumberKey), !reserved);
-            assert!(should_cancel_click(slot, ClickType::DoubleClick));
+            let index = slot as usize;
+            if INPUT_SLOTS.contains(&index) {
+                assert_eq!(
+                    classify_click(slot, ClickType::Left),
+                    ClickAction::AllowAndRefresh
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::Right),
+                    ClickAction::AllowAndRefresh
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::ShiftLeft),
+                    ClickAction::AllowAndRefresh
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::NumberKey),
+                    ClickAction::AllowAndRefresh
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::DoubleClick),
+                    ClickAction::Cancel
+                );
+            } else if index == OUTPUT_SLOT {
+                assert_eq!(
+                    classify_click(slot, ClickType::Left),
+                    ClickAction::TakeOutput
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::Right),
+                    ClickAction::TakeOutput
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::ShiftLeft),
+                    ClickAction::TakeOutput
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::ShiftRight),
+                    ClickAction::TakeOutput
+                );
+                assert_eq!(
+                    classify_click(slot, ClickType::NumberKey),
+                    ClickAction::Cancel
+                );
+                assert_eq!(classify_click(slot, ClickType::Drop), ClickAction::Cancel);
+                assert_eq!(
+                    classify_click(slot, ClickType::DoubleClick),
+                    ClickAction::Cancel
+                );
+            } else {
+                assert_eq!(classify_click(slot, ClickType::Left), ClickAction::Cancel);
+                assert_eq!(
+                    classify_click(slot, ClickType::ShiftLeft),
+                    ClickAction::Cancel
+                );
+            }
         }
 
-        assert!(!should_cancel_click(27, ClickType::Left));
-        assert!(!should_cancel_click(27, ClickType::Right));
-        assert!(!should_cancel_click(27, ClickType::NumberKey));
-        assert!(should_cancel_click(27, ClickType::ShiftLeft));
-        assert!(should_cancel_click(27, ClickType::ShiftRight));
-        assert!(should_cancel_click(27, ClickType::DoubleClick));
+        assert_eq!(classify_click(27, ClickType::Left), ClickAction::Allow);
+        assert_eq!(classify_click(27, ClickType::Right), ClickAction::Allow);
+        assert_eq!(classify_click(27, ClickType::NumberKey), ClickAction::Allow);
+        assert_eq!(
+            classify_click(27, ClickType::ShiftLeft),
+            ClickAction::Cancel
+        );
+        assert_eq!(
+            classify_click(27, ClickType::ShiftRight),
+            ClickAction::Cancel
+        );
+        assert_eq!(
+            classify_click(27, ClickType::DoubleClick),
+            ClickAction::Cancel
+        );
     }
 }

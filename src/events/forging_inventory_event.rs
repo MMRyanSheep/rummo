@@ -3,10 +3,10 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{
     EventData, EventHandler, EventPriority, InventoryClickEvent, InventoryCloseEvent,
 };
-use pumpkin_plugin_api::{Context, Result, Screen, Server};
+use pumpkin_plugin_api::{Context, Item, ItemStackExt, Result, Screen, Server};
 
 use crate::skills::forging::ForgingSessions;
-use crate::skills::forging::window::should_cancel_click;
+use crate::skills::forging::window::{ClickAction, classify_click};
 use crate::skills::skill_manager::player_uuid;
 
 pub(crate) fn register(context: &Context, sessions: Arc<ForgingSessions>) -> Result<()> {
@@ -41,10 +41,24 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
         {
             return data;
         }
-        if self.sessions.is_open(player_uuid(&data.player))
-            && should_cancel_click(data.raw_slot, data.click_type)
-        {
-            data.cancelled = true;
+        let uuid = player_uuid(&data.player);
+        if !self.sessions.is_open(uuid) {
+            return data;
+        }
+        match classify_click(data.raw_slot, data.click_type) {
+            ClickAction::Allow => {}
+            ClickAction::AllowAndRefresh => self.sessions.schedule_refresh(uuid),
+            ClickAction::TakeOutput => {
+                data.cancelled = true;
+                if data
+                    .cursor
+                    .as_ref()
+                    .is_none_or(|stack| stack.get_item() == Some(Item::Air))
+                {
+                    self.sessions.take_output(&data.player, uuid);
+                }
+            }
+            ClickAction::Cancel => data.cancelled = true,
         }
         data
     }

@@ -7,7 +7,7 @@ fn main() {
     match run() {
         Ok(status) => process::exit(status.code().unwrap_or(1)),
         Err(error) => {
-            //eprintln!("{error}");
+            eprintln!("{error}");
             process::exit(1);
         }
     }
