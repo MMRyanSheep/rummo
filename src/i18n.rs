@@ -284,7 +284,10 @@ mod tests {
         for key in [
             SkillType::Mining.name_key(),
             SkillType::Axes.name_key(),
+            SkillType::Unarmed.name_key(),
             SkillType::Swords.name_key(),
+            SkillType::Forging.name_key(),
+            "forging.window_title",
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),
         ] {

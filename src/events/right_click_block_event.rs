@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::common::{GameMode, Hand};
 use pumpkin_plugin_api::events::{
     EventData, EventHandler, EventPriority, InteractAction, PlayerInteractEvent,
@@ -9,6 +11,7 @@ use pumpkin_plugin_api::{BlockType, Context, IntoBlockKey, Item, ItemStackExt, R
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
+use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
 use crate::skills::skill_manager::player_uuid;
 
 // Played by name: Pumpkin's host traps on every `play_sound` enum value.
@@ -17,28 +20,49 @@ const CRACK_SOUND: &str = "minecraft:block.sniffer_egg.crack";
 const CRACK_VOLUME: f32 = 1.0;
 const CRACK_PITCH: f32 = 1.0;
 
-pub(crate) fn register(context: &Context) -> Result<()> {
-    context.register_event_handler(RightClickBlock, EventPriority::Normal, true)?;
+pub(crate) fn register(
+    context: &Context,
+    forging_window: Arc<ChestWindowTemplate>,
+    forging_sessions: Arc<ForgingSessions>,
+) -> Result<()> {
+    context.register_event_handler(
+        RightClickBlock {
+            forging_window,
+            forging_sessions,
+        },
+        EventPriority::Normal,
+        true,
+    )?;
     Ok(())
 }
 
-struct RightClickBlock;
+struct RightClickBlock {
+    forging_window: Arc<ChestWindowTemplate>,
+    forging_sessions: Arc<ForgingSessions>,
+}
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
     fn handle(
         &self,
         _server: Server,
-        data: EventData<PlayerInteractEvent>,
+        mut data: EventData<PlayerInteractEvent>,
     ) -> EventData<PlayerInteractEvent> {
         if data.cancelled || data.action != InteractAction::RightClickBlock {
+            return data;
+        }
+        let Some(block_type) = BlockType::from_registry_key(&data.block) else {
+            return data;
+        };
+        if block_type == BlockType::IronBlock {
+            self.forging_window
+                .open(&data.player, &self.forging_sessions);
+            data.cancelled = true;
             return data;
         }
         let Some(position) = data.clicked_pos else {
             return data;
         };
-        let Some(cracked) =
-            BlockType::from_registry_key(&data.block).and_then(block_cracker::cracked_variant)
-        else {
+        let Some(cracked) = block_cracker::cracked_variant(block_type) else {
             return data;
         };
         let player = &data.player;

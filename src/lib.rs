@@ -16,9 +16,10 @@ use tracing::info;
 
 use abilities::ability_registry::AbilityRegistry;
 use events::{
-    attact_event, block_drop_item_event, mining_event::MiningEvent, player_join_event,
-    player_leave_event, right_click_air_event, right_click_block_event,
+    attact_event, block_drop_item_event, forging_inventory_event, mining_event::MiningEvent,
+    player_join_event, player_leave_event, right_click_air_event, right_click_block_event,
 };
+use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::mining::{self, MiningEffects};
 use skills::skill_manager::SkillManager;
 use skills::swords::config::SwordsConfig;
@@ -58,15 +59,18 @@ impl Plugin for Rummo {
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
+        let forging_window = Arc::new(ChestWindowTemplate::forging());
+        let forging_sessions = Arc::new(ForgingSessions::default());
         SkillManager::initialize(&context, boss_bars.clone())?;
         mining::register(mining_effects.clone())?;
         player_join_event::register(&context, mining_effects, boss_bars.clone())?;
-        player_leave_event::register(&context, boss_bars.clone())?;
+        player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone())?;
         mining_event.register(&context)?;
         attact_event::register(&context, swords_config)?;
         block_drop_item_event::register(&context)?;
         right_click_air_event::register(&context, ability_registry)?;
-        right_click_block_event::register(&context)?;
+        right_click_block_event::register(&context, forging_window, forging_sessions.clone())?;
+        forging_inventory_event::register(&context, forging_sessions)?;
         bossbar_scheduler::register(&context, &boss_bars);
         rupture_manager::register(&context);
         info!("rummo loaded");

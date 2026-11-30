@@ -6,9 +6,13 @@ mining = "Mining"
 axes = "Axes"
 unarmed = "Unarmed"
 swords = "Swords"
+forging = "Forging"
 # Shown by the skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
+
+[forging]
+window_title = "Forging"
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
