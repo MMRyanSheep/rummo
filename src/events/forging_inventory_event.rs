@@ -47,7 +47,20 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
         }
         match classify_click(data.raw_slot, data.click_type) {
             ClickAction::Allow => {}
-            ClickAction::AllowAndRefresh => self.sessions.schedule_refresh(uuid),
+            ClickAction::ShiftFromPlayer => {
+                let Some(clicked) = data.clicked_item.as_ref() else {
+                    return data;
+                };
+                let item = clicked.get_item();
+                if item == Some(Item::Air) {
+                    return data;
+                }
+                if item == Some(Item::LightGrayStainedGlassPane)
+                    || !self.sessions.has_empty_input_slot(uuid)
+                {
+                    data.cancelled = true;
+                }
+            }
             ClickAction::TakeOutput => {
                 data.cancelled = true;
                 if data

@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex};
 use pumpkin_plugin_api::common::ClickType;
 use pumpkin_plugin_api::gui::Gui;
 use pumpkin_plugin_api::item_stack::DataComponentValue;
-use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::{Inventory, Item, ItemStack, Player, Screen};
 
-use super::repair;
+use super::repair::{self, RepairPlan};
+use super::{ForgingOperation, classify_operation};
 use crate::i18n;
 use crate::skills::skill_manager::player_uuid;
 
@@ -29,7 +29,6 @@ pub(crate) const RESERVED_SLOTS: [usize; 3] = [FIRST_INPUT_SLOT, SECOND_INPUT_SL
 const WINDOW_TITLE_KEY: &str = "forging.window_title";
 const FILLER_COUNT: u8 = 1;
 const FILLER_NAME: &str = " ";
-const REFRESH_DELAY_TICKS: u64 = 1;
 const ANVIL_USE_SOUND: &str = "minecraft:block.anvil.use";
 const ANVIL_SOUND_VOLUME: f32 = 1.0;
 const ANVIL_SOUND_PITCH: f32 = 1.0;
@@ -37,21 +36,16 @@ const ANVIL_SOUND_PITCH: f32 = 1.0;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ClickAction {
     Allow,
-    AllowAndRefresh,
+    ShiftFromPlayer,
     TakeOutput,
     Cancel,
-}
-
-struct ForgingSession {
-    inventory: Arc<Inventory>,
-    refresh_scheduled: bool,
 }
 
 /// Tracks players who currently have a forging window open.
 #[derive(Default)]
 pub(crate) struct ForgingSessions {
     active_count: AtomicUsize,
-    open: Mutex<HashMap<u128, ForgingSession>>,
+    open: Mutex<HashMap<u128, Arc<Inventory>>>,
 }
 
 impl ForgingSessions {
@@ -69,22 +63,14 @@ impl ForgingSessions {
 
     fn track(&self, uuid: u128, inventory: Arc<Inventory>) -> Option<Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
-        let previous = open
-            .insert(
-                uuid,
-                ForgingSession {
-                    inventory,
-                    refresh_scheduled: false,
-                },
-            )
-            .map(|session| session.inventory);
+        let previous = open.insert(uuid, inventory);
         self.active_count.store(open.len(), Ordering::Relaxed);
         previous
     }
 
     fn take(&self, uuid: u128) -> Option<Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
-        let removed = open.remove(&uuid).map(|session| session.inventory);
+        let removed = open.remove(&uuid);
         self.active_count.store(open.len(), Ordering::Relaxed);
         removed
     }
@@ -94,52 +80,10 @@ impl ForgingSessions {
             .lock()
             .expect("forging sessions lock")
             .get(&uuid)
-            .map(|session| Arc::clone(&session.inventory))
+            .cloned()
     }
 
-    /// Schedules a deduplicated next-tick refresh of the output preview slot.
-    pub(crate) fn schedule_refresh(self: &Arc<Self>, uuid: u128) {
-        let should_schedule = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            if let Some(session) = open.get_mut(&uuid)
-                && !session.refresh_scheduled
-            {
-                session.refresh_scheduled = true;
-                true
-            } else {
-                false
-            }
-        };
-        if !should_schedule {
-            return;
-        }
-        let sessions = Arc::clone(self);
-        schedule_delayed_task(REFRESH_DELAY_TICKS, move |_server| {
-            sessions.refresh_preview(uuid);
-        });
-    }
-
-    fn refresh_preview(&self, uuid: u128) {
-        let inventory = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            let Some(session) = open.get_mut(&uuid) else {
-                return;
-            };
-            session.refresh_scheduled = false;
-            Arc::clone(&session.inventory)
-        };
-        let preview = match (
-            inventory.get_item(FIRST_INPUT_SLOT as u32),
-            inventory.get_item(SECOND_INPUT_SLOT as u32),
-        ) {
-            (Some(first), Some(second)) => repair::plan_repair(&first, &second)
-                .map(|plan| repair::build_repaired_stack(&first, plan.new_damage)),
-            _ => None,
-        };
-        inventory.set_item(OUTPUT_SLOT as u32, preview);
-    }
-
-    /// Re-validates the live input slots, consumes inputs, and gives the repaired tool to the player.
+    /// Classifies the live input slots and executes the matching forging operation.
     pub(crate) fn take_output(&self, player: &Player, uuid: u128) {
         let Some(inventory) = self.inventory(uuid) else {
             return;
@@ -148,43 +92,29 @@ impl ForgingSessions {
             inventory.get_item(FIRST_INPUT_SLOT as u32),
             inventory.get_item(SECOND_INPUT_SLOT as u32),
         ) else {
-            inventory.set_item(OUTPUT_SLOT as u32, None);
             return;
         };
-        let Some(plan) = repair::plan_repair(&first, &second) else {
-            inventory.set_item(OUTPUT_SLOT as u32, None);
+        let Some(operation) = classify_operation(&first, &second) else {
             return;
         };
-        let storage = player.get_inventory().as_inventory();
-        let Some(target_slot) =
-            (0..storage.get_size()).find(|&index| storage.get_item(index).is_none())
-        else {
-            return;
-        };
-        let repaired = repair::build_repaired_stack(&first, plan.new_damage);
-        let remaining = second.get_count().saturating_sub(plan.consumed);
-
-        // Consume inputs before granting the output so a re-entrant click cannot duplicate items.
-        inventory.set_item(FIRST_INPUT_SLOT as u32, None);
-        if remaining == 0 {
-            inventory.set_item(SECOND_INPUT_SLOT as u32, None);
-        } else {
-            second.set_count(remaining);
-            inventory.set_item(SECOND_INPUT_SLOT as u32, Some(second));
+        match operation {
+            ForgingOperation::ItemRepair(plan) => {
+                execute_item_repair(player, &inventory, &first, second, plan);
+            }
         }
-        inventory.set_item(OUTPUT_SLOT as u32, None);
-        storage.set_item(target_slot, Some(repaired));
-
-        player.get_world().play_custom_sound(
-            ANVIL_USE_SOUND,
-            SoundCategory::Blocks,
-            player.get_position(),
-            ANVIL_SOUND_VOLUME,
-            ANVIL_SOUND_PITCH,
-        );
     }
 
-    /// Closes a tracked forging session, clears the preview slot, and returns input items.
+    /// Returns whether at least one forging input slot is empty.
+    pub(crate) fn has_empty_input_slot(&self, uuid: u128) -> bool {
+        let Some(inventory) = self.inventory(uuid) else {
+            return false;
+        };
+        INPUT_SLOTS
+            .iter()
+            .any(|&slot| inventory.get_item(slot as u32).is_none())
+    }
+
+    /// Closes a tracked forging session and returns input items.
     pub(crate) fn close_for_player(&self, player: &Player) {
         if !self.has_active() {
             return;
@@ -196,17 +126,52 @@ impl ForgingSessions {
     }
 }
 
+fn execute_item_repair(
+    player: &Player,
+    inventory: &Inventory,
+    first: &ItemStack,
+    second: ItemStack,
+    plan: RepairPlan,
+) {
+    let storage = player.get_inventory().as_inventory();
+    let Some(target_slot) =
+        (0..storage.get_size()).find(|&index| storage.get_item(index).is_none())
+    else {
+        return;
+    };
+    let repaired = repair::build_repaired_stack(first, plan.new_damage);
+    let remaining = second.get_count().saturating_sub(plan.consumed);
+
+    // Consume inputs before granting the output so a re-entrant click cannot duplicate items.
+    inventory.set_item(FIRST_INPUT_SLOT as u32, None);
+    if remaining == 0 {
+        inventory.set_item(SECOND_INPUT_SLOT as u32, None);
+    } else {
+        second.set_count(remaining);
+        inventory.set_item(SECOND_INPUT_SLOT as u32, Some(second));
+    }
+    storage.set_item(target_slot, Some(repaired));
+
+    player.get_world().play_custom_sound(
+        ANVIL_USE_SOUND,
+        SoundCategory::Blocks,
+        player.get_position(),
+        ANVIL_SOUND_VOLUME,
+        ANVIL_SOUND_PITCH,
+    );
+}
+
 /// Classifies a click in an open forging window in O(1) without host calls.
 pub(crate) fn classify_click(raw_slot: i16, click_type: ClickType) -> ClickAction {
-    if raw_slot > 26 {
-        return ClickAction::AllowAndRefresh;
+    if raw_slot < 0 {
+        return ClickAction::Allow;
     }
     let slot = raw_slot as usize;
     if INPUT_SLOTS.contains(&slot) {
         if click_type == ClickType::DoubleClick {
             ClickAction::Cancel
         } else {
-            ClickAction::AllowAndRefresh
+            ClickAction::Allow
         }
     } else if slot == OUTPUT_SLOT {
         if matches!(
@@ -217,20 +182,16 @@ pub(crate) fn classify_click(raw_slot: i16, click_type: ClickType) -> ClickActio
         } else {
             ClickAction::Cancel
         }
-    } else if slot < CHEST_SIZE
-        || matches!(
-            click_type,
-            ClickType::ShiftLeft | ClickType::ShiftRight | ClickType::DoubleClick
-        )
-    {
+    } else if slot < CHEST_SIZE || click_type == ClickType::DoubleClick {
         ClickAction::Cancel
+    } else if matches!(click_type, ClickType::ShiftLeft | ClickType::ShiftRight) {
+        ClickAction::ShiftFromPlayer
     } else {
         ClickAction::Allow
     }
 }
 
 fn return_input_items(player: &Player, window_inventory: &Inventory) {
-    // Discard the virtual preview slot so players cannot duplicate outputs on close.
     window_inventory.set_item(OUTPUT_SLOT as u32, None);
 
     let storage = player.get_inventory().as_inventory();
@@ -381,21 +342,15 @@ mod tests {
         for slot in 0..CHEST_SIZE as i16 {
             let index = slot as usize;
             if INPUT_SLOTS.contains(&index) {
-                assert_eq!(
-                    classify_click(slot, ClickType::Left),
-                    ClickAction::AllowAndRefresh
-                );
-                assert_eq!(
-                    classify_click(slot, ClickType::Right),
-                    ClickAction::AllowAndRefresh
-                );
+                assert_eq!(classify_click(slot, ClickType::Left), ClickAction::Allow);
+                assert_eq!(classify_click(slot, ClickType::Right), ClickAction::Allow);
                 assert_eq!(
                     classify_click(slot, ClickType::ShiftLeft),
-                    ClickAction::AllowAndRefresh
+                    ClickAction::Allow
                 );
                 assert_eq!(
                     classify_click(slot, ClickType::NumberKey),
-                    ClickAction::AllowAndRefresh
+                    ClickAction::Allow
                 );
                 assert_eq!(
                     classify_click(slot, ClickType::DoubleClick),
@@ -441,11 +396,11 @@ mod tests {
         assert_eq!(classify_click(27, ClickType::NumberKey), ClickAction::Allow);
         assert_eq!(
             classify_click(27, ClickType::ShiftLeft),
-            ClickAction::Cancel
+            ClickAction::ShiftFromPlayer
         );
         assert_eq!(
             classify_click(27, ClickType::ShiftRight),
-            ClickAction::Cancel
+            ClickAction::ShiftFromPlayer
         );
         assert_eq!(
             classify_click(27, ClickType::DoubleClick),
