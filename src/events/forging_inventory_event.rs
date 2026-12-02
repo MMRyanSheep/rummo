@@ -47,6 +47,7 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
         }
         match classify_click(data.raw_slot, data.click_type) {
             ClickAction::Allow => {}
+            ClickAction::AllowAndRefresh => self.sessions.schedule_refresh(uuid),
             ClickAction::ShiftFromPlayer => {
                 let Some(clicked) = data.clicked_item.as_ref() else {
                     return data;
@@ -55,20 +56,33 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
                 if item == Some(Item::Air) {
                     return data;
                 }
-                if item == Some(Item::LightGrayStainedGlassPane)
-                    || !self.sessions.has_empty_input_slot(uuid)
+                if matches!(
+                    item,
+                    Some(
+                        Item::GrayStainedGlassPane
+                            | Item::GreenStainedGlassPane
+                            | Item::RedStainedGlassPane
+                    )
+                ) || !self.sessions.has_empty_input_slot(uuid)
                 {
                     data.cancelled = true;
+                } else {
+                    self.sessions.schedule_refresh(uuid);
                 }
             }
-            ClickAction::TakeOutput => {
+            ClickAction::TriggerForge => {
                 data.cancelled = true;
-                if data
+                self.sessions.trigger_forge(&data.player, uuid);
+            }
+            ClickAction::TakeOutput => {
+                let empty_cursor = data
                     .cursor
                     .as_ref()
-                    .is_none_or(|stack| stack.get_item() == Some(Item::Air))
-                {
-                    self.sessions.take_output(&data.player, uuid);
+                    .is_none_or(|stack| stack.get_item() == Some(Item::Air));
+                if empty_cursor {
+                    self.sessions.schedule_refresh(uuid);
+                } else {
+                    data.cancelled = true;
                 }
             }
             ClickAction::Cancel => data.cancelled = true,

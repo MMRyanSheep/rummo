@@ -13,6 +13,8 @@ details_max = "{skill} Lv.{level} — max level, {experience} XP"
 
 [forging]
 window_title = "Forging"
+button_ready = "Forge"
+button_invalid = "No Recipe"
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"

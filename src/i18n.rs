@@ -288,6 +288,8 @@ mod tests {
             SkillType::Swords.name_key(),
             SkillType::Forging.name_key(),
             "forging.window_title",
+            "forging.button_ready",
+            "forging.button_invalid",
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),
         ] {
