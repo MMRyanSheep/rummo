@@ -9,12 +9,12 @@ use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
-use pumpkin_plugin_api::{Inventory, Item, ItemStack, Player, Screen};
+use pumpkin_plugin_api::{Inventory, Item, ItemStack, ItemStackExt, Player, Screen};
 
 use super::repair::{self, RepairPlan};
 use super::{ForgingOperation, classify_operation};
 use crate::i18n::{self, Messages};
-use crate::skills::skill_manager::player_uuid;
+use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 
 pub(crate) const CHEST_ROWS: usize = 3;
 pub(crate) const CHEST_COLUMNS: usize = 9;
@@ -262,6 +262,12 @@ fn execute_item_repair(
     second: ItemStack,
     plan: RepairPlan,
 ) {
+    let experience = first
+        .get_item()
+        .and_then(repair::tool_spec)
+        .map_or(0, |spec| {
+            repair::repair_experience(spec.material, plan.restored)
+        });
     let repaired = repair::build_repaired_stack(first, plan.new_damage);
     let remaining = second.get_count().saturating_sub(plan.consumed);
 
@@ -274,6 +280,12 @@ fn execute_item_repair(
         inventory.set_item(SECOND_INPUT_SLOT as u32, Some(second));
     }
     inventory.set_item(OUTPUT_SLOT as u32, Some(repaired));
+
+    if experience > 0
+        && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
+    {
+        tracing::error!(%error, "Failed to add forging experience");
+    }
 
     player.get_world().play_custom_sound(
         ANVIL_USE_SOUND,

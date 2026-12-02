@@ -15,6 +15,19 @@ pub(crate) enum RepairMaterial {
 }
 
 impl RepairMaterial {
+    /// Forging experience per restored durability point.
+    fn exp_factor(self) -> f64 {
+        match self {
+            Self::GoldIngot => 0.3,
+            Self::Planks => 0.6,
+            Self::Stone => 1.3,
+            Self::CopperIngot => 2.0,
+            Self::IronIngot => 2.5,
+            Self::Diamond => 5.0,
+            Self::NetheriteIngot => 6.0,
+        }
+    }
+
     pub(crate) fn matches(self, item: Item) -> bool {
         match self {
             Self::Planks => matches!(
@@ -56,6 +69,8 @@ pub(crate) struct ToolSpec {
 pub(crate) struct RepairPlan {
     pub(crate) consumed: u8,
     pub(crate) new_damage: i32,
+    /// Durability points restored by this repair.
+    pub(crate) restored: i32,
 }
 
 /// Vanilla max durability and repair material for all pickaxes, axes, and swords.
@@ -103,7 +118,13 @@ pub(crate) fn calculate_repair(
     Some(RepairPlan {
         consumed,
         new_damage: remaining_damage,
+        restored: damage - remaining_damage,
     })
+}
+
+/// Forging experience for a repair: restored durability times the material factor, rounded.
+pub(crate) fn repair_experience(material: RepairMaterial, restored: i32) -> u32 {
+    (f64::from(restored.max(0)) * material.exp_factor()).round() as u32
 }
 
 /// Plans a tool-plus-material repair for the two forging input stacks.
@@ -247,6 +268,19 @@ mod tests {
     }
 
     #[test]
+    fn repair_experience_scales_restored_durability() {
+        assert_eq!(repair_experience(RepairMaterial::IronIngot, 0), 0);
+        assert_eq!(repair_experience(RepairMaterial::IronIngot, -5), 0);
+        assert_eq!(repair_experience(RepairMaterial::GoldIngot, 10), 3);
+        assert_eq!(repair_experience(RepairMaterial::Planks, 10), 6);
+        assert_eq!(repair_experience(RepairMaterial::Stone, 10), 13);
+        assert_eq!(repair_experience(RepairMaterial::CopperIngot, 10), 20);
+        assert_eq!(repair_experience(RepairMaterial::IronIngot, 62), 155);
+        assert_eq!(repair_experience(RepairMaterial::Diamond, 100), 500);
+        assert_eq!(repair_experience(RepairMaterial::NetheriteIngot, 100), 600);
+    }
+
+    #[test]
     fn repairs_quarter_of_max_durability_per_material() {
         assert_eq!(calculate_repair(250, 0, 1), None);
         assert_eq!(calculate_repair(250, 100, 0), None);
@@ -255,6 +289,7 @@ mod tests {
             Some(RepairPlan {
                 consumed: 1,
                 new_damage: 38,
+                restored: 62,
             })
         );
         assert_eq!(
@@ -262,6 +297,7 @@ mod tests {
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
+                restored: 100,
             })
         );
         assert_eq!(
@@ -269,6 +305,7 @@ mod tests {
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
+                restored: 500,
             })
         );
         assert_eq!(
@@ -276,6 +313,7 @@ mod tests {
             Some(RepairPlan {
                 consumed: 4,
                 new_damage: 0,
+                restored: 31,
             })
         );
     }
