@@ -1,5 +1,6 @@
+use pumpkin_plugin_api::item_stack::EnchantmentValue;
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
-use pumpkin_plugin_api::{Item, ItemStack, ItemStackExt};
+use pumpkin_plugin_api::{Enchantment, Item, ItemStack, ItemStackExt};
 
 const REPAIR_DIVISOR: i32 = 4;
 const MAX_BONUS_LEVEL: u32 = 1000;
@@ -7,6 +8,9 @@ const MIN_REPAIR_BONUS: f64 = 0.001;
 const MAX_REPAIR_BONUS: f64 = 2.0;
 const DOUBLE_REPAIR_MIN_LEVEL: u32 = 400;
 const DOUBLE_REPAIR_MIN_CHANCE: f64 = 0.4;
+const ENCHANT_UPGRADE_MIN_LEVEL: u32 = 1000;
+const ENCHANT_UPGRADE_CHANCE: f64 = 0.01;
+const VANILLA_COMPONENT_MAX_LEVEL: u32 = 255;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RepairMaterial {
@@ -194,6 +198,104 @@ pub(crate) fn build_repaired_stack(original: &ItemStack, new_damage: i32) -> Ite
         repaired.set_component(DataComponent::Damage, &encode_varint(new_damage));
     }
     repaired
+}
+
+/// Maximum effective vanilla level for each enchantment (up to the 255 data-component limit,
+/// capped lower where higher levels have no further effect or break vanilla mechanics).
+pub(crate) fn vanilla_max_enchantment_level(enchantment: Enchantment) -> u32 {
+    match enchantment {
+        // Boolean / fixed-effect enchantments: higher levels have no additional effect.
+        Enchantment::AquaAffinity
+        | Enchantment::BindingCurse
+        | Enchantment::Channeling
+        | Enchantment::Flame
+        | Enchantment::Infinity
+        | Enchantment::Mending
+        | Enchantment::Multishot
+        | Enchantment::SilkTouch
+        | Enchantment::VanishingCurse => 1,
+        // Water movement penalty reaches 0% at level 3.
+        Enchantment::DepthStrider => 3,
+        // Quick Charge >= 6 breaks crossbows; Lure >= 6 breaks fishing; Swift Sneak caps at 100% speed at 5.
+        Enchantment::Lure | Enchantment::QuickCharge | Enchantment::SwiftSneak => 5,
+        // Breach reaches 100% armor bypass at 7; Feather Falling reaches the 20 EPF cap at 7.
+        Enchantment::Breach | Enchantment::FeatherFalling => 7,
+        // Specialized protections reach the 20 EPF cap at 10.
+        Enchantment::BlastProtection
+        | Enchantment::FireProtection
+        | Enchantment::ProjectileProtection => 10,
+        // Frost Walker radius `min(16, 2 + level)` caps at level 14.
+        Enchantment::FrostWalker => 14,
+        // Protection reaches the 20 EPF cap at 20.
+        Enchantment::Protection => 20,
+        // Luck of the Sea reaches 100% treasure weight at 85.
+        Enchantment::LuckOfTheSea => 85,
+        // Trident loyalty is synced as a signed byte; >= 128 overflows and breaks return.
+        Enchantment::Loyalty => 127,
+        // Scaling enchantments work up to the vanilla 255 data-component limit.
+        Enchantment::BaneOfArthropods
+        | Enchantment::Density
+        | Enchantment::Efficiency
+        | Enchantment::FireAspect
+        | Enchantment::Fortune
+        | Enchantment::Impaling
+        | Enchantment::Knockback
+        | Enchantment::Looting
+        | Enchantment::Lunge
+        | Enchantment::Piercing
+        | Enchantment::Power
+        | Enchantment::Punch
+        | Enchantment::Respiration
+        | Enchantment::Riptide
+        | Enchantment::Sharpness
+        | Enchantment::Smite
+        | Enchantment::SoulSpeed
+        | Enchantment::SweepingEdge
+        | Enchantment::Thorns
+        | Enchantment::Unbreaking
+        | Enchantment::WindBurst => VANILLA_COMPONENT_MAX_LEVEL,
+    }
+}
+
+/// Selects a random enchantment below its vanilla max level to upgrade by 1 when forging is
+/// at least level 1000 and `roll` (a uniform value in `[0, 1)`) falls under the 1% chance.
+pub(crate) fn select_enchantment_upgrade(
+    enchantments: &[EnchantmentValue],
+    level: u32,
+    roll: f64,
+    pick_index: impl FnOnce(usize) -> usize,
+) -> Option<(Enchantment, u32)> {
+    if level < ENCHANT_UPGRADE_MIN_LEVEL || roll >= ENCHANT_UPGRADE_CHANCE {
+        return None;
+    }
+    let candidates: Vec<_> = enchantments
+        .iter()
+        .filter(|entry| entry.level < vanilla_max_enchantment_level(entry.enchantment))
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let chosen = candidates.get(pick_index(candidates.len()))?;
+    Some((chosen.enchantment, chosen.level + 1))
+}
+
+/// Gives a repaired item a 1% chance at forging level 1000+ to raise one random enchantment by 1,
+/// capped at the vanilla maximum level.
+pub(crate) fn try_upgrade_random_enchantment(stack: &ItemStack, level: u32) {
+    if level < ENCHANT_UPGRADE_MIN_LEVEL {
+        return;
+    }
+    let roll = fastrand::f64();
+    if roll >= ENCHANT_UPGRADE_CHANCE {
+        return;
+    }
+    let enchantments = stack.get_enchantments();
+    let Some((enchantment, new_level)) =
+        select_enchantment_upgrade(&enchantments, level, roll, |len| fastrand::usize(..len))
+    else {
+        return;
+    };
+    stack.add_enchantment(enchantment, new_level);
 }
 
 fn read_durability_components(stack: &ItemStack) -> Option<(i32, Option<i32>)> {
@@ -400,5 +502,104 @@ mod tests {
                 restored: 31,
             })
         );
+    }
+
+    #[test]
+    fn enchantment_upgrade_requires_level_1000_and_roll_under_one_percent() {
+        let enchants = [EnchantmentValue {
+            enchantment: Enchantment::Efficiency,
+            level: 3,
+        }];
+        assert_eq!(select_enchantment_upgrade(&enchants, 999, 0.0, |_| 0), None);
+        assert_eq!(
+            select_enchantment_upgrade(&enchants, 1000, 0.01, |_| 0),
+            None
+        );
+        assert_eq!(
+            select_enchantment_upgrade(&enchants, 1000, 0.0099, |_| 0),
+            Some((Enchantment::Efficiency, 4))
+        );
+        assert_eq!(
+            select_enchantment_upgrade(&enchants, 1500, 0.0, |_| 0),
+            Some((Enchantment::Efficiency, 4))
+        );
+    }
+
+    #[test]
+    fn enchantment_upgrade_skips_maxed_and_picks_among_upgradeable() {
+        let enchants = [
+            EnchantmentValue {
+                enchantment: Enchantment::Mending,
+                level: 1,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Efficiency,
+                level: 255,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Unbreaking,
+                level: 3,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Fortune,
+                level: 5,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Sharpness,
+                level: 300,
+            },
+        ];
+        assert_eq!(
+            select_enchantment_upgrade(&enchants, 1000, 0.0, |len| {
+                assert_eq!(len, 2);
+                0
+            }),
+            Some((Enchantment::Unbreaking, 4))
+        );
+        assert_eq!(
+            select_enchantment_upgrade(&enchants, 1000, 0.0, |len| {
+                assert_eq!(len, 2);
+                1
+            }),
+            Some((Enchantment::Fortune, 6))
+        );
+    }
+
+    #[test]
+    fn enchantment_upgrade_returns_none_when_empty_or_all_at_cap() {
+        assert_eq!(select_enchantment_upgrade(&[], 1000, 0.0, |_| 0), None);
+        let maxed = [
+            EnchantmentValue {
+                enchantment: Enchantment::Mending,
+                level: 1,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Efficiency,
+                level: 255,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::QuickCharge,
+                level: 5,
+            },
+        ];
+        assert_eq!(select_enchantment_upgrade(&maxed, 1000, 0.0, |_| 0), None);
+    }
+
+    #[test]
+    fn vanilla_max_levels_reflect_effective_and_component_limits() {
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Mending), 1);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::SilkTouch), 1);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::DepthStrider), 3);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::QuickCharge), 5);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Lure), 5);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::SwiftSneak), 5);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Breach), 7);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Protection), 20);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Loyalty), 127);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Fortune), 255);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Efficiency), 255);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Unbreaking), 255);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Sharpness), 255);
+        assert_eq!(vanilla_max_enchantment_level(Enchantment::Looting), 255);
     }
 }

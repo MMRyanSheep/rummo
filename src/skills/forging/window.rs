@@ -236,7 +236,7 @@ impl ForgingSessions {
         };
         match operation {
             ForgingOperation::ItemRepair(plan) => {
-                execute_item_repair(player, &inventory, &first, second, plan);
+                execute_item_repair(player, &inventory, &first, second, plan, level);
             }
         }
         self.set_button_state(uuid, &inventory, &buttons, false);
@@ -270,6 +270,7 @@ fn execute_item_repair(
     first: &ItemStack,
     second: ItemStack,
     plan: RepairPlan,
+    level: u32,
 ) {
     let experience = first
         .get_item()
@@ -278,6 +279,7 @@ fn execute_item_repair(
             repair::repair_experience(spec.material, plan.restored)
         });
     let repaired = repair::build_repaired_stack(first, plan.new_damage);
+    repair::try_upgrade_random_enchantment(&repaired, level);
     let remaining = second.get_count().saturating_sub(plan.consumed);
 
     // Consume inputs before writing the output so a re-entrant click cannot duplicate items.
