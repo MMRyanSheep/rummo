@@ -5,6 +5,8 @@ const REPAIR_DIVISOR: i32 = 4;
 const MAX_BONUS_LEVEL: u32 = 1000;
 const MIN_REPAIR_BONUS: f64 = 0.001;
 const MAX_REPAIR_BONUS: f64 = 2.0;
+const DOUBLE_REPAIR_MIN_LEVEL: u32 = 400;
+const DOUBLE_REPAIR_MIN_CHANCE: f64 = 0.4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RepairMaterial {
@@ -110,18 +112,34 @@ fn repair_bonus(level: u32) -> f64 {
             / f64::from(MAX_BONUS_LEVEL - 1)
 }
 
-/// Computes anvil material repair: each unit restores `floor(max_damage / 4)` durability plus the level bonus.
+/// Chance to double the restored durability: 0 below level 400, then 40% rising linearly to 100% at level 1000.
+fn double_repair_chance(level: u32) -> f64 {
+    if level < DOUBLE_REPAIR_MIN_LEVEL {
+        return 0.0;
+    }
+    let level = level.min(MAX_BONUS_LEVEL);
+    DOUBLE_REPAIR_MIN_CHANCE
+        + (1.0 - DOUBLE_REPAIR_MIN_CHANCE) * f64::from(level - DOUBLE_REPAIR_MIN_LEVEL)
+            / f64::from(MAX_BONUS_LEVEL - DOUBLE_REPAIR_MIN_LEVEL)
+}
+
+/// Computes anvil material repair: each unit restores `floor(max_damage / 4)` durability plus the level bonus,
+/// doubled when `roll` (a uniform value in `[0, 1)`) falls under the level's double-repair chance.
 pub(crate) fn calculate_repair(
     max_damage: i32,
     damage: i32,
     material_count: u8,
     level: u32,
+    roll: f64,
 ) -> Option<RepairPlan> {
     if max_damage <= 0 || damage <= 0 || material_count == 0 {
         return None;
     }
     let base_per_unit = f64::from(max_damage / REPAIR_DIVISOR);
-    let repair_per_unit = ((base_per_unit * (1.0 + repair_bonus(level))) as i32).max(1);
+    let mut repair_per_unit = ((base_per_unit * (1.0 + repair_bonus(level))) as i32).max(1);
+    if roll < double_repair_chance(level) {
+        repair_per_unit = repair_per_unit.saturating_mul(2);
+    }
     let mut remaining_damage = damage;
     let mut consumed = 0u8;
     while remaining_damage > 0 && consumed < material_count {
@@ -152,7 +170,13 @@ pub(crate) fn plan_repair(first: &ItemStack, second: &ItemStack, level: u32) -> 
     }
     let (damage, max_damage_override) = read_durability_components(first)?;
     let max_damage = max_damage_override.unwrap_or(spec.max_damage);
-    calculate_repair(max_damage, damage, second.get_count(), level)
+    calculate_repair(
+        max_damage,
+        damage,
+        second.get_count(),
+        level,
+        fastrand::f64(),
+    )
 }
 
 /// Clones `original` with all non-damage components preserved and `new_damage` applied.
@@ -294,6 +318,24 @@ mod tests {
     }
 
     #[test]
+    fn double_repair_chance_starts_at_level_400_and_caps_at_1000() {
+        assert_eq!(double_repair_chance(399), 0.0);
+        assert!((double_repair_chance(400) - 0.4).abs() < 1e-9);
+        assert!((double_repair_chance(700) - 0.7).abs() < 1e-9);
+        assert!((double_repair_chance(1000) - 1.0).abs() < 1e-9);
+        assert!((double_repair_chance(5000) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn double_repair_applies_only_when_roll_is_under_chance() {
+        let single = calculate_repair(1561, 1500, 1, 400, 0.4).unwrap();
+        let doubled = calculate_repair(1561, 1500, 1, 400, 0.39).unwrap();
+        assert_eq!(doubled.restored, single.restored * 2);
+        let below = calculate_repair(1561, 1500, 1, 399, 0.0).unwrap();
+        assert!(below.restored < doubled.restored);
+    }
+
+    #[test]
     fn repair_bonus_scales_linearly_to_level_cap() {
         assert!((repair_bonus(0) - 0.001).abs() < 1e-9);
         assert!((repair_bonus(1) - 0.001).abs() < 1e-9);
@@ -305,7 +347,7 @@ mod tests {
     #[test]
     fn level_bonus_increases_durability_per_material() {
         assert_eq!(
-            calculate_repair(1561, 1500, 1, 1000),
+            calculate_repair(1561, 1500, 1, 1000, 1.0),
             Some(RepairPlan {
                 consumed: 1,
                 new_damage: 330,
@@ -313,7 +355,7 @@ mod tests {
             })
         );
         assert_eq!(
-            calculate_repair(250, 200, 5, 1000),
+            calculate_repair(250, 200, 5, 1000, 1.0),
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
@@ -324,10 +366,10 @@ mod tests {
 
     #[test]
     fn repairs_quarter_of_max_durability_per_material() {
-        assert_eq!(calculate_repair(250, 0, 1, 1), None);
-        assert_eq!(calculate_repair(250, 100, 0, 1), None);
+        assert_eq!(calculate_repair(250, 0, 1, 1, 1.0), None);
+        assert_eq!(calculate_repair(250, 100, 0, 1, 1.0), None);
         assert_eq!(
-            calculate_repair(250, 100, 1, 1),
+            calculate_repair(250, 100, 1, 1, 1.0),
             Some(RepairPlan {
                 consumed: 1,
                 new_damage: 38,
@@ -335,7 +377,7 @@ mod tests {
             })
         );
         assert_eq!(
-            calculate_repair(250, 100, 5, 1),
+            calculate_repair(250, 100, 5, 1, 1.0),
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
@@ -343,7 +385,7 @@ mod tests {
             })
         );
         assert_eq!(
-            calculate_repair(1561, 500, 3, 1),
+            calculate_repair(1561, 500, 3, 1, 1.0),
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
@@ -351,7 +393,7 @@ mod tests {
             })
         );
         assert_eq!(
-            calculate_repair(32, 31, 4, 1),
+            calculate_repair(32, 31, 4, 1, 1.0),
             Some(RepairPlan {
                 consumed: 4,
                 new_damage: 0,
