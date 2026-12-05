@@ -176,7 +176,8 @@ impl ForgingSessions {
                 inventory.get_item(FIRST_INPUT_SLOT as u32),
                 inventory.get_item(SECOND_INPUT_SLOT as u32),
             ) {
-                (Some(first), Some(second)) => classify_operation(&first, &second).is_some(),
+                // Whether an operation exists does not depend on the forging level.
+                (Some(first), Some(second)) => classify_operation(&first, &second, 1).is_some(),
                 _ => false,
             };
         self.set_button_state(uuid, &inventory, &buttons, can_output);
@@ -221,7 +222,15 @@ impl ForgingSessions {
             self.set_button_state(uuid, &inventory, &buttons, false);
             return;
         };
-        let Some(operation) = classify_operation(&first, &second) else {
+        let level = match SkillManager::get_skill(player, SkillType::Forging) {
+            Ok(skill) => skill.level,
+            Err(error) => {
+                tracing::error!(%error, "Failed to read forging level for repair");
+                self.set_button_state(uuid, &inventory, &buttons, false);
+                return;
+            }
+        };
+        let Some(operation) = classify_operation(&first, &second, level) else {
             self.set_button_state(uuid, &inventory, &buttons, false);
             return;
         };
