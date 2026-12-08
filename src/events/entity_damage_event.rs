@@ -5,7 +5,7 @@ use crate::skills::acrobatics;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 
 pub(crate) fn register(context: &Context) -> Result<()> {
-    context.register_event_handler(EntityDamage, EventPriority::Normal, false)?;
+    context.register_event_handler(EntityDamage, EventPriority::Normal, true)?;
     Ok(())
 }
 
@@ -15,7 +15,7 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
     fn handle(
         &self,
         server: Server,
-        data: EventData<EntityDamageEvent>,
+        mut data: EventData<EntityDamageEvent>,
     ) -> EventData<EntityDamageEvent> {
         if data.cancelled || !data.damage.is_finite() || data.damage <= 0.0 {
             return data;
@@ -44,6 +44,21 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                         %error,
                         "Failed to add acrobatics experience"
                     );
+                }
+                match SkillManager::get_skill(player, SkillType::Acrobatics) {
+                    Ok(skill) => {
+                        data.damage = acrobatics::reduce_fall_damage(data.damage, skill.level);
+                        if data.damage <= 0.0 {
+                            data.cancelled = true;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            entity_id = data.entity_id,
+                            %error,
+                            "Failed to read acrobatics level"
+                        );
+                    }
                 }
             }
             _ => {}

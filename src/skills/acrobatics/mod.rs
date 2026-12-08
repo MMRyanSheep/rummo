@@ -1,5 +1,7 @@
 const MAX_FALL_DAMAGE: f32 = 20.0;
 const FALL_EXPERIENCE_PER_DAMAGE: f32 = 600.0;
+const ROLL_MAX_LEVEL: u32 = 1000;
+const ROLL_DAMAGE_REDUCTION: f32 = 7.0;
 
 /// Experience gained from taking fall damage, capped at 20 HP.
 pub(crate) fn fall_damage_experience(damage: f32) -> u32 {
@@ -7,6 +9,22 @@ pub(crate) fn fall_damage_experience(damage: f32) -> u32 {
         return 0;
     }
     (damage.min(MAX_FALL_DAMAGE) * FALL_EXPERIENCE_PER_DAMAGE).floor() as u32
+}
+
+/// Rolls to reduce fall damage by 7 HP; chance grows by 0.1% per level up to 100% at level 1000.
+pub(crate) fn reduce_fall_damage(damage: f32, level: u32) -> f32 {
+    reduce_fall_damage_with_roll(damage, level, fastrand::u32(..ROLL_MAX_LEVEL))
+}
+
+fn reduce_fall_damage_with_roll(damage: f32, level: u32, roll: u32) -> f32 {
+    if !damage.is_finite() || damage <= 0.0 {
+        return 0.0;
+    }
+    if roll < level.min(ROLL_MAX_LEVEL) {
+        (damage - ROLL_DAMAGE_REDUCTION).max(0.0)
+    } else {
+        damage
+    }
 }
 
 #[cfg(test)]
@@ -32,5 +50,31 @@ mod tests {
         assert_eq!(fall_damage_experience(f32::NAN), 0);
         assert_eq!(fall_damage_experience(f32::INFINITY), 0);
         assert_eq!(fall_damage_experience(f32::NEG_INFINITY), 0);
+    }
+
+    #[test]
+    fn reduces_fall_damage_linearly_by_level_up_to_1000() {
+        // Level 0 never triggers.
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 0, 0), 10.0);
+
+        // Level 1: 0.1% chance (roll == 0 out of 0..1000).
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 1, 0), 3.0);
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 1, 1), 10.0);
+
+        // Level 250: 25% chance (0..250 out of 0..1000).
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 250, 249), 3.0);
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 250, 250), 10.0);
+
+        // Level 1000 and above: 100% chance (capped at 1000).
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 1000, 999), 3.0);
+        assert_eq!(reduce_fall_damage_with_roll(10.0, u32::MAX, 999), 3.0);
+
+        // Reduction clamps at 0 HP and rejects non-positive / non-finite damage.
+        assert_eq!(reduce_fall_damage_with_roll(7.0, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(4.0, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(0.0, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(-2.0, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(f32::NAN, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(f32::INFINITY, 1000, 0), 0.0);
     }
 }
