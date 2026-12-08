@@ -16,8 +16,9 @@ use tracing::info;
 
 use abilities::ability_registry::AbilityRegistry;
 use events::{
-    attact_event, block_drop_item_event, forging_inventory_event, mining_event::MiningEvent,
-    player_join_event, player_leave_event, right_click_air_event, right_click_block_event,
+    attact_event, block_drop_item_event, entity_damage_event, forging_inventory_event,
+    mining_event::MiningEvent, player_join_event, player_leave_event, right_click_air_event,
+    right_click_block_event,
 };
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::mining::{self, MiningEffects};
@@ -67,6 +68,7 @@ impl Plugin for Rummo {
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone())?;
         mining_event.register(&context)?;
         attact_event::register(&context, swords_config)?;
+        entity_damage_event::register(&context)?;
         block_drop_item_event::register(&context)?;
         right_click_air_event::register(&context, ability_registry)?;
         right_click_block_event::register(&context, forging_window, forging_sessions.clone())?;

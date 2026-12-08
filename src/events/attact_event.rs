@@ -117,7 +117,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
                 }
             },
-            SkillType::Mining | SkillType::Forging => {}
+            SkillType::Mining | SkillType::Forging | SkillType::Acrobatics => {}
         }
         data
     }

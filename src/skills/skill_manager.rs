@@ -18,6 +18,7 @@ pub enum SkillType {
     Unarmed,
     Swords,
     Forging,
+    Acrobatics,
 }
 
 impl SkillType {
@@ -28,6 +29,7 @@ impl SkillType {
             Self::Unarmed => "unarmed",
             Self::Swords => "swords",
             Self::Forging => "forging",
+            Self::Acrobatics => "acrobatics",
         }
     }
 
@@ -38,6 +40,7 @@ impl SkillType {
             "unarmed" => Some(Self::Unarmed),
             "swords" => Some(Self::Swords),
             "forging" => Some(Self::Forging),
+            "acrobatics" => Some(Self::Acrobatics),
             _ => None,
         }
     }
@@ -49,6 +52,7 @@ impl SkillType {
             Self::Unarmed => "skill.unarmed",
             Self::Swords => "skill.swords",
             Self::Forging => "skill.forging",
+            Self::Acrobatics => "skill.acrobatics",
         }
     }
 }

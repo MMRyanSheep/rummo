@@ -1,3 +1,4 @@
+pub(crate) mod acrobatics;
 pub(crate) mod axes;
 mod experience;
 pub(crate) mod forging;
