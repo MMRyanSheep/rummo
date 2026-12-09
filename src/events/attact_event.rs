@@ -39,10 +39,11 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         }
 
         let players = server.get_all_players();
-        // A countered hit never lands, so it trains and triggers nothing for the attacker.
-        if let Some(defender) = players
+        let defender = players
             .iter()
-            .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
+            .find(|player| player.as_entity().get_id() as i32 == data.entity_id);
+        // A countered hit never lands, so it trains and triggers nothing for the attacker.
+        if let Some(defender) = defender
             && data.damager_id != data.entity_id
             && let Some(counter) = roll_counter(&self.swords.counter, defender)
         {
@@ -77,19 +78,13 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
 
         match skill {
             SkillType::Axes => {
-                let target = players
-                    .iter()
-                    .find(|player| player.as_entity().get_id() as i32 == data.entity_id);
-                data.damage = apply_axe_effects(attacker, target, data.damage);
+                data.damage = apply_axe_effects(attacker, defender, data.damage);
             }
             SkillType::Unarmed => {
                 match SkillManager::get_skill(attacker, SkillType::Unarmed) {
                     Ok(skill) => {
                         data.damage = unarmed::effects::add_bonus_damage(data.damage, skill.level);
-                        if let Some(target) = players
-                            .iter()
-                            .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
-                        {
+                        if let Some(target) = defender {
                             unarmed::disarm::try_disarm(target, skill.level);
                         }
                     }
@@ -102,10 +97,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             SkillType::Swords => match SkillManager::get_skill(attacker, SkillType::Swords) {
                 Ok(skill) => {
                     data.damage = swords::effects::add_bonus_damage(data.damage, skill.level);
-                    if let Some(target) = players
-                        .iter()
-                        .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
-                    {
+                    if let Some(target) = defender {
                         swords::rupture_manager::try_rupture(
                             &self.swords.rupture,
                             target,

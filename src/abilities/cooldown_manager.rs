@@ -2,13 +2,16 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use pumpkin_plugin_api::Player;
+use pumpkin_plugin_api::scheduler::SchedulerExt;
+use pumpkin_plugin_api::{Context, Player};
 
 use super::ability_definition::AbilityDefinition;
 use super::ability_manager::AbilityId;
 use crate::skills::skill_manager::SkillManager;
 
 type Uuid = u128;
+
+const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60;
 
 pub(super) static COOLDOWNS: LazyLock<Mutex<CooldownManager>> =
     LazyLock::new(|| Mutex::new(CooldownManager::default()));
@@ -19,6 +22,23 @@ pub struct CooldownManager {
 }
 
 impl CooldownManager {
+    pub(crate) fn schedule_cleanup(context: &Context) {
+        context.schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| {
+            let now = Instant::now();
+            COOLDOWNS
+                .lock()
+                .expect("cooldown manager lock")
+                .remove_expired(now);
+        });
+    }
+
+    fn remove_expired(&mut self, now: Instant) {
+        self.cooldowns.retain(|_, abilities| {
+            abilities.retain(|_, end| *end > now);
+            !abilities.is_empty()
+        });
+    }
+
     fn calculate_cooldown(player: &Player, definition: &AbilityDefinition) -> Duration {
         match SkillManager::get_skill(player, definition.parent_skill) {
             Ok(skill) => Self::cooldown_at_level(definition, skill.level),
@@ -116,6 +136,29 @@ mod tests {
 
         assert_eq!(manager.remaining(1, ability_id, now), duration);
         assert_eq!(manager.remaining(2, ability_id, now), Duration::ZERO);
+    }
+
+    #[test]
+    fn cleanup_keeps_unexpired_cooldowns() {
+        let mut manager = CooldownManager::default();
+        let now = Instant::now();
+        let short = Duration::from_secs(5);
+        let long = Duration::from_secs(10);
+        manager
+            .start_if_ready(1, AbilityId::SuperBreaker, short, now)
+            .unwrap();
+        manager
+            .start_if_ready(2, AbilityId::SuperBreaker, short, now)
+            .unwrap();
+        manager
+            .start_if_ready(2, AbilityId::Berserk, long, now)
+            .unwrap();
+
+        manager.remove_expired(now + short);
+
+        assert!(!manager.cooldowns.contains_key(&1));
+        assert_eq!(manager.cooldowns.get(&2).map(HashMap::len), Some(1));
+        assert_eq!(manager.remaining(2, AbilityId::Berserk, now + short), short);
     }
 
     #[test]

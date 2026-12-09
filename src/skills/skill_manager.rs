@@ -202,8 +202,7 @@ impl SkillManager {
         key: SkillKey,
         update: impl FnOnce(Progress) -> Progress,
     ) -> (SkillInfo, bool) {
-        let previous = self.storage.progress(key);
-        let progress = self.storage.update(key, update);
+        let (previous, progress) = self.storage.update(key, update);
         let info = self.info(key, progress);
         if progress != previous {
             self.boss_bars.experience_updated(key.1, info);

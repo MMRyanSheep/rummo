@@ -15,6 +15,7 @@ use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result};
 use tracing::info;
 
 use abilities::ability_registry::AbilityRegistry;
+use abilities::cooldown_manager::CooldownManager;
 use events::{
     attact_event, block_drop_item_event, entity_damage_event, forging_inventory_event,
     mining_event::MiningEvent, player_join_event, player_leave_event, right_click_air_event,
@@ -73,6 +74,7 @@ impl Plugin for Rummo {
         right_click_air_event::register(&context, ability_registry)?;
         right_click_block_event::register(&context, forging_window, forging_sessions.clone())?;
         forging_inventory_event::register(&context, forging_sessions)?;
+        CooldownManager::schedule_cleanup(&context);
         bossbar_scheduler::register(&context, &boss_bars);
         rupture_manager::register(&context);
         info!("rummo loaded");

@@ -31,6 +31,11 @@ impl AbilityRegistry {
 
     fn validate(&self) -> Result<()> {
         for (id, definition) in &self.abilities {
+            if definition.duration.is_zero() {
+                return Err(format!(
+                    "Invalid settings for {id:?}: duration must be positive"
+                ));
+            }
             if definition.min_cooldown > definition.base_cooldown {
                 return Err(format!(
                     "Invalid settings for {id:?}: min_cooldown must not exceed base_cooldown"
@@ -87,6 +92,7 @@ mod tests {
             ("120.0", "-120.0", "base_cooldown"),
             ("2.0", "inf", "cooldown_per_level"),
             ("30.0", "121.0", "min_cooldown"),
+            ("duration = 4.0", "duration = 0.0", "duration"),
         ] {
             let contents = DEFAULT_CONFIG.replace(original, invalid);
             let error = toml::from_str::<AbilityRegistry>(&contents)

@@ -25,14 +25,14 @@ impl SkillCache {
         &mut self,
         key: SkillKey,
         update: impl FnOnce(Progress) -> Progress,
-    ) -> Progress {
+    ) -> (Progress, Progress) {
         let previous = self.progress(key);
         let progress = update(previous);
         if progress != previous {
             self.rows.insert(key, progress);
             self.pending.insert(key, progress);
         }
-        progress
+        (previous, progress)
     }
 
     pub(super) fn begin_flush(&mut self) -> Option<SkillRows> {
@@ -40,14 +40,15 @@ impl SkillCache {
             return None;
         }
         self.flushing = true;
-        Some(self.pending.clone())
+        Some(mem::take(&mut self.pending))
     }
 
-    pub(super) fn finish_flush(&mut self, batch: &SkillRows, committed: bool) {
+    pub(super) fn finish_flush(&mut self, batch: SkillRows, committed: bool) {
         self.flushing = false;
-        if committed {
-            self.pending
-                .retain(|key, value| batch.get(key) != Some(value));
+        if !committed {
+            for (key, progress) in batch {
+                self.pending.entry(key).or_insert(progress);
+            }
         }
     }
 
@@ -78,12 +79,17 @@ mod tests {
         cache.update(key, |_| first);
         let batch = cache.begin_flush().unwrap();
         assert!(cache.begin_flush().is_none());
-        cache.finish_flush(&batch, false);
+        cache.finish_flush(batch, false);
         let retry = cache.begin_flush().unwrap();
-        assert_eq!(retry, batch);
+        assert_eq!(retry.get(&key), Some(&first));
 
         cache.update(key, |_| newer);
-        cache.finish_flush(&retry, true);
-        assert_eq!(cache.take_pending().get(&key), Some(&newer));
+        cache.finish_flush(retry, false);
+        let retry = cache.begin_flush().unwrap();
+        assert_eq!(retry.get(&key), Some(&newer));
+
+        cache.update(key, |_| first);
+        cache.finish_flush(retry, true);
+        assert_eq!(cache.take_pending().get(&key), Some(&first));
     }
 }

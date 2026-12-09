@@ -4,9 +4,10 @@ use pumpkin_plugin_api::{
 
 use crate::abilities::ability_definition::AbilityDefinition;
 use crate::abilities::ability_manager::AbilityId;
-use crate::abilities::active_ability_manager::show_cooldown;
+use crate::abilities::active_ability_manager::{self, show_cooldown};
 use crate::abilities::cooldown_manager::CooldownManager;
 use crate::i18n;
+use crate::skills::skill_manager::player_uuid;
 
 const SPEED_MODIFIER_ID: &str = "rummo:super_breaker";
 
@@ -51,4 +52,12 @@ pub(crate) fn deactivate_super_breaker(player: &Player) {
     ));
     player.show_title(TextComponent::text(""));
     living.remove_attribute_modifier(Attribute::MiningEfficiency, SPEED_MODIFIER_ID);
+}
+
+pub(crate) fn remove_stale_speed_modifier(player: &Player) {
+    if !active_ability_manager::is_active(player_uuid(player), AbilityId::SuperBreaker)
+        && let Some(living) = player.as_entity().as_living()
+    {
+        living.remove_attribute_modifier(Attribute::MiningEfficiency, SPEED_MODIFIER_ID);
+    }
 }

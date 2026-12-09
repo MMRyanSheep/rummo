@@ -55,7 +55,7 @@ impl SkillStorage {
         &self,
         key: SkillKey,
         update: impl FnOnce(Progress) -> Progress,
-    ) -> Progress {
+    ) -> (Progress, Progress) {
         self.cache
             .lock()
             .expect("skill cache lock")
@@ -84,7 +84,7 @@ impl SkillStorage {
         self.cache
             .lock()
             .expect("skill cache lock")
-            .finish_flush(&batch, result.is_ok());
+            .finish_flush(batch, result.is_ok());
         result
     }
 
