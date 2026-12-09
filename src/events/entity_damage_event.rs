@@ -21,19 +21,16 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
             return data;
         }
 
-        #[expect(
-            clippy::single_match,
-            reason = "Other damage types will be handled in additional match arms"
-        )]
+        let players = server.get_all_players();
+        let Some(player) = players
+            .iter()
+            .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
+        else {
+            return data;
+        };
+
         match data.damage_type {
             DamageType::Fall => {
-                let players = server.get_all_players();
-                let Some(player) = players
-                    .iter()
-                    .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
-                else {
-                    return data;
-                };
                 let experience = acrobatics::fall_damage_experience(data.damage);
                 if experience > 0
                     && let Err(error) =
@@ -47,9 +44,11 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                 }
                 match SkillManager::get_skill(player, SkillType::Acrobatics) {
                     Ok(skill) => {
-                        data.damage = acrobatics::reduce_fall_damage(data.damage, skill.level);
-                        if data.damage <= 0.0 {
+                        let reduced = acrobatics::reduce_fall_damage(data.damage, skill.level);
+                        if reduced <= 0.0 {
                             data.cancelled = true;
+                        } else {
+                            data.damage = reduced;
                         }
                     }
                     Err(error) => {
@@ -61,7 +60,20 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                     }
                 }
             }
-            _ => {}
+            _ => match SkillManager::get_skill(player, SkillType::Acrobatics) {
+                Ok(skill) => {
+                    if acrobatics::should_dodge(skill.level) {
+                        data.cancelled = true;
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(
+                        entity_id = data.entity_id,
+                        %error,
+                        "Failed to read acrobatics level"
+                    );
+                }
+            },
         }
         data
     }
