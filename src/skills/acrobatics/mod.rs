@@ -46,6 +46,8 @@ pub(crate) fn is_dodgeable(damage_type: DamageType) -> bool {
             | DamageType::Spit
             | DamageType::Sting
             | DamageType::Spear
+            | DamageType::MaceSmash
+            | DamageType::WindCharge
             | DamageType::Fireball
             | DamageType::WitherSkull
     )
@@ -120,6 +122,8 @@ mod tests {
             DamageType::Arrow,
             DamageType::Trident,
             DamageType::MobProjectile,
+            DamageType::MaceSmash,
+            DamageType::WindCharge,
         ] {
             assert!(is_dodgeable(damage_type), "{damage_type:?}");
         }
