@@ -2,6 +2,7 @@ use pumpkin_plugin_api::events::{BlockDropItemEvent, EventData, EventHandler, Ev
 use pumpkin_plugin_api::{Context, Item, ItemStack, ItemStackExt, Result, Server};
 
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
+use crate::skills::mining::placed_ore_tracker;
 
 // Pumpkin 0.2.2 needs patches/pumpkin-block-drop-item.patch to pass the player and apply item edits.
 pub(crate) fn register(context: &Context) -> Result<()> {
@@ -26,9 +27,15 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         {
             return data;
         }
+        // Only drops from a block that a player broke can be multiplied.
         let Some(player) = data.player.as_ref() else {
             return data;
         };
+        // Drops fire before the block is replaced, so the world still holds the broken block.
+        let block = data.target_world.get_block(data.block_pos);
+        if !placed_ore_tracker::is_tracked_ore(&block.name) {
+            return data;
+        }
         let multiplier = match drop_multiplier_service::roll(player) {
             Ok(multiplier) => multiplier,
             Err(error) => {
