@@ -32,8 +32,9 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             return data;
         };
         // Drops fire before the block is replaced, so the world still holds the broken block.
+        // Only natural ores qualify: ores a player recently placed are refused.
         let block = data.target_world.get_block(data.block_pos);
-        if !placed_ore_tracker::is_tracked_ore(&block.name) {
+        if !placed_ore_tracker::can_multiply_drops(player, &block.name, data.block_pos) {
             return data;
         }
         let multiplier = match drop_multiplier_service::roll(player) {

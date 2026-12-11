@@ -62,15 +62,24 @@ impl PlacedOreTracker {
         self.expirations.push_back((expires_at, key));
     }
 
-    /// Consumes any tracked placement at `pos` and reports whether mining experience is allowed.
-    fn can_gain_experience_at(&mut self, world: &str, pos: BlockPos, now: Instant) -> bool {
+    /// Reports whether a placement at `pos` is still in its cooldown, without consuming it.
+    fn is_recently_placed_at(&self, world: &str, pos: BlockPos, now: Instant) -> bool {
         let Some(key) = self.key_for_existing_world(world, pos) else {
-            return true;
+            return false;
         };
-        let Some(expires_at) = self.placed.remove(&key) else {
-            return true;
+        self.placed
+            .get(&key)
+            .is_some_and(|&expires_at| now < expires_at)
+    }
+
+    /// Consumes any tracked placement at `pos` and reports whether it was still in its cooldown.
+    fn take_recent_placement_at(&mut self, world: &str, pos: BlockPos, now: Instant) -> bool {
+        let Some(key) = self.key_for_existing_world(world, pos) else {
+            return false;
         };
-        now >= expires_at
+        self.placed
+            .remove(&key)
+            .is_some_and(|expires_at| now < expires_at)
     }
 
     fn cleanup(&mut self, now: Instant, max_entries: usize) {
@@ -153,16 +162,34 @@ pub(crate) fn record_placement(player: &Player, block: &str, pos: BlockPos) {
 }
 
 /// Reports whether breaking `block` at `pos` may award mining experience.
+///
+/// This does not consume the placement: the block break event fires before the drop event,
+/// and `can_multiply_drops` still needs to see it.
 pub(crate) fn can_gain_experience(player: &Player, block: &str, pos: BlockPos) -> bool {
     if !is_tracked_ore(block) {
         return true;
     }
     let world = player.get_world().get_id();
     let now = Instant::now();
-    PLACED_ORES
+    !PLACED_ORES
         .lock()
         .expect("placed ore tracker lock")
-        .can_gain_experience_at(&world, pos, now)
+        .is_recently_placed_at(&world, pos, now)
+}
+
+/// Reports whether the drops of `block` broken at `pos` may be multiplied.
+///
+/// Only tracked ores that were not recently placed by a player qualify. Consumes the placement.
+pub(crate) fn can_multiply_drops(player: &Player, block: &str, pos: BlockPos) -> bool {
+    if !is_tracked_ore(block) {
+        return false;
+    }
+    let world = player.get_world().get_id();
+    let now = Instant::now();
+    !PLACED_ORES
+        .lock()
+        .expect("placed ore tracker lock")
+        .take_recent_placement_at(&world, pos, now)
 }
 
 pub(crate) fn clear() {
@@ -220,26 +247,38 @@ mod tests {
     }
 
     #[test]
-    fn blocks_experience_during_cooldown_and_allows_after_expiry() {
+    fn reports_placement_during_cooldown_and_not_after_expiry() {
+        let mut tracker = PlacedOreTracker::default();
+        let start = Instant::now();
+        let target = pos(10, 64, -20);
+        let before_expiry = start + PLACED_ORE_COOLDOWN - Duration::from_secs(1);
+
+        tracker.record_at("overworld", target, start);
+        assert!(tracker.is_recently_placed_at("overworld", target, before_expiry));
+        assert!(!tracker.is_recently_placed_at("overworld", target, start + PLACED_ORE_COOLDOWN));
+    }
+
+    #[test]
+    fn experience_check_leaves_placement_for_drop_check() {
         let mut tracker = PlacedOreTracker::default();
         let start = Instant::now();
         let target = pos(10, 64, -20);
 
         tracker.record_at("overworld", target, start);
-        assert!(!tracker.can_gain_experience_at(
-            "overworld",
-            target,
-            start + PLACED_ORE_COOLDOWN - Duration::from_secs(1),
-        ));
-        // Consumed on break, so a subsequent break without re-placement is allowed.
-        assert!(tracker.can_gain_experience_at(
-            "overworld",
-            target,
-            start + PLACED_ORE_COOLDOWN - Duration::from_secs(1),
-        ));
+        // The block break event checks experience first and must not consume the placement,
+        // so the drop event that follows still refuses to multiply drops.
+        assert!(tracker.is_recently_placed_at("overworld", target, start));
+        assert!(tracker.take_recent_placement_at("overworld", target, start));
+        // Consumed by the drop check, so a later break without re-placement is allowed.
+        assert!(!tracker.is_recently_placed_at("overworld", target, start));
+        assert!(!tracker.take_recent_placement_at("overworld", target, start));
 
         tracker.record_at("overworld", target, start);
-        assert!(tracker.can_gain_experience_at("overworld", target, start + PLACED_ORE_COOLDOWN));
+        assert!(!tracker.take_recent_placement_at(
+            "overworld",
+            target,
+            start + PLACED_ORE_COOLDOWN
+        ));
     }
 
     #[test]
@@ -249,8 +288,8 @@ mod tests {
         let target = pos(1, 2, 3);
 
         tracker.record_at("overworld", target, start);
-        assert!(tracker.can_gain_experience_at("the_nether", target, start));
-        assert!(!tracker.can_gain_experience_at("overworld", target, start));
+        assert!(!tracker.is_recently_placed_at("the_nether", target, start));
+        assert!(tracker.is_recently_placed_at("overworld", target, start));
     }
 
     #[test]
@@ -266,7 +305,7 @@ mod tests {
         // First entry expires at start + 15m, but replacement is still valid until start + 16m.
         tracker.cleanup(start + PLACED_ORE_COOLDOWN, MAX_CLEANUP_PER_RUN);
         assert_eq!(tracker.placed.len(), 1);
-        assert!(!tracker.can_gain_experience_at(
+        assert!(tracker.is_recently_placed_at(
             "overworld",
             target,
             start + PLACED_ORE_COOLDOWN + Duration::from_secs(30),
