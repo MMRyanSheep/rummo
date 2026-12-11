@@ -1,3 +1,5 @@
+use pumpkin_plugin_api::DamageType;
+
 const MAX_FALL_DAMAGE: f32 = 20.0;
 const FALL_EXPERIENCE_PER_DAMAGE: f32 = 600.0;
 const ROLL_MAX_LEVEL: u32 = 1000;
@@ -29,7 +31,29 @@ fn reduce_fall_damage_with_roll(damage: f32, level: u32, roll: u32) -> f32 {
     }
 }
 
-/// Rolls to completely dodge non-fall damage; chance grows by 0.02% per level up to 20% at level 1000.
+/// Only direct attacks and projectiles can be dodged. Environmental damage such as
+/// `/kill`, the void, the world border, drowning or starvation must always land.
+pub(crate) fn is_dodgeable(damage_type: DamageType) -> bool {
+    matches!(
+        damage_type,
+        DamageType::PlayerAttack
+            | DamageType::MobAttack
+            | DamageType::MobAttackNoAggro
+            | DamageType::Arrow
+            | DamageType::Trident
+            | DamageType::MobProjectile
+            | DamageType::Thrown
+            | DamageType::Spit
+            | DamageType::Sting
+            | DamageType::Spear
+            | DamageType::MaceSmash
+            | DamageType::WindCharge
+            | DamageType::Fireball
+            | DamageType::WitherSkull
+    )
+}
+
+/// Rolls to completely dodge an attack; chance grows by 0.02% per level up to 20% at level 1000.
 pub(crate) fn should_dodge(level: u32) -> bool {
     should_dodge_with_roll(level, fastrand::u32(..DODGE_ROLL_OUTCOMES))
 }
@@ -87,6 +111,38 @@ mod tests {
         assert_eq!(reduce_fall_damage_with_roll(-2.0, 1000, 0), 0.0);
         assert_eq!(reduce_fall_damage_with_roll(f32::NAN, 1000, 0), 0.0);
         assert_eq!(reduce_fall_damage_with_roll(f32::INFINITY, 1000, 0), 0.0);
+    }
+
+    #[test]
+    fn only_attacks_can_be_dodged() {
+        for damage_type in [
+            DamageType::PlayerAttack,
+            DamageType::MobAttack,
+            DamageType::MobAttackNoAggro,
+            DamageType::Arrow,
+            DamageType::Trident,
+            DamageType::MobProjectile,
+            DamageType::MaceSmash,
+            DamageType::WindCharge,
+        ] {
+            assert!(is_dodgeable(damage_type), "{damage_type:?}");
+        }
+        for damage_type in [
+            DamageType::GenericKill,
+            DamageType::OutOfWorld,
+            DamageType::OutsideBorder,
+            DamageType::Generic,
+            DamageType::Drown,
+            DamageType::Starve,
+            DamageType::InWall,
+            DamageType::Lava,
+            DamageType::OnFire,
+            DamageType::Fall,
+            DamageType::Magic,
+            DamageType::Wither,
+        ] {
+            assert!(!is_dodgeable(damage_type), "{damage_type:?}");
+        }
     }
 
     #[test]

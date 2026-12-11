@@ -60,20 +60,23 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                     }
                 }
             }
-            _ => match SkillManager::get_skill(player, SkillType::Acrobatics) {
-                Ok(skill) => {
-                    if acrobatics::should_dodge(skill.level) {
-                        data.cancelled = true;
+            damage_type if acrobatics::is_dodgeable(damage_type) => {
+                match SkillManager::get_skill(player, SkillType::Acrobatics) {
+                    Ok(skill) => {
+                        if acrobatics::should_dodge(skill.level) {
+                            data.cancelled = true;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            entity_id = data.entity_id,
+                            %error,
+                            "Failed to read acrobatics level"
+                        );
                     }
                 }
-                Err(error) => {
-                    tracing::error!(
-                        entity_id = data.entity_id,
-                        %error,
-                        "Failed to read acrobatics level"
-                    );
-                }
-            },
+            }
+            _ => {}
         }
         data
     }
