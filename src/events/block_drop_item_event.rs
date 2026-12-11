@@ -1,5 +1,5 @@
 use pumpkin_plugin_api::events::{BlockDropItemEvent, EventData, EventHandler, EventPriority};
-use pumpkin_plugin_api::{Context, ItemStack, Result, Server};
+use pumpkin_plugin_api::{Context, Item, ItemStack, ItemStackExt, Result, Server};
 
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
 
@@ -17,7 +17,13 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         _server: Server,
         mut data: EventData<BlockDropItemEvent>,
     ) -> EventData<BlockDropItemEvent> {
-        if data.cancelled || data.items.is_empty() {
+        if data.cancelled
+            || data.items.is_empty()
+            || data
+                .items
+                .iter()
+                .any(|stack| stack.get_item().is_some_and(is_container_item))
+        {
             return data;
         }
         let Some(player) = data.player.as_ref() else {
@@ -64,4 +70,117 @@ fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier) {
         }
     }
     items.extend(overflow);
+}
+
+fn is_container_item(item: Item) -> bool {
+    matches!(
+        item,
+        Item::Chest
+            | Item::TrappedChest
+            | Item::EnderChest
+            | Item::CopperChest
+            | Item::ExposedCopperChest
+            | Item::WeatheredCopperChest
+            | Item::OxidizedCopperChest
+            | Item::WaxedCopperChest
+            | Item::WaxedExposedCopperChest
+            | Item::WaxedWeatheredCopperChest
+            | Item::WaxedOxidizedCopperChest
+            | Item::Barrel
+            | Item::ShulkerBox
+            | Item::WhiteShulkerBox
+            | Item::OrangeShulkerBox
+            | Item::MagentaShulkerBox
+            | Item::LightBlueShulkerBox
+            | Item::YellowShulkerBox
+            | Item::LimeShulkerBox
+            | Item::PinkShulkerBox
+            | Item::GrayShulkerBox
+            | Item::LightGrayShulkerBox
+            | Item::CyanShulkerBox
+            | Item::PurpleShulkerBox
+            | Item::BlueShulkerBox
+            | Item::BrownShulkerBox
+            | Item::GreenShulkerBox
+            | Item::RedShulkerBox
+            | Item::BlackShulkerBox
+            | Item::Furnace
+            | Item::BlastFurnace
+            | Item::Smoker
+            | Item::Hopper
+            | Item::Dispenser
+            | Item::Dropper
+            | Item::BrewingStand
+            | Item::Crafter
+            | Item::ChiseledBookshelf
+            | Item::DecoratedPot
+            | Item::Jukebox
+            | Item::Lectern
+            | Item::Campfire
+            | Item::SoulCampfire
+            | Item::Beehive
+            | Item::BeeNest
+            | Item::OakShelf
+            | Item::SpruceShelf
+            | Item::BirchShelf
+            | Item::JungleShelf
+            | Item::AcaciaShelf
+            | Item::DarkOakShelf
+            | Item::MangroveShelf
+            | Item::CherryShelf
+            | Item::PaleOakShelf
+            | Item::BambooShelf
+            | Item::CrimsonShelf
+            | Item::WarpedShelf
+            | Item::PoplarShelf
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_container_items_and_ignores_regular_drops() {
+        for item in [
+            Item::Chest,
+            Item::TrappedChest,
+            Item::EnderChest,
+            Item::CopperChest,
+            Item::WaxedOxidizedCopperChest,
+            Item::Barrel,
+            Item::ShulkerBox,
+            Item::BlackShulkerBox,
+            Item::Furnace,
+            Item::BlastFurnace,
+            Item::Smoker,
+            Item::Hopper,
+            Item::Dispenser,
+            Item::Dropper,
+            Item::BrewingStand,
+            Item::Crafter,
+            Item::ChiseledBookshelf,
+            Item::DecoratedPot,
+            Item::Jukebox,
+            Item::Lectern,
+            Item::Campfire,
+            Item::SoulCampfire,
+            Item::Beehive,
+            Item::BeeNest,
+            Item::OakShelf,
+            Item::WarpedShelf,
+        ] {
+            assert!(is_container_item(item));
+        }
+
+        for item in [
+            Item::Diamond,
+            Item::Cobblestone,
+            Item::Bookshelf,
+            Item::OakPlanks,
+            Item::Obsidian,
+        ] {
+            assert!(!is_container_item(item));
+        }
+    }
 }
