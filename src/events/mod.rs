@@ -1,5 +1,6 @@
 pub(crate) mod attact_event;
 pub(crate) mod block_drop_item_event;
+pub(crate) mod block_place_event;
 pub(crate) mod entity_damage_event;
 pub(crate) mod forging_inventory_event;
 pub(crate) mod interact_event;
