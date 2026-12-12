@@ -78,15 +78,18 @@ pub struct SkillManager {
 impl SkillManager {
     /// Adds experience, carrying any surplus across levels.
     pub fn add_exp(player: &Player, skill_type: SkillType, exp: u32) -> Result<SkillInfo> {
-        Self::update_skill(player, skill_type, |manager, key| {
-            manager.update_experience(key, |current| u64::from(current) + u64::from(exp))
+        Self::update_skill(player, skill_type, |config, current| {
+            config.advance(
+                current.level,
+                u64::from(current.experience) + u64::from(exp),
+            )
         })
     }
 
     /// Replaces the current level's progress. Surplus experience advances levels.
     pub fn set_exp(player: &Player, skill_type: SkillType, exp: u32) -> Result<SkillInfo> {
-        Self::update_skill(player, skill_type, |manager, key| {
-            manager.update_experience(key, |_| u64::from(exp))
+        Self::update_skill(player, skill_type, |config, current| {
+            config.advance(current.level, u64::from(exp))
         })
     }
 
@@ -99,8 +102,8 @@ impl SkillManager {
         if level == 0 {
             return Err("Skill level must be at least 1".into());
         }
-        Self::update_skill(player, skill_type, |manager, key| {
-            manager.update_level(key, |_| level)
+        Self::update_skill(player, skill_type, |config, current| {
+            config.progress_at_level(level, current.experience)
         })
     }
 
@@ -110,14 +113,31 @@ impl SkillManager {
         skill_type: SkillType,
         levels: u32,
     ) -> Result<SkillInfo> {
-        Self::update_skill(player, skill_type, |manager, key| {
-            manager.update_level(key, |current| current.saturating_add(levels))
+        Self::update_skill(player, skill_type, |config, current| {
+            config.progress_at_level(current.level.saturating_add(levels), current.experience)
         })
     }
 
     pub fn get_skill(player: &Player, skill_type: SkillType) -> Result<SkillInfo> {
         let key = skill_key(player, skill_type);
-        with_manager(|manager| manager.info(key, manager.storage.progress(key)))
+        let (storage, config) =
+            with_manager(|manager| (Arc::clone(&manager.storage), manager.config))?;
+        let progress = storage.progress(key)?;
+        Ok(skill_info(config, key, progress))
+    }
+
+    pub(crate) fn on_player_join(player: &Player) -> Result<()> {
+        let uuid = player_uuid(player);
+        let storage = with_manager(|manager| Arc::clone(&manager.storage))?;
+        storage.player_joined(uuid)
+    }
+
+    pub(crate) fn on_player_leave(player: &Player) {
+        let uuid = player_uuid(player);
+        let Ok(storage) = with_manager(|manager| Arc::clone(&manager.storage)) else {
+            return;
+        };
+        storage.player_left(uuid);
     }
 
     pub(crate) fn initialize(context: &Context, boss_bars: Arc<BossBarManager>) -> Result<()> {
@@ -125,6 +145,9 @@ impl SkillManager {
         let directory = Path::new(&data_folder);
         let manager = Self::open(directory, boss_bars)?;
         let storage = Arc::clone(&manager.storage);
+        for player in context.get_server().get_all_players() {
+            storage.player_joined(player_uuid(&player))?;
+        }
         *MANAGER.lock().expect("skill manager lock") = Some(manager);
         storage.schedule_autosave(context);
         Ok(())
@@ -147,6 +170,7 @@ impl SkillManager {
         }
         Ok(())
     }
+
     fn open(directory: &Path, boss_bars: Arc<BossBarManager>) -> Result<Self> {
         let config = ExperienceConfig::load(&directory.join("experience.toml"))?;
         let storage = Arc::new(SkillStorage::open(directory)?);
@@ -161,64 +185,91 @@ impl SkillManager {
     fn update_skill(
         player: &Player,
         skill_type: SkillType,
-        update: impl FnOnce(&Self, SkillKey) -> (SkillInfo, bool),
+        update: impl FnOnce(ExperienceConfig, Progress) -> Progress,
     ) -> Result<SkillInfo> {
         let key = skill_key(player, skill_type);
-        let (info, handler) = with_manager(|manager| {
-            let (info, level_changed) = update(manager, key);
-            let handler = if level_changed {
-                manager.level_change_handler.clone()
-            } else {
-                None
-            };
-            (info, handler)
+        let (storage, config, boss_bars, handler) = with_manager(|manager| {
+            (
+                Arc::clone(&manager.storage),
+                manager.config,
+                Arc::clone(&manager.boss_bars),
+                manager.level_change_handler.clone(),
+            )
         })?;
-        if let Some(handler) = handler {
+        let (info, level_changed) =
+            apply_progress_update(&storage, config, &boss_bars, key, |current| {
+                update(config, current)
+            })?;
+        if level_changed && let Some(handler) = handler {
             handler(player, skill_type);
         }
         Ok(info)
     }
 
+    #[cfg(test)]
     fn update_experience(
         &self,
         key: SkillKey,
         experience: impl FnOnce(u32) -> u64,
-    ) -> (SkillInfo, bool) {
-        self.update_progress(key, |current| {
-            self.config
-                .advance(current.level, experience(current.experience))
-        })
+    ) -> Result<(SkillInfo, bool)> {
+        apply_progress_update(
+            &self.storage,
+            self.config,
+            &self.boss_bars,
+            key,
+            |current| {
+                self.config
+                    .advance(current.level, experience(current.experience))
+            },
+        )
     }
 
-    fn update_level(&self, key: SkillKey, level: impl FnOnce(u32) -> u32) -> (SkillInfo, bool) {
-        self.update_progress(key, |current| {
-            self.config
-                .progress_at_level(level(current.level), current.experience)
-        })
-    }
-
-    fn update_progress(
+    #[cfg(test)]
+    fn update_level(
         &self,
         key: SkillKey,
-        update: impl FnOnce(Progress) -> Progress,
-    ) -> (SkillInfo, bool) {
-        let (previous, progress) = self.storage.update(key, update);
-        let info = self.info(key, progress);
-        if progress != previous {
-            self.boss_bars.experience_updated(key.1, info);
-        }
-        (info, progress.level != previous.level)
+        level: impl FnOnce(u32) -> u32,
+    ) -> Result<(SkillInfo, bool)> {
+        apply_progress_update(
+            &self.storage,
+            self.config,
+            &self.boss_bars,
+            key,
+            |current| {
+                self.config
+                    .progress_at_level(level(current.level), current.experience)
+            },
+        )
     }
+}
 
-    fn info(&self, (player_uuid, skill_type): SkillKey, progress: Progress) -> SkillInfo {
-        SkillInfo {
-            player_uuid,
-            skill_id: skill_type.id(),
-            level: progress.level,
-            experience: progress.experience,
-            required_experience: (progress.level < u32::MAX)
-                .then(|| self.config.required_experience(progress.level)),
-        }
+fn apply_progress_update(
+    storage: &SkillStorage,
+    config: ExperienceConfig,
+    boss_bars: &BossBarManager,
+    key: SkillKey,
+    update: impl FnOnce(Progress) -> Progress,
+) -> Result<(SkillInfo, bool)> {
+    let (previous, progress) = storage.update(key, update)?;
+    let info = skill_info(config, key, progress);
+    if progress != previous {
+        boss_bars.experience_updated(key.1, info);
+    }
+    Ok((info, progress.level != previous.level))
+}
+
+fn skill_info(
+    config: ExperienceConfig,
+    (player_uuid, skill_type): SkillKey,
+    progress: Progress,
+) -> SkillInfo {
+    SkillInfo {
+        player_uuid,
+        skill_id: skill_type.id(),
+        level: progress.level,
+        experience: progress.experience,
+        required_experience: (progress.level < u32::MAX)
+            .then(|| config.required_experience(progress.level)),
     }
 }
 
@@ -267,15 +318,21 @@ mod tests {
         let manager = SkillManager::open(&directory, boss_bars).unwrap();
         let key = (1, SkillType::Mining);
 
-        let (skill, level_changed) = manager.update_experience(key, |_| 215);
+        let (skill, level_changed) = manager.update_experience(key, |_| 215).unwrap();
         assert_eq!((skill.level, skill.experience), (3, 5));
         assert_eq!(skill.required_experience, Some(121));
         assert!(level_changed);
-        let saved = SkillStorage::open(&directory).unwrap().progress(key);
+        let saved = SkillStorage::open(&directory)
+            .unwrap()
+            .progress(key)
+            .unwrap();
         assert_eq!(saved, Progress::default());
 
         manager.storage.flush_pending().unwrap();
-        let saved = SkillStorage::open(&directory).unwrap().progress(key);
+        let saved = SkillStorage::open(&directory)
+            .unwrap()
+            .progress(key)
+            .unwrap();
         assert_eq!(
             saved,
             Progress {
@@ -285,25 +342,25 @@ mod tests {
         );
 
         let axes_key = (1, SkillType::Axes);
-        let (_, level_changed) = manager.update_experience(axes_key, |_| 4);
+        let (_, level_changed) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert!(!level_changed);
-        manager.update_experience(axes_key, |_| 105);
-        manager.update_experience(key, |_| 121 + 110);
-        let (skill, level_changed) = manager.update_level(key, |_| 1);
+        manager.update_experience(axes_key, |_| 105).unwrap();
+        manager.update_experience(key, |_| 121 + 110).unwrap();
+        let (skill, level_changed) = manager.update_level(key, |_| 1).unwrap();
         assert_eq!((skill.level, skill.experience), (1, 99));
         assert!(level_changed);
         *MANAGER.lock().unwrap() = Some(manager);
         SkillManager::shutdown().unwrap();
         let storage = SkillStorage::open(&directory).unwrap();
         assert_eq!(
-            storage.progress(key),
+            storage.progress(key).unwrap(),
             Progress {
                 level: 1,
                 experience: 99
             }
         );
         assert_eq!(
-            storage.progress(axes_key),
+            storage.progress(axes_key).unwrap(),
             Progress {
                 level: 2,
                 experience: 5

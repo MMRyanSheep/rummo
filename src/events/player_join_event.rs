@@ -6,6 +6,7 @@ use pumpkin_plugin_api::{Context, Result, Server};
 use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
 use crate::skills::mining::MiningEffects;
+use crate::skills::skill_manager::SkillManager;
 use crate::ui::bossbar_manager::BossBarManager;
 
 pub(crate) fn register(
@@ -40,6 +41,9 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         }
 
         let player = &data.player;
+        if let Err(error) = SkillManager::on_player_join(player) {
+            tracing::error!(%error, "Failed to load player skills on join");
+        }
         self.boss_bars.add_player(player);
         self.mining_effects.apply_speed(player);
         berserk::remove_stale_speed_modifier(player);

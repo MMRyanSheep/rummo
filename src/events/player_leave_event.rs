@@ -4,6 +4,7 @@ use pumpkin_plugin_api::events::{EventData, EventHandler, EventPriority, PlayerL
 use pumpkin_plugin_api::{Context, Result, Server};
 
 use crate::skills::forging::ForgingSessions;
+use crate::skills::skill_manager::SkillManager;
 use crate::ui::bossbar_manager::BossBarManager;
 
 pub(crate) fn register(
@@ -35,6 +36,7 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
     ) -> EventData<PlayerLeaveEvent> {
         self.forging_sessions.close_for_player(&data.player);
         self.boss_bars.remove_player(&data.player);
+        SkillManager::on_player_leave(&data.player);
         data
     }
 }

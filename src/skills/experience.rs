@@ -8,7 +8,7 @@ use crate::storage::Progress;
 
 const DEFAULT_EXPERIENCE: &str = include_str!("../../config/experience.toml");
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(default)]
 pub(super) struct ExperienceConfig {
     base_experience: u32,

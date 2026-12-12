@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use pumpkin_plugin_api::Result;
-use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use redb::{Database, ReadableDatabase, TableDefinition};
 
 use crate::skills::skill_manager::SkillType;
 
-use super::{Progress, SkillRows};
+use super::{PlayerSkills, Progress, SkillRows};
 
 // (player_uuid, skill_id) -> (level, experience)
 const SKILLS: TableDefinition<(u128, &str), (u32, u32)> = TableDefinition::new("skills");
@@ -17,31 +17,43 @@ pub(super) struct SkillDatabase {
 }
 
 impl SkillDatabase {
-    pub(super) fn open(directory: &Path) -> Result<(Self, SkillRows)> {
+    pub(super) fn open(directory: &Path) -> Result<Self> {
         let path = directory.join("skills.redb");
-        let rows = Self::load_rows(&path)
+        Self::initialize(&path)
             .map_err(|error| format!("Cannot initialize {}: {error}", path.display()))?;
-        Ok((Self { path }, rows))
+        Ok(Self { path })
     }
 
-    fn load_rows(path: &Path) -> Result<SkillRows, redb::Error> {
+    fn initialize(path: &Path) -> Result<(), redb::Error> {
         let database = Database::create(path)?;
         let transaction = database.begin_write()?;
         transaction.open_table(SKILLS)?;
         transaction.commit()?;
+        Ok(())
+    }
 
+    pub(super) fn load_player(&self, uuid: u128) -> Result<PlayerSkills> {
+        self.read_player(uuid)
+            .map_err(|error| format!("Cannot load {}: {error}", self.path.display()))
+    }
+
+    fn read_player(&self, uuid: u128) -> Result<PlayerSkills, redb::Error> {
+        let database = Database::open(&self.path)?;
         let transaction = database.begin_read()?;
         let table = transaction.open_table(SKILLS)?;
-        let mut rows = SkillRows::new();
-        for row in table.iter()? {
+        let mut skills = PlayerSkills::new();
+        for row in table.range((uuid, "")..)? {
             let (key, value) = row?;
-            let (uuid, id) = key.value();
+            let (row_uuid, id) = key.value();
+            if row_uuid != uuid {
+                break;
+            }
             if let Some(skill_type) = SkillType::from_id(id) {
                 let (level, experience) = value.value();
-                rows.insert((uuid, skill_type), Progress { level, experience });
+                skills.insert(skill_type, Progress { level, experience });
             }
         }
-        Ok(rows)
+        Ok(skills)
     }
 
     pub(super) fn commit(&self, rows: &SkillRows) -> Result<()> {
@@ -57,11 +69,13 @@ impl SkillDatabase {
         let transaction = database.begin_write()?;
         {
             let mut table = transaction.open_table(SKILLS)?;
-            for (&(uuid, skill_type), progress) in rows {
-                table.insert(
-                    (uuid, skill_type.id()),
-                    (progress.level, progress.experience),
-                )?;
+            for (&uuid, skills) in rows {
+                for (&skill_type, progress) in skills {
+                    table.insert(
+                        (uuid, skill_type.id()),
+                        (progress.level, progress.experience),
+                    )?;
+                }
             }
         }
         transaction.commit()?;
