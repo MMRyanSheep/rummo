@@ -1,0 +1,77 @@
+# Woodcutting experience awarded per block. Unlisted blocks and zero values give no experience.
+# Vanilla block IDs may omit the minecraft: namespace.
+
+# Oak
+oak_log = 70
+stripped_oak_log = 70
+oak_wood = 70
+stripped_oak_wood = 70
+
+# Spruce
+spruce_log = 80
+stripped_spruce_log = 80
+spruce_wood = 70
+stripped_spruce_wood = 80
+
+# Birch
+birch_log = 90
+stripped_birch_log = 90
+birch_wood = 70
+stripped_birch_wood = 90
+
+# Jungle
+jungle_log = 100
+stripped_jungle_log = 100
+jungle_wood = 70
+stripped_jungle_wood = 100
+
+# Acacia
+acacia_log = 90
+stripped_acacia_log = 90
+acacia_wood = 70
+stripped_acacia_wood = 90
+
+# Dark Oak
+dark_oak_log = 90
+stripped_dark_oak_log = 90
+dark_oak_wood = 70
+stripped_dark_oak_wood = 90
+
+# Cherry
+cherry_log = 105
+stripped_cherry_log = 105
+cherry_wood = 105
+stripped_cherry_wood = 70
+
+# Mangrove
+mangrove_log = 95
+stripped_mangrove_log = 110
+mangrove_wood = 80
+stripped_mangrove_wood = 100
+
+# Pale Oak
+pale_oak_log = 130
+stripped_pale_oak_log = 130
+pale_oak_wood = 110
+stripped_pale_oak_wood = 90
+
+# Crimson
+crimson_stem = 35
+stripped_crimson_stem = 50
+crimson_hyphae = 50
+stripped_crimson_hyphae = 50
+
+# Warped
+warped_stem = 35
+stripped_warped_stem = 50
+warped_hyphae = 50
+stripped_warped_hyphae = 50
+
+# Fungi and roots
+shroomlight = 100
+mushroom_stem = 80
+red_mushroom_block = 70
+brown_mushroom_block = 70
+mangrove_roots = 10
+nether_wart_block = 1
+warped_wart_block = 1

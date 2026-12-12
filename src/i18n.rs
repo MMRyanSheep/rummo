@@ -288,6 +288,7 @@ mod tests {
             SkillType::Swords.name_key(),
             SkillType::Forging.name_key(),
             SkillType::Acrobatics.name_key(),
+            SkillType::Woodcutting.name_key(),
             "forging.window_title",
             "forging.button_ready",
             "forging.button_invalid",

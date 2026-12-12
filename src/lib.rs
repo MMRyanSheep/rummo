@@ -17,8 +17,8 @@ use tracing::info;
 use abilities::ability_registry::AbilityRegistry;
 use abilities::cooldown_manager::CooldownManager;
 use events::{
-    attact_event, block_drop_item_event, block_place_event, entity_damage_event,
-    forging_inventory_event, mining_event::MiningEvent, player_join_event, player_leave_event,
+    attact_event, block_break_event::BlockBreak, block_drop_item_event, block_place_event,
+    entity_damage_event, forging_inventory_event, player_join_event, player_leave_event,
     right_click_air_event, right_click_block_event,
 };
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
@@ -52,9 +52,9 @@ impl Plugin for Rummo {
     }
 
     fn on_load(&self, context: Context) -> Result<()> {
-        let mining_event = MiningEvent::load(&context)?;
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
+        let block_break = BlockBreak::load(directory)?;
         i18n::load(directory)?;
         commands::register(&context)?;
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
@@ -67,7 +67,7 @@ impl Plugin for Rummo {
         mining::register(mining_effects.clone())?;
         player_join_event::register(&context, mining_effects, boss_bars.clone())?;
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone())?;
-        mining_event.register(&context)?;
+        block_break.register(&context)?;
         block_place_event::register(&context)?;
         attact_event::register(&context, swords_config)?;
         entity_damage_event::register(&context)?;

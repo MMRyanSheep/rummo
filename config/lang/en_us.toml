@@ -8,6 +8,7 @@ unarmed = "Unarmed"
 swords = "Swords"
 forging = "Forging"
 acrobatics = "Acrobatics"
+woodcutting = "Woodcutting"
 # Shown by the skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
