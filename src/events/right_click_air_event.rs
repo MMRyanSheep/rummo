@@ -60,8 +60,9 @@ impl HeldItem {
     fn ability_id(&self) -> Option<AbilityId> {
         match self.category {
             HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
+            HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
             HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
-            HeldItemCategory::Axes | HeldItemCategory::Other => None,
+            HeldItemCategory::Other => None,
         }
     }
 
@@ -115,10 +116,29 @@ mod tests {
             assert_eq!(held.ability_id(), Some(AbilityId::SuperBreaker));
         }
 
-        for item in [Item::IronAxe, Item::Stone] {
+        for item in [Item::DiamondSword, Item::Stone] {
             let held = HeldItem::from_registry_key(item.into_item_key());
             assert_eq!(held.ability_id(), None);
         }
+    }
+
+    #[test]
+    fn maps_all_vanilla_axes_to_tree_feller() {
+        for item in [
+            Item::WoodenAxe,
+            Item::StoneAxe,
+            Item::CopperAxe,
+            Item::IronAxe,
+            Item::GoldenAxe,
+            Item::DiamondAxe,
+            Item::NetheriteAxe,
+        ] {
+            let held = HeldItem::from_registry_key(item.into_item_key());
+            assert_eq!(held.ability_id(), Some(AbilityId::TreeFeller));
+        }
+
+        let custom = HeldItem::from_registry_key("custom:iron_axe".into());
+        assert_eq!(custom.ability_id(), None);
     }
 
     #[test]

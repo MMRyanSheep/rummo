@@ -6,3 +6,4 @@ pub(crate) mod active_ability_manager;
 pub(crate) mod cooldown_manager;
 pub(crate) mod mining;
 pub(crate) mod unarmed;
+pub(crate) mod woodcutting;

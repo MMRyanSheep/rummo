@@ -5,6 +5,7 @@ use serde::Deserialize;
 pub(crate) enum AbilityId {
     SuperBreaker,
     Berserk,
+    TreeFeller,
 }
 
 impl AbilityId {
@@ -12,6 +13,7 @@ impl AbilityId {
         match self {
             Self::SuperBreaker => "ability.super_breaker.name",
             Self::Berserk => "ability.berserk.name",
+            Self::TreeFeller => "ability.tree_feller.name",
         }
     }
 }

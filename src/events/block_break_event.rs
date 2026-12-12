@@ -4,6 +4,7 @@ use std::path::Path;
 use pumpkin_plugin_api::events::{BlockBreakEvent, EventData, EventHandler, EventPriority};
 use pumpkin_plugin_api::{Context, Result, Server};
 
+use crate::abilities::woodcutting::tree_feller;
 use crate::config;
 use crate::skills::mining::placed_ore_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType};
@@ -88,28 +89,32 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
             return data;
         };
         let id = placed_ore_tracker::block_id(&data.block);
-        let Some(&(skill, exp)) = self.experience.get(id) else {
-            return data;
-        };
-        match skill {
-            SkillType::Woodcutting => {
-                if let Err(error) = SkillManager::add_exp(player, SkillType::Woodcutting, exp) {
-                    tracing::error!(
-                        block = %data.block,
-                        %error,
-                        "Failed to add woodcutting experience"
-                    );
+        if let Some(&(skill, exp)) = self.experience.get(id) {
+            match skill {
+                SkillType::Woodcutting => {
+                    if let Err(error) = SkillManager::add_exp(player, SkillType::Woodcutting, exp) {
+                        tracing::error!(
+                            block = %data.block,
+                            %error,
+                            "Failed to add woodcutting experience"
+                        );
+                    }
                 }
-            }
-            SkillType::Mining => {
-                if placed_ore_tracker::can_gain_experience(player, id, data.block_pos)
-                    && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
-                {
-                    tracing::error!(block = %data.block, %error, "Failed to add mining experience");
+                SkillType::Mining => {
+                    if placed_ore_tracker::can_gain_experience(player, id, data.block_pos)
+                        && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
+                    {
+                        tracing::error!(
+                            block = %data.block,
+                            %error,
+                            "Failed to add mining experience"
+                        );
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
+        tree_feller::try_fell_tree(player, id, data.block_pos, data.should_drop);
         data
     }
 }

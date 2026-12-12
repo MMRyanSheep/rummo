@@ -1,6 +1,7 @@
 use pumpkin_plugin_api::events::{BlockDropItemEvent, EventData, EventHandler, EventPriority};
 use pumpkin_plugin_api::{Context, Item, ItemStack, ItemStackExt, Result, Server};
 
+use crate::abilities::woodcutting::tree_feller;
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
 use crate::skills::mining::placed_ore_tracker;
 
@@ -18,8 +19,16 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         _server: Server,
         mut data: EventData<BlockDropItemEvent>,
     ) -> EventData<BlockDropItemEvent> {
-        if data.cancelled
-            || data.items.is_empty()
+        let pending_tree_drops =
+            tree_feller::take_pending_drops(&data.target_world, data.block_pos);
+        if data.cancelled {
+            return data;
+        }
+        if let Some(drops) = pending_tree_drops {
+            tree_feller::append_drops(&mut data.items, &drops);
+            return data;
+        }
+        if data.items.is_empty()
             || data
                 .items
                 .iter()

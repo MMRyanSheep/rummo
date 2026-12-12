@@ -35,6 +35,11 @@ name = "狂暴"
 activated = "已激活狂暴"
 expired = "狂暴技能已结束"
 
+[ability.tree_feller]
+name = "伐木者"
+activated = "已激活伐木者"
+expired = "伐木者技能已结束"
+
 [command]
 info = "作者 {authors}  |  版本 {version}"
 help = "列出可用指令"

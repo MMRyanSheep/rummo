@@ -35,6 +35,11 @@ name = "Berserk"
 activated = "Berserk activated"
 expired = "Berserk has worn off"
 
+[ability.tree_feller]
+name = "Tree Feller"
+activated = "Tree Feller activated"
+expired = "Tree Feller has worn off"
+
 [command]
 info = "Authors {authors}  |  Version {version}"
 help = "List available commands"

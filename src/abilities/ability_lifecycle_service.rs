@@ -8,6 +8,7 @@ use super::ability_manager::AbilityId;
 use super::active_ability_manager::ACTIVE_ABILITY_MANAGER;
 use super::mining::super_breaker::deactivate_super_breaker;
 use super::unarmed::berserk::deactivate_berserk;
+use super::woodcutting::tree_feller::deactivate_tree_feller;
 use crate::skills::skill_manager::to_pumpkin_uuid;
 
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -115,6 +116,7 @@ impl AbilityLifecycleService {
             match entry.ability_id {
                 AbilityId::SuperBreaker => deactivate_super_breaker(&player),
                 AbilityId::Berserk => deactivate_berserk(&player),
+                AbilityId::TreeFeller => deactivate_tree_feller(&player),
             }
         }
 

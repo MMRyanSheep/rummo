@@ -12,6 +12,7 @@ use super::ability_manager::AbilityId;
 use super::ability_registry::AbilityRegistry;
 use super::mining::super_breaker::activate_super_breaker;
 use super::unarmed::berserk::activate_berserk;
+use super::woodcutting::tree_feller::activate_tree_feller;
 use crate::i18n;
 use crate::skills::skill_manager::player_uuid;
 
@@ -107,6 +108,7 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
     let activation = match ability_id {
         AbilityId::SuperBreaker => activate_super_breaker(player, player_id, definition),
         AbilityId::Berserk => activate_berserk(player, player_id, definition),
+        AbilityId::TreeFeller => activate_tree_feller(player, player_id, definition),
     };
     match activation {
         Ok(true) => {}

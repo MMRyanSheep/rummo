@@ -16,6 +16,7 @@ use tracing::info;
 
 use abilities::ability_registry::AbilityRegistry;
 use abilities::cooldown_manager::CooldownManager;
+use abilities::woodcutting::tree_feller;
 use events::{
     attact_event, block_break_event::BlockBreak, block_drop_item_event, block_place_event,
     entity_damage_event, forging_inventory_event, player_join_event, player_leave_event,
@@ -60,6 +61,7 @@ impl Plugin for Rummo {
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
+        tree_feller::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let forging_window = Arc::new(ChestWindowTemplate::forging());
         let forging_sessions = Arc::new(ForgingSessions::default());
@@ -84,6 +86,7 @@ impl Plugin for Rummo {
     }
 
     fn on_unload(&self, _context: Context) -> Result<()> {
+        tree_feller::clear();
         placed_ore_tracker::clear();
         SkillManager::shutdown()?;
         info!("rummo unloaded");
