@@ -69,7 +69,12 @@ impl Plugin for Rummo {
         commands::register(&context, SkillManager::max_level()?).await?;
         mining::register(mining_effects.clone())?;
         player_index::initialize(&context);
-        player_join_event::register(&context, mining_effects, boss_bars.clone());
+        player_join_event::register(
+            &context,
+            mining_effects,
+            boss_bars.clone(),
+            forging_sessions.clone(),
+        );
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone());
         block_break.register(&context);
         block_place_event::register(&context);

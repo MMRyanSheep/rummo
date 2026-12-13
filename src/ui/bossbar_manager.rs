@@ -34,22 +34,18 @@ pub(crate) struct BossBarManager {
 
 impl BossBarManager {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let config: BossBarConfig = config::load(path, DEFAULT_CONFIG)?;
-        let color = match config.color.as_deref().unwrap_or("green") {
-            "pink" => BossBarColor::Pink,
-            "blue" => BossBarColor::Blue,
-            "red" => BossBarColor::Red,
-            "green" => BossBarColor::Green,
-            "yellow" => BossBarColor::Yellow,
-            "purple" => BossBarColor::Purple,
-            "white" => BossBarColor::White,
-            color => {
-                return Err(format!(
-                    "Invalid boss bar color {color:?} in {}",
-                    path.display()
-                ));
+        let color = config::load(path, DEFAULT_CONFIG, |config: BossBarConfig| {
+            match config.color.as_deref().unwrap_or("green") {
+                "pink" => Ok(BossBarColor::Pink),
+                "blue" => Ok(BossBarColor::Blue),
+                "red" => Ok(BossBarColor::Red),
+                "green" => Ok(BossBarColor::Green),
+                "yellow" => Ok(BossBarColor::Yellow),
+                "purple" => Ok(BossBarColor::Purple),
+                "white" => Ok(BossBarColor::White),
+                color => Err(format!("Invalid boss bar color {color:?}")),
             }
-        };
+        })?;
         Ok(Self {
             color,
             state: Mutex::default(),
@@ -181,5 +177,30 @@ impl PlayerBossBar {
         if self.visible.swap(false, Ordering::Relaxed) {
             self.bar.remove_all().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    #[test]
+    fn overwrites_invalid_bossbar_config_file_with_defaults() {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-bossbar-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        fs::write(&path, "color = \"cyan\"\n").unwrap();
+        let manager = BossBarManager::load(&path).unwrap();
+        assert!(matches!(manager.color, BossBarColor::Green));
+        assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+
+        fs::remove_file(&path).unwrap();
     }
 }

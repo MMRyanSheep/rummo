@@ -37,7 +37,7 @@ Before you say a change is done, `cargo fmt --all`, the Clippy command, `cargo t
 - `src/storage/cache.rs` keeps progress and pending writes in memory. `src/storage/sqlite.rs` implements **redb** persistence in `skills.redb`. Autosave runs every `20 * 30` ticks, with a final save on unload.
 - `src/ui/` manages per-player skill progress bars. `bossbar_scheduler.rs` updates them every 4 ticks and hides them after 5 seconds without an experience update. `bossbar_render.rs` formats the text.
 - `src/i18n.rs` loads `language.toml` (server default language) and every `lang/*.toml`. Players get their client language, falling back to `en_us` when no file matches; the console and command descriptions use the server default.
-- `src/config.rs` loads TOML from the plugin data folder and writes embedded defaults from `config/` when files are missing. Existing config files are read as-is.
+- `src/config.rs` loads and validates TOML from the plugin data folder, writing embedded defaults from `config/` when files are missing, and logging an error and overwriting with defaults when existing files fail to parse or validate.
 - `tools/run-server/` is the native development launcher.
 
 
@@ -62,7 +62,7 @@ Create `src/events/<name>_event.rs` with a `register(context, ...)` function and
 
 ### Add a config file
 
-Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<name>.toml` with `include_str!`, call `crate::config::load`, and validate the parsed values. Include the path in validation errors and comment each key in the default file. Handle compatibility explicitly when adding required fields, since installed configs are never overwritten.
+Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<name>.toml` with `include_str!`, call `crate::config::load` with a validation closure, and comment each key in the default file. When an existing config fails to parse or validate, `config::load` logs an error, overwrites the file with the bundled default, and loads the default values.
 
 ## Rules
 
@@ -72,7 +72,7 @@ Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<n
 - The plugin is single-threaded Wasm, and **async host calls (`.await`) and filesystem operations can yield** to other callbacks. Release `Mutex` guards before `.await` and host/filesystem operations. See `ability_lifecycle_service.rs`, `bossbar_scheduler.rs`, and `storage/mod.rs`.
 - Use `schedule_repeating_task` for periodic work and `schedule_delayed_task` for a deadline. Do not use Tokio, Rayon, threads or blocking sleeps.
 - Keep `[profile.dev.package.rummo]` and `pumpkin-plugin-api` at `opt-level = 2`; Pumpkin cannot load unoptimised builds.
-- Validate config at load and fail `on_load` with a clear error rather than falling back silently.
+- Validate config at load through `crate::config::load` so invalid or legacy configs log an error, overwrite the file with bundled defaults, and recover rather than failing `on_load` or falling back silently.
 
 ### Errors and logging
 

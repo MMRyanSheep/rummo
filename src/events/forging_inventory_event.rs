@@ -30,7 +30,7 @@ struct ForgingInventoryClick {
 }
 
 impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
-    async fn handle(&self, _server: Server, event: EventRef<'_, InventoryClickEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
         let Ok(mut data) = event.get() else {
             return;
         };
@@ -84,7 +84,9 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
             }
             ClickAction::TriggerForge => {
                 data.cancelled = true;
-                self.sessions.trigger_forge(&data.player, uuid).await;
+                self.sessions
+                    .trigger_forge(&server, &data.player, uuid)
+                    .await;
             }
             ClickAction::TakeOutput => {
                 let empty_cursor = match data.cursor.as_ref() {
@@ -113,12 +115,12 @@ struct ForgingInventoryClose {
 }
 
 impl EventHandler<InventoryCloseEvent> for ForgingInventoryClose {
-    async fn handle(&self, _server: Server, event: EventRef<'_, InventoryCloseEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, InventoryCloseEvent>) {
         let Ok(data) = event.get() else {
             return;
         };
         if data.window_type == Some(Screen::Generic9x3) {
-            self.sessions.close_for_player(&data.player).await;
+            self.sessions.close_for_player(&server, &data.player).await;
         }
     }
 }

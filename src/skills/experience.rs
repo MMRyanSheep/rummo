@@ -28,11 +28,10 @@ impl Default for ExperienceConfig {
 
 impl ExperienceConfig {
     pub(super) fn load(path: &Path) -> Result<Self> {
-        let config: Self = config::load(path, DEFAULT_EXPERIENCE)?;
-        config
-            .validate()
-            .map_err(|error| format!("{} requires {error}", path.display()))?;
-        Ok(config)
+        config::load(path, DEFAULT_EXPERIENCE, |config: Self| {
+            config.validate()?;
+            Ok(config)
+        })
     }
 
     fn validate(&self) -> std::result::Result<(), &'static str> {
@@ -122,6 +121,33 @@ mod tests {
 
         let legacy = "base_experience = 100\nlevel_multiplier = 1.1\n";
         assert!(toml::from_str::<ExperienceConfig>(legacy).is_err());
+    }
+
+    #[test]
+    fn overwrites_legacy_and_invalid_experience_config_files_with_defaults() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-experience-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        for invalid in [
+            "base_experience = 100\nlevel_multiplier = 1.1\n",
+            "base_experience = 0\n",
+        ] {
+            fs::write(&path, invalid).unwrap();
+            let config = ExperienceConfig::load(&path).unwrap();
+            assert_eq!(config.base_experience, 1020);
+            assert_eq!(config.experience_per_level, 20);
+            assert_eq!(config.max_level(), 100);
+            assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_EXPERIENCE);
+        }
+
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -30,17 +30,6 @@ impl PlayerIndex {
     }
 
     fn remove(&mut self, entity_id: i32, uuid: u128) {
-        if let Some(tracked_entity_id) = self.by_uuid.remove(&uuid)
-            && self.by_entity_id.get(&tracked_entity_id) == Some(&uuid)
-        {
-            self.by_entity_id.remove(&tracked_entity_id);
-        }
-        if self.by_entity_id.get(&entity_id) == Some(&uuid) {
-            self.by_entity_id.remove(&entity_id);
-        }
-    }
-
-    fn remove_if_matches(&mut self, entity_id: i32, uuid: u128) {
         if self.by_entity_id.get(&entity_id) == Some(&uuid) {
             self.by_entity_id.remove(&entity_id);
             if self.by_uuid.get(&uuid) == Some(&entity_id) {
@@ -102,14 +91,16 @@ pub(crate) fn get_player(server: &Server, entity_id: i32) -> Option<Player> {
         .lock()
         .expect("player index lock")
         .uuid_for(entity_id)?;
-    let player = server.get_player_by_uuid(to_pumpkin_uuid(uuid));
-    if player.is_none() {
-        PLAYERS
-            .lock()
-            .expect("player index lock")
-            .remove_if_matches(entity_id, uuid);
+    match server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
+        Some(player) if player.as_entity().get_id() as i32 == entity_id => Some(player),
+        _ => {
+            PLAYERS
+                .lock()
+                .expect("player index lock")
+                .remove(entity_id, uuid);
+            None
+        }
     }
-    player
 }
 
 #[cfg(test)]
@@ -139,6 +130,10 @@ mod tests {
         index.insert(11, 1001);
         assert_eq!(index.uuid_for(10), None);
         assert_eq!(index.uuid_for(11), Some(1001));
+        // A late leave for the old connection must not evict the new connection's mapping.
+        index.remove(10, 1001);
+        assert_eq!(index.uuid_for(11), Some(1001));
+        assert_eq!(index.by_uuid.get(&1001), Some(&11));
 
         // Another player reuses entity ID 11 without a prior leave.
         index.insert(11, 1002);
@@ -153,10 +148,10 @@ mod tests {
         let mut index = PlayerIndex::default();
         index.insert(10, 1001);
 
-        index.remove_if_matches(10, 9999);
+        index.remove(10, 9999);
         assert_eq!(index.uuid_for(10), Some(1001));
 
-        index.remove_if_matches(10, 1001);
+        index.remove(10, 1001);
         assert_eq!(index.uuid_for(10), None);
         assert!(index.by_uuid.is_empty());
 

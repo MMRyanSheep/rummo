@@ -1,4 +1,6 @@
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::collections::HashSet;
+use std::mem;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::common::{BlockPos, Hand};
@@ -33,7 +35,12 @@ const TAG_WATERLOGGED_FLAG: u8 = 0x80;
 const TREE_SPECIES_COUNT: usize = 11;
 const WOOD_KIND_COUNT: usize = 23;
 
+type ClaimedBlockKey = (Arc<str>, GridPos);
+type ClaimedBlockSet = HashSet<ClaimedBlockKey>;
+
 static BLOCK_TABLE: OnceLock<TreeBlockTable> = OnceLock::new();
+static CLAIMED_BLOCKS: LazyLock<Mutex<ClaimedBlockSet>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 static PENDING_DROPS: LazyLock<Mutex<PendingDropStore>> =
     LazyLock::new(|| Mutex::new(PendingDropStore::default()));
 
@@ -325,6 +332,10 @@ pub(crate) fn initialize() -> PluginResult<()> {
 }
 
 pub(crate) fn clear() {
+    CLAIMED_BLOCKS
+        .lock()
+        .expect("tree feller claimed blocks lock")
+        .clear();
     PENDING_DROPS
         .lock()
         .expect("tree feller pending drops lock")
@@ -419,9 +430,21 @@ pub(crate) async fn try_fell_tree(
     drop(chunks);
 
     let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-    let mut removed_counts = [0u16; WOOD_KIND_COUNT];
+    let world_id: Arc<str> = Arc::from(world.get_id());
+    let mut pending_drops = PendingDropGuard::new(
+        &PENDING_DROPS,
+        world_id.to_string(),
+        origin_pos,
+        should_drop,
+    );
     for block in plan.extra_blocks() {
         let pos = block.pos.to_block_pos();
+        // Claim each position atomically before awaiting so concurrent fells cannot double-count it.
+        let Some(_claim) =
+            BlockClaimGuard::try_claim(&CLAIMED_BLOCKS, Arc::clone(&world_id), block.pos)
+        else {
+            continue;
+        };
         if world.get_block_state_id(pos) != block.state_id {
             continue;
         }
@@ -431,23 +454,7 @@ pub(crate) async fn try_fell_tree(
             table.air_state_id
         };
         world.set_block_state(pos, replacement, flags).await;
-        if should_drop {
-            removed_counts[block.kind as usize] =
-                removed_counts[block.kind as usize].saturating_add(1);
-        }
-    }
-
-    // Record only verified removals after the loop so the drop TTL starts once updates finish.
-    if should_drop {
-        let drops = counts_to_drops(&removed_counts);
-        if !drops.is_empty() {
-            let world_id = world.get_id();
-            let now = Instant::now();
-            PENDING_DROPS
-                .lock()
-                .expect("tree feller pending drops lock")
-                .record(world_id, origin_pos, drops, now);
-        }
+        pending_drops.record_removed(block.kind);
     }
 }
 
@@ -719,6 +726,88 @@ fn collect_tree_blocks(
         return None;
     }
     Some(TreeFellPlan { blocks: queue })
+}
+
+struct BlockClaimGuard<'a> {
+    claims: &'a Mutex<ClaimedBlockSet>,
+    key: ClaimedBlockKey,
+}
+
+impl<'a> BlockClaimGuard<'a> {
+    fn try_claim(
+        claims: &'a Mutex<ClaimedBlockSet>,
+        world_id: Arc<str>,
+        pos: GridPos,
+    ) -> Option<Self> {
+        let key = (world_id, pos);
+        if claims
+            .lock()
+            .expect("tree feller claimed blocks lock")
+            .insert(key.clone())
+        {
+            Some(Self { claims, key })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for BlockClaimGuard<'_> {
+    fn drop(&mut self) {
+        self.claims
+            .lock()
+            .expect("tree feller claimed blocks lock")
+            .remove(&self.key);
+    }
+}
+
+/// Flushes verified felled-block removals into pending drops on completion or mid-loop cancellation.
+struct PendingDropGuard<'a> {
+    store: &'a Mutex<PendingDropStore>,
+    world_id: String,
+    origin: GridPos,
+    should_drop: bool,
+    removed_counts: [u16; WOOD_KIND_COUNT],
+}
+
+impl<'a> PendingDropGuard<'a> {
+    fn new(
+        store: &'a Mutex<PendingDropStore>,
+        world_id: String,
+        origin: GridPos,
+        should_drop: bool,
+    ) -> Self {
+        Self {
+            store,
+            world_id,
+            origin,
+            should_drop,
+            removed_counts: [0; WOOD_KIND_COUNT],
+        }
+    }
+
+    fn record_removed(&mut self, kind: WoodKind) {
+        if self.should_drop {
+            self.removed_counts[kind as usize] =
+                self.removed_counts[kind as usize].saturating_add(1);
+        }
+    }
+}
+
+impl Drop for PendingDropGuard<'_> {
+    fn drop(&mut self) {
+        if !self.should_drop {
+            return;
+        }
+        let drops = counts_to_drops(&self.removed_counts);
+        if !drops.is_empty() {
+            let now = Instant::now();
+            self.store
+                .lock()
+                .expect("tree feller pending drops lock")
+                .record(mem::take(&mut self.world_id), self.origin, drops, now);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1101,5 +1190,56 @@ mod tests {
             None
         );
         assert!(store.entries.is_empty());
+    }
+
+    #[test]
+    fn block_claim_guard_rejects_duplicates_until_released() {
+        let claims = Mutex::new(HashSet::new());
+        let world: Arc<str> = Arc::from("overworld");
+        let target = pos(4, 65, -2);
+
+        {
+            let first = BlockClaimGuard::try_claim(&claims, Arc::clone(&world), target);
+            assert!(first.is_some());
+            assert!(BlockClaimGuard::try_claim(&claims, Arc::clone(&world), target).is_none());
+            assert!(BlockClaimGuard::try_claim(&claims, Arc::from("the_nether"), target).is_some());
+        }
+
+        assert!(BlockClaimGuard::try_claim(&claims, world, target).is_some());
+    }
+
+    #[test]
+    fn pending_drop_guard_records_partial_removals_when_dropped() {
+        let store = Mutex::new(PendingDropStore::default());
+        let origin = pos(10, 64, 20);
+        {
+            let mut guard = PendingDropGuard::new(&store, "overworld".into(), origin, true);
+            guard.record_removed(WoodKind::OakLog);
+            guard.record_removed(WoodKind::OakLog);
+            guard.record_removed(WoodKind::OakWood);
+        }
+
+        let drops = store
+            .lock()
+            .unwrap()
+            .take("overworld", origin, Instant::now());
+        assert_eq!(
+            drops,
+            Some(vec![(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)])
+        );
+
+        let origin_no_drop = pos(11, 64, 20);
+        {
+            let mut guard =
+                PendingDropGuard::new(&store, "overworld".into(), origin_no_drop, false);
+            guard.record_removed(WoodKind::BirchLog);
+        }
+        assert_eq!(
+            store
+                .lock()
+                .unwrap()
+                .take("overworld", origin_no_drop, Instant::now()),
+            None
+        );
     }
 }

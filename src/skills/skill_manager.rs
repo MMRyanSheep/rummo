@@ -177,8 +177,10 @@ impl SkillManager {
     pub(crate) async fn shutdown() -> Result<()> {
         let manager = MANAGER.lock().expect("skill manager lock").take();
         if let Some(manager) = manager {
+            // Flush pending skill progress before awaiting UI cleanup so an interrupted unload cannot drop data.
+            let flush_result = manager.storage.shutdown();
             manager.boss_bars.shutdown().await;
-            manager.storage.shutdown()?;
+            flush_result?;
         }
         Ok(())
     }
