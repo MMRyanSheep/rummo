@@ -7,7 +7,7 @@ const DISARM_CHANCE: f64 = 0.33;
 const STORAGE_SLOTS: std::ops::Range<u32> = 9..36;
 
 /// Rolls to move the target's main-hand item into their storage; a full storage keeps it in hand.
-pub(crate) fn try_disarm(target: &Player, level: u32) {
+pub(crate) async fn try_disarm(target: &Player, level: u32) {
     if !should_disarm(level, fastrand::f64()) {
         return;
     }
@@ -23,8 +23,8 @@ pub(crate) fn try_disarm(target: &Player, level: u32) {
         return;
     };
     // Moving the whole stack keeps its count and components.
-    storage.set_item(slot, Some(stack));
-    inventory.set_item_in_hand(Hand::Right, None);
+    storage.set_item(slot, Some(stack)).await;
+    inventory.set_item_in_hand(Hand::Right, None).await;
 }
 
 fn should_disarm(level: u32, roll: f64) -> bool {

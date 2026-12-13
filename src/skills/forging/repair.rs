@@ -1,6 +1,8 @@
 use pumpkin_plugin_api::item_stack::EnchantmentValue;
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
-use pumpkin_plugin_api::{Enchantment, Item, ItemStack, ItemStackExt};
+use pumpkin_plugin_api::{Enchantment, ItemStack};
+
+use crate::vanilla_key;
 
 const REPAIR_DIVISOR: i32 = 4;
 const MAX_BONUS_LEVEL: u32 = 100;
@@ -37,33 +39,33 @@ impl RepairMaterial {
         }
     }
 
-    pub(crate) fn matches(self, item: Item) -> bool {
+    pub(crate) fn matches(self, key: &str) -> bool {
+        let Some(id) = vanilla_key(key) else {
+            return false;
+        };
         match self {
             Self::Planks => matches!(
-                item,
-                Item::OakPlanks
-                    | Item::SprucePlanks
-                    | Item::BirchPlanks
-                    | Item::JunglePlanks
-                    | Item::AcaciaPlanks
-                    | Item::DarkOakPlanks
-                    | Item::MangrovePlanks
-                    | Item::CherryPlanks
-                    | Item::PaleOakPlanks
-                    | Item::PoplarPlanks
-                    | Item::BambooPlanks
-                    | Item::CrimsonPlanks
-                    | Item::WarpedPlanks
+                id,
+                "oak_planks"
+                    | "spruce_planks"
+                    | "birch_planks"
+                    | "jungle_planks"
+                    | "acacia_planks"
+                    | "dark_oak_planks"
+                    | "mangrove_planks"
+                    | "cherry_planks"
+                    | "pale_oak_planks"
+                    | "poplar_planks"
+                    | "bamboo_planks"
+                    | "crimson_planks"
+                    | "warped_planks"
             ),
-            Self::Stone => matches!(
-                item,
-                Item::Cobblestone | Item::CobbledDeepslate | Item::Blackstone
-            ),
-            Self::CopperIngot => item == Item::CopperIngot,
-            Self::IronIngot => item == Item::IronIngot,
-            Self::GoldIngot => item == Item::GoldIngot,
-            Self::Diamond => item == Item::Diamond,
-            Self::NetheriteIngot => item == Item::NetheriteIngot,
+            Self::Stone => matches!(id, "cobblestone" | "cobbled_deepslate" | "blackstone"),
+            Self::CopperIngot => id == "copper_ingot",
+            Self::IronIngot => id == "iron_ingot",
+            Self::GoldIngot => id == "gold_ingot",
+            Self::Diamond => id == "diamond",
+            Self::NetheriteIngot => id == "netherite_ingot",
         }
     }
 }
@@ -83,21 +85,15 @@ pub(crate) struct RepairPlan {
 }
 
 /// Vanilla max durability and repair material for all pickaxes, axes, and swords.
-pub(crate) fn tool_spec(item: Item) -> Option<ToolSpec> {
-    let (max_damage, material) = match item {
-        Item::WoodenPickaxe | Item::WoodenAxe | Item::WoodenSword => (59, RepairMaterial::Planks),
-        Item::StonePickaxe | Item::StoneAxe | Item::StoneSword => (131, RepairMaterial::Stone),
-        Item::CopperPickaxe | Item::CopperAxe | Item::CopperSword => {
-            (190, RepairMaterial::CopperIngot)
-        }
-        Item::IronPickaxe | Item::IronAxe | Item::IronSword => (250, RepairMaterial::IronIngot),
-        Item::GoldenPickaxe | Item::GoldenAxe | Item::GoldenSword => {
-            (32, RepairMaterial::GoldIngot)
-        }
-        Item::DiamondPickaxe | Item::DiamondAxe | Item::DiamondSword => {
-            (1561, RepairMaterial::Diamond)
-        }
-        Item::NetheritePickaxe | Item::NetheriteAxe | Item::NetheriteSword => {
+pub(crate) fn tool_spec(key: &str) -> Option<ToolSpec> {
+    let (max_damage, material) = match vanilla_key(key)? {
+        "wooden_pickaxe" | "wooden_axe" | "wooden_sword" => (59, RepairMaterial::Planks),
+        "stone_pickaxe" | "stone_axe" | "stone_sword" => (131, RepairMaterial::Stone),
+        "copper_pickaxe" | "copper_axe" | "copper_sword" => (190, RepairMaterial::CopperIngot),
+        "iron_pickaxe" | "iron_axe" | "iron_sword" => (250, RepairMaterial::IronIngot),
+        "golden_pickaxe" | "golden_axe" | "golden_sword" => (32, RepairMaterial::GoldIngot),
+        "diamond_pickaxe" | "diamond_axe" | "diamond_sword" => (1561, RepairMaterial::Diamond),
+        "netherite_pickaxe" | "netherite_axe" | "netherite_sword" => {
             (2031, RepairMaterial::NetheriteIngot)
         }
         _ => return None,
@@ -163,39 +159,47 @@ pub(crate) fn repair_experience(material: RepairMaterial, restored: i32) -> u32 
 }
 
 /// Plans a tool-plus-material repair for the two forging input stacks.
-pub(crate) fn plan_repair(first: &ItemStack, second: &ItemStack, level: u32) -> Option<RepairPlan> {
-    if first.get_count() != 1 {
+pub(crate) async fn plan_repair(
+    first: &ItemStack,
+    second: &ItemStack,
+    level: u32,
+) -> Option<RepairPlan> {
+    if first.get_count().await != 1 {
         return None;
     }
-    let spec = first.get_item().and_then(tool_spec)?;
-    let second_item = second.get_item()?;
-    if !spec.material.matches(second_item) {
+    let spec = tool_spec(&first.get_registry_key().await)?;
+    let second_key = second.get_registry_key().await;
+    if !spec.material.matches(&second_key) {
         return None;
     }
-    let (damage, max_damage_override) = read_durability_components(first)?;
+    let (damage, max_damage_override) = read_durability_components(first).await?;
     let max_damage = max_damage_override.unwrap_or(spec.max_damage);
     calculate_repair(
         max_damage,
         damage,
-        second.get_count(),
+        second.get_count().await,
         level,
         fastrand::f64(),
     )
 }
 
 /// Clones `original` with all non-damage components preserved and `new_damage` applied.
-pub(crate) fn build_repaired_stack(original: &ItemStack, new_damage: i32) -> ItemStack {
-    let registry_key = original.get_registry_key();
-    let components = original.get_components();
+pub(crate) async fn build_repaired_stack(original: &ItemStack, new_damage: i32) -> ItemStack {
+    let registry_key = original.get_registry_key().await;
+    let components = original.get_components().await;
     let repaired = ItemStack::new(&registry_key, 1);
     for component in &components {
         if component.component == DataComponent::Damage {
             continue;
         }
-        repaired.set_component(component.component, &component.value);
+        repaired
+            .set_component(component.component, component.value.clone())
+            .await;
     }
     if new_damage > 0 {
-        repaired.set_component(DataComponent::Damage, &encode_varint(new_damage));
+        repaired
+            .set_component(DataComponent::Damage, encode_varint(new_damage))
+            .await;
     }
     repaired
 }
@@ -281,7 +285,7 @@ pub(crate) fn select_enchantment_upgrade(
 
 /// Gives a repaired item a 1% chance at forging level 100+ to raise one random enchantment by 1,
 /// capped at the vanilla maximum level.
-pub(crate) fn try_upgrade_random_enchantment(stack: &ItemStack, level: u32) {
+pub(crate) async fn try_upgrade_random_enchantment(stack: &ItemStack, level: u32) {
     if level < ENCHANT_UPGRADE_MIN_LEVEL {
         return;
     }
@@ -289,19 +293,19 @@ pub(crate) fn try_upgrade_random_enchantment(stack: &ItemStack, level: u32) {
     if roll >= ENCHANT_UPGRADE_CHANCE {
         return;
     }
-    let enchantments = stack.get_enchantments();
+    let enchantments = stack.get_enchantments().await;
     let Some((enchantment, new_level)) =
         select_enchantment_upgrade(&enchantments, level, roll, |len| fastrand::usize(..len))
     else {
         return;
     };
-    stack.add_enchantment(enchantment, new_level);
+    stack.add_enchantment(enchantment, new_level).await;
 }
 
-fn read_durability_components(stack: &ItemStack) -> Option<(i32, Option<i32>)> {
+async fn read_durability_components(stack: &ItemStack) -> Option<(i32, Option<i32>)> {
     let mut damage = 0;
     let mut max_damage = None;
-    for component in stack.get_components() {
+    for component in stack.get_components().await {
         match component.component {
             DataComponent::Damage => damage = decode_varint(&component.value)?,
             DataComponent::MaxDamage => max_damage = Some(decode_varint(&component.value)?),
@@ -343,50 +347,74 @@ mod tests {
     fn covers_all_vanilla_pickaxes_axes_and_swords() {
         let tiers = [
             (
-                [Item::WoodenPickaxe, Item::WoodenAxe, Item::WoodenSword],
+                [
+                    "minecraft:wooden_pickaxe",
+                    "minecraft:wooden_axe",
+                    "minecraft:wooden_sword",
+                ],
                 59,
                 RepairMaterial::Planks,
-                Item::OakPlanks,
-            ),
-            (
-                [Item::StonePickaxe, Item::StoneAxe, Item::StoneSword],
-                131,
-                RepairMaterial::Stone,
-                Item::Cobblestone,
-            ),
-            (
-                [Item::CopperPickaxe, Item::CopperAxe, Item::CopperSword],
-                190,
-                RepairMaterial::CopperIngot,
-                Item::CopperIngot,
-            ),
-            (
-                [Item::IronPickaxe, Item::IronAxe, Item::IronSword],
-                250,
-                RepairMaterial::IronIngot,
-                Item::IronIngot,
-            ),
-            (
-                [Item::GoldenPickaxe, Item::GoldenAxe, Item::GoldenSword],
-                32,
-                RepairMaterial::GoldIngot,
-                Item::GoldIngot,
-            ),
-            (
-                [Item::DiamondPickaxe, Item::DiamondAxe, Item::DiamondSword],
-                1561,
-                RepairMaterial::Diamond,
-                Item::Diamond,
+                "minecraft:oak_planks",
             ),
             (
                 [
-                    Item::NetheritePickaxe,
-                    Item::NetheriteAxe,
-                    Item::NetheriteSword,
+                    "minecraft:stone_pickaxe",
+                    "minecraft:stone_axe",
+                    "minecraft:stone_sword",
+                ],
+                131,
+                RepairMaterial::Stone,
+                "minecraft:cobblestone",
+            ),
+            (
+                [
+                    "minecraft:copper_pickaxe",
+                    "minecraft:copper_axe",
+                    "minecraft:copper_sword",
+                ],
+                190,
+                RepairMaterial::CopperIngot,
+                "minecraft:copper_ingot",
+            ),
+            (
+                [
+                    "minecraft:iron_pickaxe",
+                    "minecraft:iron_axe",
+                    "minecraft:iron_sword",
+                ],
+                250,
+                RepairMaterial::IronIngot,
+                "minecraft:iron_ingot",
+            ),
+            (
+                [
+                    "minecraft:golden_pickaxe",
+                    "minecraft:golden_axe",
+                    "minecraft:golden_sword",
+                ],
+                32,
+                RepairMaterial::GoldIngot,
+                "minecraft:gold_ingot",
+            ),
+            (
+                [
+                    "minecraft:diamond_pickaxe",
+                    "minecraft:diamond_axe",
+                    "minecraft:diamond_sword",
+                ],
+                1561,
+                RepairMaterial::Diamond,
+                "minecraft:diamond",
+            ),
+            (
+                [
+                    "minecraft:netherite_pickaxe",
+                    "minecraft:netherite_axe",
+                    "minecraft:netherite_sword",
                 ],
                 2031,
                 RepairMaterial::NetheriteIngot,
-                Item::NetheriteIngot,
+                "minecraft:netherite_ingot",
             ),
         ];
 
@@ -402,8 +430,10 @@ mod tests {
                 );
             }
         }
-        assert_eq!(tool_spec(Item::IronShovel), None);
-        assert_eq!(tool_spec(Item::IronChestplate), None);
+        assert_eq!(tool_spec("minecraft:iron_shovel"), None);
+        assert_eq!(tool_spec("minecraft:iron_chestplate"), None);
+        assert_eq!(tool_spec("custom:diamond_pickaxe"), None);
+        assert!(!RepairMaterial::Diamond.matches("custom:diamond"));
     }
 
     #[test]

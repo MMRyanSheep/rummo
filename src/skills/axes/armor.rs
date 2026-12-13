@@ -4,7 +4,7 @@ use pumpkin_plugin_api::{ItemStack, Player};
 const DAMAGE_PER_LEVEL: f32 = 3.0;
 const MAX_LEVEL: u32 = 100;
 const MAX_CRIT_CHANCE: f64 = 0.325;
-pub(crate) fn wear_player_armor(player: &Player, level: u32) {
+pub(crate) async fn wear_player_armor(player: &Player, level: u32) {
     if !is_crit(level) {
         return;
     }
@@ -13,19 +13,26 @@ pub(crate) fn wear_player_armor(player: &Player, level: u32) {
         return;
     }
 
-    let wear = |stack| wear_stack(stack, durability_loss);
     let inventory = player.get_inventory();
-    if let Some(update) = inventory.get_helmet().and_then(wear) {
-        inventory.set_helmet(update);
+    if let Some(stack) = inventory.get_helmet()
+        && let Some(update) = wear_stack(stack, durability_loss).await
+    {
+        inventory.set_helmet(update).await;
     }
-    if let Some(update) = inventory.get_chestplate().and_then(wear) {
-        inventory.set_chestplate(update);
+    if let Some(stack) = inventory.get_chestplate()
+        && let Some(update) = wear_stack(stack, durability_loss).await
+    {
+        inventory.set_chestplate(update).await;
     }
-    if let Some(update) = inventory.get_leggings().and_then(wear) {
-        inventory.set_leggings(update);
+    if let Some(stack) = inventory.get_leggings()
+        && let Some(update) = wear_stack(stack, durability_loss).await
+    {
+        inventory.set_leggings(update).await;
     }
-    if let Some(update) = inventory.get_boots().and_then(wear) {
-        inventory.set_boots(update);
+    if let Some(stack) = inventory.get_boots()
+        && let Some(update) = wear_stack(stack, durability_loss).await
+    {
+        inventory.set_boots(update).await;
     }
 }
 
@@ -42,10 +49,10 @@ fn durability_loss_for_level(level: u32) -> i32 {
     (level.min(MAX_LEVEL) as f32 * DAMAGE_PER_LEVEL) as i32
 }
 /// Returns the slot update, with an empty slot for broken armor.
-fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
+async fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
     let mut damage = 0;
     let mut max_damage = None;
-    for component in stack.get_components() {
+    for component in stack.get_components().await {
         match component.component {
             DataComponent::Damage => damage = decode_durability(&component.value)?,
             DataComponent::MaxDamage => max_damage = Some(decode_durability(&component.value)?),
@@ -54,14 +61,19 @@ fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<ItemStack
     }
 
     // The host exposes component overrides, so an unmodified stack needs the item default.
-    let max_damage = max_damage.or_else(|| vanilla_max_damage(&stack.get_registry_key()))?;
+    let max_damage = match max_damage {
+        Some(value) => value,
+        None => vanilla_max_damage(&stack.get_registry_key().await)?,
+    };
     if max_damage == 0 {
         return None;
     }
     let Some(new_damage) = damage_armor(damage, max_damage, durability_loss) else {
         return Some(None);
     };
-    stack.set_component(DataComponent::Damage, &encode_durability(new_damage));
+    stack
+        .set_component(DataComponent::Damage, encode_durability(new_damage))
+        .await;
     Some(Some(stack))
 }
 

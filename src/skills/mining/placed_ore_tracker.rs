@@ -2,9 +2,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use pumpkin_plugin_api::Player;
 use pumpkin_plugin_api::common::BlockPos;
-use pumpkin_plugin_api::scheduler::SchedulerExt;
-use pumpkin_plugin_api::{Context, Player};
+use pumpkin_plugin_api::scheduler::schedule_repeating_task;
 
 const PLACED_ORE_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60;
@@ -139,8 +139,8 @@ pub(crate) fn is_tracked_ore(block: &str) -> bool {
     )
 }
 
-pub(crate) fn schedule_cleanup(context: &Context) {
-    context.schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| {
+pub(crate) fn schedule_cleanup() {
+    schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
         let now = Instant::now();
         PLACED_ORES
             .lock()

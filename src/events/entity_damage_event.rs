@@ -1,24 +1,22 @@
-use pumpkin_plugin_api::events::{EntityDamageEvent, EventData, EventHandler, EventPriority};
-use pumpkin_plugin_api::{Context, DamageType, Result, Server};
+use pumpkin_plugin_api::events::{EntityDamageEvent, EventHandler, EventPriority, EventRef};
+use pumpkin_plugin_api::{Context, DamageType, Server};
 
 use crate::skills::acrobatics;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 
-pub(crate) fn register(context: &Context) -> Result<()> {
-    context.register_event_handler(EntityDamage, EventPriority::Normal, true)?;
-    Ok(())
+pub(crate) fn register(context: &Context) {
+    context.register_event_handler(EntityDamage, EventPriority::Normal, true);
 }
 
 struct EntityDamage;
 
 impl EventHandler<EntityDamageEvent> for EntityDamage {
-    fn handle(
-        &self,
-        server: Server,
-        mut data: EventData<EntityDamageEvent>,
-    ) -> EventData<EntityDamageEvent> {
+    async fn handle(&self, server: Server, event: EventRef<'_, EntityDamageEvent>) {
+        let Ok(mut data) = event.get() else {
+            return;
+        };
         if data.cancelled || !data.damage.is_finite() || data.damage <= 0.0 {
-            return data;
+            return;
         }
 
         let players = server.get_all_players();
@@ -26,9 +24,10 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
             .iter()
             .find(|player| player.as_entity().get_id() as i32 == data.entity_id)
         else {
-            return data;
+            return;
         };
 
+        let mut modified = false;
         match data.damage_type {
             DamageType::Fall => {
                 let experience = acrobatics::fall_damage_experience(data.damage);
@@ -47,8 +46,10 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                         let reduced = acrobatics::reduce_fall_damage(data.damage, skill.level);
                         if reduced <= 0.0 {
                             data.cancelled = true;
-                        } else {
+                            modified = true;
+                        } else if reduced != data.damage {
                             data.damage = reduced;
+                            modified = true;
                         }
                     }
                     Err(error) => {
@@ -65,6 +66,7 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
                     Ok(skill) => {
                         if acrobatics::should_dodge(skill.level) {
                             data.cancelled = true;
+                            modified = true;
                         }
                     }
                     Err(error) => {
@@ -78,6 +80,9 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
             }
             _ => {}
         }
-        data
+
+        if modified && let Err(error) = event.set(data) {
+            tracing::error!(%error, "Failed to apply entity damage event changes");
+        }
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use pumpkin_plugin_api::events::{EventData, EventHandler, EventPriority, PlayerJoinEvent};
-use pumpkin_plugin_api::{Context, Result, Server};
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerJoinEvent};
+use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
@@ -13,7 +13,7 @@ pub(crate) fn register(
     context: &Context,
     mining_effects: Arc<MiningEffects>,
     boss_bars: Arc<BossBarManager>,
-) -> Result<()> {
+) {
     context.register_event_handler(
         PlayerJoin {
             mining_effects,
@@ -21,8 +21,7 @@ pub(crate) fn register(
         },
         EventPriority::Highest,
         true,
-    )?;
-    Ok(())
+    );
 }
 
 struct PlayerJoin {
@@ -31,13 +30,12 @@ struct PlayerJoin {
 }
 
 impl EventHandler<PlayerJoinEvent> for PlayerJoin {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<PlayerJoinEvent>,
-    ) -> EventData<PlayerJoinEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerJoinEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.cancelled {
-            return data;
+            return;
         }
 
         let player = &data.player;
@@ -48,6 +46,5 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         self.mining_effects.apply_speed(player);
         berserk::remove_stale_speed_modifier(player);
         super_breaker::remove_stale_speed_modifier(player);
-        data
     }
 }

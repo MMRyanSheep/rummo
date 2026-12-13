@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use pumpkin_plugin_api::scheduler::SchedulerExt;
-use pumpkin_plugin_api::{Context, Result};
+use pumpkin_plugin_api::Result;
+use pumpkin_plugin_api::scheduler::schedule_repeating_task;
 
 use crate::skills::skill_manager::SkillType;
 
@@ -114,13 +114,16 @@ impl SkillStorage {
             .update_after_load(key, loaded, update))
     }
 
-    pub(crate) fn schedule_autosave(self: &Arc<Self>, context: &Context) {
+    pub(crate) fn schedule_autosave(self: &Arc<Self>) {
         let storage = Arc::downgrade(self);
-        context.schedule_repeating_task(FLUSH_INTERVAL_TICKS, FLUSH_INTERVAL_TICKS, move |_| {
-            if let Some(storage) = storage.upgrade()
-                && let Err(error) = storage.flush_pending()
-            {
-                tracing::error!("Failed to save skill experience: {error}");
+        schedule_repeating_task(FLUSH_INTERVAL_TICKS, FLUSH_INTERVAL_TICKS, move |_| {
+            let storage = storage.clone();
+            async move {
+                if let Some(storage) = storage.upgrade()
+                    && let Err(error) = storage.flush_pending()
+                {
+                    tracing::error!("Failed to save skill experience: {error}");
+                }
             }
         });
     }

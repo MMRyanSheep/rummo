@@ -53,7 +53,7 @@ impl Plugin for Rummo {
         }
     }
 
-    fn on_load(&self, context: Context) -> Result<()> {
+    async fn on_load(&self, context: Context) -> Result<()> {
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
         let block_break = BlockBreak::load(directory)?;
@@ -63,36 +63,46 @@ impl Plugin for Rummo {
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
         tree_feller::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
-        let forging_window = Arc::new(ChestWindowTemplate::forging());
+        let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
         SkillManager::initialize(&context, boss_bars.clone())?;
-        commands::register(&context, SkillManager::max_level()?)?;
+        commands::register(&context, SkillManager::max_level()?).await?;
         mining::register(mining_effects.clone())?;
-        player_join_event::register(&context, mining_effects, boss_bars.clone())?;
-        player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone())?;
-        block_break.register(&context)?;
-        block_place_event::register(&context)?;
-        attact_event::register(&context, swords_config)?;
-        entity_damage_event::register(&context)?;
-        block_drop_item_event::register(&context)?;
-        right_click_air_event::register(&context, ability_registry)?;
-        right_click_block_event::register(&context, forging_window, forging_sessions.clone())?;
-        forging_inventory_event::register(&context, forging_sessions)?;
-        CooldownManager::schedule_cleanup(&context);
-        placed_ore_tracker::schedule_cleanup(&context);
+        player_join_event::register(&context, mining_effects, boss_bars.clone());
+        player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone());
+        block_break.register(&context);
+        block_place_event::register(&context);
+        attact_event::register(&context, swords_config);
+        entity_damage_event::register(&context);
+        block_drop_item_event::register(&context);
+        right_click_air_event::register(&context, ability_registry);
+        right_click_block_event::register(&context, forging_window, forging_sessions.clone());
+        forging_inventory_event::register(&context, forging_sessions);
+        CooldownManager::schedule_cleanup();
+        placed_ore_tracker::schedule_cleanup();
         bossbar_scheduler::register(&context, &boss_bars);
-        rupture_manager::register(&context);
+        rupture_manager::register();
         info!("rummo loaded");
         Ok(())
     }
 
-    fn on_unload(&self, _context: Context) -> Result<()> {
+    async fn on_unload(&self, _context: Context) -> Result<()> {
         active_ability_manager::clear();
         tree_feller::clear();
         placed_ore_tracker::clear();
-        SkillManager::shutdown()?;
+        SkillManager::shutdown().await?;
         info!("rummo unloaded");
         Ok(())
+    }
+}
+
+/// Returns the unnamespaced path for vanilla `minecraft:` keys and bare keys,
+/// rejecting custom namespaces (e.g. `custom:iron_axe`).
+pub(crate) fn vanilla_key(key: &str) -> Option<&str> {
+    match key.split_once(':') {
+        Some(("minecraft", path)) => Some(path),
+        Some(_) => None,
+        None => Some(key),
     }
 }
 

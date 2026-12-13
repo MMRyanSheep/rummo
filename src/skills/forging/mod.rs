@@ -16,12 +16,12 @@ pub(crate) enum ForgingOperation {
 }
 
 /// Classifies the current forging input stacks into an executable operation for a forging level, if any.
-pub(crate) fn classify_operation(
+pub(crate) async fn classify_operation(
     first: &ItemStack,
     second: &ItemStack,
     level: u32,
 ) -> Option<ForgingOperation> {
-    if let Some(plan) = repair::plan_repair(first, second, level) {
+    if let Some(plan) = repair::plan_repair(first, second, level).await {
         return Some(ForgingOperation::ItemRepair(plan));
     }
     None

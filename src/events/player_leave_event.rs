@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use pumpkin_plugin_api::events::{EventData, EventHandler, EventPriority, PlayerLeaveEvent};
-use pumpkin_plugin_api::{Context, Result, Server};
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerLeaveEvent};
+use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::active_ability_manager;
 use crate::skills::forging::ForgingSessions;
@@ -12,7 +12,7 @@ pub(crate) fn register(
     context: &Context,
     boss_bars: Arc<BossBarManager>,
     forging_sessions: Arc<ForgingSessions>,
-) -> Result<()> {
+) {
     context.register_event_handler(
         PlayerLeave {
             boss_bars,
@@ -20,8 +20,7 @@ pub(crate) fn register(
         },
         EventPriority::Highest,
         true,
-    )?;
-    Ok(())
+    );
 }
 
 struct PlayerLeave {
@@ -30,15 +29,13 @@ struct PlayerLeave {
 }
 
 impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<PlayerLeaveEvent>,
-    ) -> EventData<PlayerLeaveEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerLeaveEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         active_ability_manager::on_player_leave(&data.player);
-        self.forging_sessions.close_for_player(&data.player);
-        self.boss_bars.remove_player(&data.player);
+        self.forging_sessions.close_for_player(&data.player).await;
+        self.boss_bars.remove_player(&data.player).await;
         SkillManager::on_player_leave(&data.player);
-        data
     }
 }

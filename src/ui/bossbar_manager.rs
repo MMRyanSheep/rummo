@@ -74,7 +74,7 @@ impl BossBarManager {
             .or_insert_with(|| Arc::clone(&bar));
     }
 
-    pub(crate) fn remove_player(&self, player: &Player) {
+    pub(crate) async fn remove_player(&self, player: &Player) {
         let uuid = player_uuid(player);
         let removed = {
             let mut state = self.state.lock().expect("boss bar state lock");
@@ -82,7 +82,9 @@ impl BossBarManager {
             state.last_experience_update.remove(&uuid);
             state.bars.remove(&uuid)
         };
-        drop(removed);
+        if let Some(bar) = removed {
+            bar.remove_all().await;
+        }
     }
 
     pub(crate) fn experience_updated(&self, skill: SkillType, info: SkillInfo) {
@@ -122,7 +124,7 @@ impl BossBarManager {
         }
     }
 
-    pub(super) fn hide_expired(&self, timeout: Duration) {
+    pub(super) async fn hide_expired(&self, timeout: Duration) {
         let now = Instant::now();
         let expired = {
             let mut state = self.state.lock().expect("boss bar state lock");
@@ -140,13 +142,15 @@ impl BossBarManager {
                 .collect::<Vec<_>>()
         };
         for bar in expired {
-            bar.hide();
+            bar.hide().await;
         }
     }
 
-    pub(crate) fn shutdown(&self) {
+    pub(crate) async fn shutdown(&self) {
         let state = mem::take(&mut *self.state.lock().expect("boss bar state lock"));
-        drop(state);
+        for bar in state.bars.into_values() {
+            bar.remove_all().await;
+        }
     }
 }
 
@@ -160,24 +164,22 @@ impl PlayerBossBar {
         self.visible.load(Ordering::Relaxed)
     }
 
-    pub(super) fn show(&self, player: Player) {
-        self.bar.add_player(player);
+    pub(super) async fn show(&self, player: Player) {
+        self.bar.add_player(player).await;
         self.visible.store(true, Ordering::Relaxed);
     }
 
-    fn hide(&self) {
+    async fn hide(&self) {
         if self.visible.swap(false, Ordering::Relaxed) {
-            for player in self.bar.get_players() {
-                self.bar.remove_player(player);
+            for player in self.bar.get_players().await {
+                self.bar.remove_player(player).await;
             }
         }
     }
-}
 
-impl Drop for PlayerBossBar {
-    fn drop(&mut self) {
-        if *self.visible.get_mut() {
-            self.bar.remove_all();
+    async fn remove_all(&self) {
+        if self.visible.swap(false, Ordering::Relaxed) {
+            self.bar.remove_all().await;
         }
     }
 }

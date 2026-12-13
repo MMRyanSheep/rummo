@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use pumpkin_plugin_api::common::GameMode;
-use pumpkin_plugin_api::scheduler::SchedulerExt;
-use pumpkin_plugin_api::{Context, Player, Server};
+use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::{Player, Server};
 
 use super::config::RuptureConfig;
 use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
@@ -24,8 +24,10 @@ struct Bleed {
     remaining_ticks: u32,
 }
 
-pub(crate) fn register(context: &Context) {
-    context.schedule_repeating_task(1, 1, |server| tick(&server));
+pub(crate) fn register() {
+    schedule_repeating_task(1, 1, |server| async move {
+        tick(&server);
+    });
 }
 
 /// Rolls the rupture chance and starts or refreshes the target's bleeding.

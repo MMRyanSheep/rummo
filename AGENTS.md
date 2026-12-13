@@ -6,20 +6,20 @@ Notes for coding agents working on Rummo. If the maintainer tells you something 
 
 Rummo is a Rust plugin for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It adds MMO-style features: skills, abilities.
 
-- It runs as a **WebAssembly component** (`wasm32-wasip2`) inside Pumpkin's plugin runtime. Pumpkin loads `plugins/rummo.wasm` from the server directory.
-- Check `Cargo.lock` for the exact `pumpkin-plugin-api` version (`0.2.1+26.3-26.51` at present). Use the matching crate docs or Cargo registry source for signatures. Pumpkin's main branch can expose a different API.
+- It runs as a **WebAssembly component** (`wasm32-wasip3`) inside Pumpkin's plugin runtime. Pumpkin loads `plugins/rummo.wasm` from the server directory.
+- Check `Cargo.lock` for the exact `pumpkin-plugin-api` version (`0.3.0+26.4-26.70` at present, targeting WIT `pumpkin:plugin@0.2.0`). Use the matching crate docs or Cargo registry source for signatures. Pumpkin's main branch can expose a different API.
 
 ## Commands
 
 The workspace's default member is `tools/run-server`, so a bare `cargo build` does **not** build the plugin.
 
-`rust-toolchain.toml` pins Rust `1.100.0` and installs the `wasm32-wasip2` target. If the formatting or lint components are missing, install them for the pinned toolchain with `rustup component add rustfmt clippy`.
+`rust-toolchain.toml` pins Rust `1.100.0` and installs the `wasm32-wasip3` target. If the formatting or lint components are missing, install them for the pinned toolchain with `rustup component add rustfmt clippy`.
 
 | Task | Command |
 | --- | --- |
-| Build the plugin | `cargo build-plugin` (alias for `build -p rummo --lib --target wasm32-wasip2`) |
+| Build the plugin | `cargo build-plugin` (alias for `build -p rummo --lib --target wasm32-wasip3`) |
 | Unit tests | `cargo test -p rummo` |
-| Lint | `cargo clippy -p rummo --target wasm32-wasip2` |
+| Lint | `cargo clippy -p rummo --target wasm32-wasip3` |
 | Format | `cargo fmt --all` |
 | Build, install and start a server | `cargo run` (uses `server/pumpkin.exe` on Windows, `server/pumpkin` elsewhere, or `PUMPKIN_EXE`) |
 
@@ -58,7 +58,7 @@ Before you say a change is done, `cargo fmt --all`, the Clippy command, `cargo t
 
 ### Add an event handler
 
-Create `src/events/<name>_event.rs` with a `register(context, ...)` function and a struct implementing `EventHandler<...>`. Use the closest existing handler as a model, choose the priority and blocking flag deliberately, and return `data` early if `data.cancelled` applies to the event. Use a blocking registration when the host must apply edits to the returned event. Declare the module in `events/mod.rs` and register it from `on_load`.
+Create `src/events/<name>_event.rs` with a `register(context, ...)` function and a struct implementing `EventHandler<...>` (`async fn handle` taking `EventRef<'_, E>`). Use the closest existing handler as a model, choose the priority and blocking flag deliberately, read via `event.get()`, and only write edits back with `event.set(data)` when `blocking` is `true` and fields changed. Declare the module in `events/mod.rs` and register it from `on_load`.
 
 ### Add a config file
 
@@ -69,7 +69,7 @@ Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<n
 ### Correctness
 
 - Persisted formats are a contract: do not change the redb table definition, key layout or skill ids without a migration and the maintainer's approval.
-- The plugin is single-threaded Wasm, and **host calls can yield** to other callbacks. Release `Mutex` guards before host calls, including player lookups, boss bar calls, scheduling, cancellation, and filesystem operations. See `ability_lifecycle_service.rs` and `storage/mod.rs`.
+- The plugin is single-threaded Wasm, and **async host calls (`.await`) and filesystem operations can yield** to other callbacks. Release `Mutex` guards before `.await` and host/filesystem operations. See `ability_lifecycle_service.rs`, `bossbar_scheduler.rs`, and `storage/mod.rs`.
 - Use `schedule_repeating_task` for periodic work and `schedule_delayed_task` for a deadline. Do not use Tokio, Rayon, threads or blocking sleeps.
 - Keep `[profile.dev.package.rummo]` and `pumpkin-plugin-api` at `opt-level = 2`; Pumpkin cannot load unoptimised builds.
 - Validate config at load and fail `on_load` with a clear error rather than falling back silently.
@@ -81,6 +81,7 @@ Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<n
 - Player-facing text lives in `config/lang/*.toml` (`en_us` and `zh_cn`, same keys and placeholders) and is rendered through `crate::i18n`; log messages, errors and code comments are English.
 
 ### Style
+
 - If this commit is done by you(any AI), please add "Co-Authored-By: Your modelname <noreply@your company> in commit message.
 - Do not make simple things complicated: If it's not obvious, it's not simple.
 - Copy the closest existing code: how it registers, handles errors and orders imports (std, external crates, then `crate`/`super`).

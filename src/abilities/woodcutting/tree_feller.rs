@@ -4,9 +4,7 @@ use std::time::{Duration, Instant};
 use pumpkin_plugin_api::common::{BlockPos, Hand};
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::world::{BlockFlags, Chunk};
-use pumpkin_plugin_api::{
-    Block, BlockType, BlockTypeExt, ItemStack, ItemStackExt, Player, Result as PluginResult, World,
-};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result as PluginResult, World};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
@@ -150,34 +148,6 @@ impl WoodKind {
         }
     }
 
-    const fn block_type(self) -> BlockType {
-        match self {
-            Self::OakLog => BlockType::OakLog,
-            Self::OakWood => BlockType::OakWood,
-            Self::SpruceLog => BlockType::SpruceLog,
-            Self::SpruceWood => BlockType::SpruceWood,
-            Self::BirchLog => BlockType::BirchLog,
-            Self::BirchWood => BlockType::BirchWood,
-            Self::JungleLog => BlockType::JungleLog,
-            Self::JungleWood => BlockType::JungleWood,
-            Self::AcaciaLog => BlockType::AcaciaLog,
-            Self::AcaciaWood => BlockType::AcaciaWood,
-            Self::DarkOakLog => BlockType::DarkOakLog,
-            Self::DarkOakWood => BlockType::DarkOakWood,
-            Self::CherryLog => BlockType::CherryLog,
-            Self::CherryWood => BlockType::CherryWood,
-            Self::MangroveLog => BlockType::MangroveLog,
-            Self::MangroveWood => BlockType::MangroveWood,
-            Self::MangroveRoots => BlockType::MangroveRoots,
-            Self::PaleOakLog => BlockType::PaleOakLog,
-            Self::PaleOakWood => BlockType::PaleOakWood,
-            Self::CrimsonStem => BlockType::CrimsonStem,
-            Self::CrimsonHyphae => BlockType::CrimsonHyphae,
-            Self::WarpedStem => BlockType::WarpedStem,
-            Self::WarpedHyphae => BlockType::WarpedHyphae,
-        }
-    }
-
     const fn item_key(self) -> &'static str {
         match self {
             Self::OakLog => "minecraft:oak_log",
@@ -207,30 +177,30 @@ impl WoodKind {
     }
 }
 
-const OVERWORLD_LEAVES: &[(BlockType, TreeSpecies)] = &[
-    (BlockType::OakLeaves, TreeSpecies::Oak),
-    (BlockType::AzaleaLeaves, TreeSpecies::Oak),
-    (BlockType::FloweringAzaleaLeaves, TreeSpecies::Oak),
-    (BlockType::SpruceLeaves, TreeSpecies::Spruce),
-    (BlockType::BirchLeaves, TreeSpecies::Birch),
-    (BlockType::JungleLeaves, TreeSpecies::Jungle),
-    (BlockType::AcaciaLeaves, TreeSpecies::Acacia),
-    (BlockType::DarkOakLeaves, TreeSpecies::DarkOak),
-    (BlockType::CherryLeaves, TreeSpecies::Cherry),
-    (BlockType::MangroveLeaves, TreeSpecies::Mangrove),
-    (BlockType::PaleOakLeaves, TreeSpecies::PaleOak),
+const OVERWORLD_LEAVES: &[(&str, TreeSpecies)] = &[
+    ("minecraft:oak_leaves", TreeSpecies::Oak),
+    ("minecraft:azalea_leaves", TreeSpecies::Oak),
+    ("minecraft:flowering_azalea_leaves", TreeSpecies::Oak),
+    ("minecraft:spruce_leaves", TreeSpecies::Spruce),
+    ("minecraft:birch_leaves", TreeSpecies::Birch),
+    ("minecraft:jungle_leaves", TreeSpecies::Jungle),
+    ("minecraft:acacia_leaves", TreeSpecies::Acacia),
+    ("minecraft:dark_oak_leaves", TreeSpecies::DarkOak),
+    ("minecraft:cherry_leaves", TreeSpecies::Cherry),
+    ("minecraft:mangrove_leaves", TreeSpecies::Mangrove),
+    ("minecraft:pale_oak_leaves", TreeSpecies::PaleOak),
 ];
 
-const NETHER_CANOPIES: &[(BlockType, u8)] = &[
+const NETHER_CANOPIES: &[(&str, u8)] = &[
     (
-        BlockType::NetherWartBlock,
+        "minecraft:nether_wart_block",
         TAG_CANOPY_BASE + TreeSpecies::Crimson as u8,
     ),
     (
-        BlockType::WarpedWartBlock,
+        "minecraft:warped_wart_block",
         TAG_CANOPY_BASE + TreeSpecies::Warped as u8,
     ),
-    (BlockType::Shroomlight, TAG_CANOPY_SHROOMLIGHT),
+    ("minecraft:shroomlight", TAG_CANOPY_SHROOMLIGHT),
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -274,11 +244,11 @@ impl TreeBlockTable {
         let state_count = Block::total_state_count() as usize;
         let mut tags = vec![TAG_EMPTY; state_count];
 
-        let air_state_id = required_block(BlockType::Air)?.default_state_id;
-        let water_state_id = required_block(BlockType::Water)?.default_state_id;
+        let air_state_id = required_block("minecraft:air")?.default_state_id;
+        let water_state_id = required_block("minecraft:water")?.default_state_id;
 
         for kind in WoodKind::ALL {
-            let block = required_block(kind.block_type())?;
+            let block = required_block(kind.item_key())?;
             let base_tag = TAG_WOOD_BASE + kind as u8;
             if kind == WoodKind::MangroveRoots {
                 for state in Block::get_states_for_id(block.id) {
@@ -337,8 +307,8 @@ impl TreeBlockTable {
     }
 }
 
-fn required_block(block_type: BlockType) -> PluginResult<Block> {
-    Block::of(block_type).ok_or_else(|| format!("Missing vanilla block definition {block_type:?}"))
+fn required_block(key: &str) -> PluginResult<Block> {
+    Block::of(key).ok_or_else(|| format!("Missing vanilla block definition {key}"))
 }
 
 fn set_tag(tags: &mut [u8], state_id: u16, tag: u8) {
@@ -410,18 +380,22 @@ pub(crate) fn wood_kind_from_block_id(id: &str) -> Option<WoodKind> {
 }
 
 /// Fells the connected natural tree when the player breaks a log with an axe while Tree Feller is active.
-pub(crate) fn try_fell_tree(player: &Player, block_id: &str, origin: BlockPos, should_drop: bool) {
+pub(crate) async fn try_fell_tree(
+    player: &Player,
+    block_id: &str,
+    origin: BlockPos,
+    should_drop: bool,
+) {
     let Some(origin_kind) = wood_kind_from_block_id(block_id) else {
         return;
     };
     if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller) {
         return;
     }
-    if !player
-        .get_item_in_hand(Hand::Right)
-        .and_then(|stack| stack.get_item())
-        .is_some_and(is_axe)
-    {
+    let Some(stack) = player.get_item_in_hand(Hand::Right) else {
+        return;
+    };
+    if !is_axe(&stack.get_registry_key().await) {
         return;
     }
     let Some(table) = BLOCK_TABLE.get() else {
@@ -442,16 +416,7 @@ pub(crate) fn try_fell_tree(player: &Player, block_id: &str, origin: BlockPos, s
     };
     drop(chunks);
 
-    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-    for block in plan.extra_blocks() {
-        let replacement = if block.waterlogged {
-            table.water_state_id
-        } else {
-            table.air_state_id
-        };
-        world.set_block_state(block.pos.to_block_pos(), replacement, flags);
-    }
-
+    // Queue drops before awaiting block updates so the paired BlockDropItemEvent sees them.
     if should_drop {
         let drops = plan.collect_drops();
         if !drops.is_empty() {
@@ -462,6 +427,18 @@ pub(crate) fn try_fell_tree(player: &Player, block_id: &str, origin: BlockPos, s
                 .expect("tree feller pending drops lock")
                 .record(world_id, origin_pos, drops, now);
         }
+    }
+
+    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
+    for block in plan.extra_blocks() {
+        let replacement = if block.waterlogged {
+            table.water_state_id
+        } else {
+            table.air_state_id
+        };
+        world
+            .set_block_state(block.pos.to_block_pos(), replacement, flags)
+            .await;
     }
 }
 

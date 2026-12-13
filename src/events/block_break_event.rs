@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use pumpkin_plugin_api::events::{BlockBreakEvent, EventData, EventHandler, EventPriority};
+use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, Result, Server};
 
 use crate::abilities::woodcutting::tree_feller;
@@ -36,9 +36,8 @@ impl BlockBreak {
         Ok(Self { experience })
     }
 
-    pub(crate) fn register(self, context: &Context) -> Result<()> {
-        context.register_event_handler(self, EventPriority::Normal, false)?;
-        Ok(())
+    pub(crate) fn register(self, context: &Context) {
+        context.register_event_handler(self, EventPriority::Normal, false);
     }
 }
 
@@ -77,16 +76,15 @@ fn load_experience_file(
 }
 
 impl EventHandler<BlockBreakEvent> for BlockBreak {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<BlockBreakEvent>,
-    ) -> EventData<BlockBreakEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, BlockBreakEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.cancelled {
-            return data;
+            return;
         }
         let Some(player) = data.player.as_ref() else {
-            return data;
+            return;
         };
         let id = placed_ore_tracker::block_id(&data.block);
         if let Some(&(skill, exp)) = self.experience.get(id) {
@@ -114,8 +112,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 _ => {}
             }
         }
-        tree_feller::try_fell_tree(player, id, data.block_pos, data.should_drop);
-        data
+        tree_feller::try_fell_tree(player, id, data.block_pos, data.should_drop).await;
     }
 }
 

@@ -1,10 +1,8 @@
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
-    EntityDamageByEntityEvent, EventData, EventHandler, EventPriority,
+    EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{
-    Context, DamageType, Item, ItemStack, ItemStackExt, Player, Result, Server,
-};
+use pumpkin_plugin_api::{Context, DamageType, ItemStack, Player, Server};
 
 use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
@@ -14,10 +12,10 @@ use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
+use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, swords: SwordsConfig) -> Result<()> {
-    context.register_event_handler(CombatAttack { swords }, EventPriority::Normal, true)?;
-    Ok(())
+pub(crate) fn register(context: &Context, swords: SwordsConfig) {
+    context.register_event_handler(CombatAttack { swords }, EventPriority::Normal, true);
 }
 
 struct CombatAttack {
@@ -25,17 +23,16 @@ struct CombatAttack {
 }
 
 impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
-    fn handle(
-        &self,
-        server: Server,
-        mut data: EventData<EntityDamageByEntityEvent>,
-    ) -> EventData<EntityDamageByEntityEvent> {
+    async fn handle(&self, server: Server, event: EventRef<'_, EntityDamageByEntityEvent>) {
+        let Ok(mut data) = event.get() else {
+            return;
+        };
         if data.cancelled
             || !(is_player_attack(&data.cause) || is_mob_attack(&data.cause))
             || !data.damage.is_finite()
             || data.damage <= 0.0
         {
-            return data;
+            return;
         }
 
         let players = server.get_all_players();
@@ -45,28 +42,33 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         // A countered hit never lands, so it trains and triggers nothing for the attacker.
         if let Some(defender) = defender
             && data.damager_id != data.entity_id
-            && let Some(counter) = roll_counter(&self.swords.counter, defender)
+            && let Some(counter) = roll_counter(&self.swords.counter, defender).await
         {
+            let damager_id = data.damager_id;
+            let damage = data.damage;
             data.cancelled = true;
-            if counter == Counter::Reflected {
-                reflect_damage(defender, data.damager_id, data.damage);
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to cancel countered attack");
             }
-            return data;
+            if counter == Counter::Reflected {
+                reflect_damage(defender, damager_id, damage).await;
+            }
+            return;
         }
         // Mob hits only matter for the counter above.
         if !is_player_attack(&data.cause) {
-            return data;
+            return;
         }
         let Some(attacker) = players
             .iter()
             .find(|player| player.as_entity().get_id() as i32 == data.damager_id)
         else {
-            return data;
+            return;
         };
 
         let stack = attacker.get_item_in_hand(Hand::Right);
-        let Some(skill) = attack_skill(stack.as_ref()) else {
-            return data;
+        let Some(skill) = attack_skill(stack.as_ref()).await else {
+            return;
         };
 
         let experience = experience_for_damage(data.damage);
@@ -76,16 +78,17 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             tracing::error!(attacker_id = data.damager_id, skill = skill.id(), %error, "Failed to add combat experience");
         }
 
+        let original_damage = data.damage;
         match skill {
             SkillType::Axes => {
-                data.damage = apply_axe_effects(attacker, defender, data.damage);
+                data.damage = apply_axe_effects(attacker, defender, data.damage).await;
             }
             SkillType::Unarmed => {
                 match SkillManager::get_skill(attacker, SkillType::Unarmed) {
                     Ok(skill) => {
                         data.damage = unarmed::effects::add_bonus_damage(data.damage, skill.level);
                         if let Some(target) = defender {
-                            unarmed::disarm::try_disarm(target, skill.level);
+                            unarmed::disarm::try_disarm(target, skill.level).await;
                         }
                     }
                     Err(error) => {
@@ -114,28 +117,34 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Acrobatics
             | SkillType::Woodcutting => {}
         }
-        data
+
+        if data.damage != original_damage
+            && let Err(error) = event.set(data)
+        {
+            tracing::error!(%error, "Failed to apply combat damage changes");
+        }
     }
 }
 
 /// The combat skill trained by the held stack, if any.
-fn attack_skill(stack: Option<&ItemStack>) -> Option<SkillType> {
+async fn attack_skill(stack: Option<&ItemStack>) -> Option<SkillType> {
     let Some(stack) = stack else {
         return Some(SkillType::Unarmed);
     };
+    let key = stack.get_registry_key().await;
     // Custom items yield `None` here and train nothing.
-    match stack.get_item()? {
-        Item::Air => Some(SkillType::Unarmed),
-        item if is_axe(item) => Some(SkillType::Axes),
-        item if is_sword(item) => Some(SkillType::Swords),
+    match vanilla_key(&key) {
+        Some("air") => Some(SkillType::Unarmed),
+        Some(id) if is_axe(id) => Some(SkillType::Axes),
+        Some(id) if is_sword(id) => Some(SkillType::Swords),
         _ => None,
     }
 }
 
 /// Rolls the defender's counter attack, which needs a sword in the main hand.
-fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Counter> {
+async fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Counter> {
     let stack = defender.get_item_in_hand(Hand::Right)?;
-    if !stack.get_item().is_some_and(is_sword) {
+    if !is_sword(&stack.get_registry_key().await) {
         return None;
     }
     match SkillManager::get_skill(defender, SkillType::Swords) {
@@ -148,7 +157,7 @@ fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Counter> {
 }
 
 /// Deals a countered hit back to the living entity that made it.
-fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
+async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
     // The attacker may be a mob, so search every entity rather than only players.
     if let Some(attacker) = defender
         .get_world()
@@ -158,17 +167,17 @@ fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
         .and_then(|entity| entity.as_living())
     {
         // Damage dealt by a plugin has no attacker, so it cannot be countered again.
-        attacker.damage(damage, DamageType::Thorns);
+        attacker.damage(damage, DamageType::Thorns).await;
     }
 }
 
 /// Rolls the axe critical hit and armor wear, returning the damage to deal.
-fn apply_axe_effects(attacker: &Player, target: Option<&Player>, damage: f32) -> f32 {
+async fn apply_axe_effects(attacker: &Player, target: Option<&Player>, damage: f32) -> f32 {
     match SkillManager::get_skill(attacker, SkillType::Axes) {
         Ok(skill) => {
             let damage = effects::multiply_damage(damage, target.is_some(), skill.level);
             if let Some(target) = target {
-                armor::wear_player_armor(target, skill.level);
+                armor::wear_player_armor(target, skill.level).await;
             }
             damage
         }

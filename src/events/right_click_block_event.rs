@@ -1,18 +1,18 @@
 use std::sync::Arc;
 
 use pumpkin_plugin_api::common::{GameMode, Hand};
-use pumpkin_plugin_api::events::{
-    EventData, EventHandler, EventPriority, InteractAction, PlayerInteractEvent,
-};
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerInteractEvent};
+use pumpkin_plugin_api::events_wit::InteractAction;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::world::BlockFlags;
-use pumpkin_plugin_api::{BlockType, Context, IntoBlockKey, Item, ItemStackExt, Result, Server};
+use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
 use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
 use crate::skills::skill_manager::player_uuid;
+use crate::vanilla_key;
 
 // Played by name: Pumpkin's host traps on every `play_sound` enum value.
 const CRACK_SOUND: &str = "minecraft:block.sniffer_egg.crack";
@@ -24,7 +24,7 @@ pub(crate) fn register(
     context: &Context,
     forging_window: Arc<ChestWindowTemplate>,
     forging_sessions: Arc<ForgingSessions>,
-) -> Result<()> {
+) {
     context.register_event_handler(
         RightClickBlock {
             forging_window,
@@ -32,8 +32,7 @@ pub(crate) fn register(
         },
         EventPriority::Normal,
         true,
-    )?;
-    Ok(())
+    );
 }
 
 struct RightClickBlock {
@@ -42,28 +41,28 @@ struct RightClickBlock {
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
-    fn handle(
-        &self,
-        _server: Server,
-        mut data: EventData<PlayerInteractEvent>,
-    ) -> EventData<PlayerInteractEvent> {
-        if data.cancelled || data.action != InteractAction::RightClickBlock {
-            return data;
-        }
-        let Some(block_type) = BlockType::from_registry_key(&data.block) else {
-            return data;
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerInteractEvent>) {
+        let Ok(mut data) = event.get() else {
+            return;
         };
-        if block_type == BlockType::IronBlock {
+        if data.cancelled || data.action != InteractAction::RightClickBlock {
+            return;
+        }
+        if vanilla_key(&data.block) == Some("iron_block") {
             self.forging_window
-                .open(&data.player, &self.forging_sessions);
+                .open(&data.player, &self.forging_sessions)
+                .await;
             data.cancelled = true;
-            return data;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to cancel iron block interaction");
+            }
+            return;
         }
         let Some(position) = data.clicked_pos else {
-            return data;
+            return;
         };
-        let Some(cracked) = block_cracker::cracked_variant(block_type) else {
-            return data;
+        let Some(cracked) = block_cracker::cracked_variant(&data.block) else {
+            return;
         };
         let player = &data.player;
         if !active_ability_manager::is_active(player_uuid(player), AbilityId::Berserk)
@@ -72,18 +71,22 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
                 player.get_gamemode(),
                 GameMode::Survival | GameMode::Creative
             )
-            || player
-                .get_item_in_hand(Hand::Right)
-                .is_some_and(|stack| stack.get_item() != Some(Item::Air))
         {
-            return data;
+            return;
+        }
+        if let Some(stack) = player.get_item_in_hand(Hand::Right)
+            && vanilla_key(&stack.get_registry_key().await) != Some("air")
+        {
+            return;
         }
         let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-        let key = cracked.into_block_key();
         let world = player.get_world();
-        if !world.set_block_by_name(position, &key, flags) {
-            tracing::error!(block = %key, "Failed to crack block");
-            return data;
+        if !world
+            .set_block_by_name(position, cracked.to_owned(), flags)
+            .await
+        {
+            tracing::error!(block = cracked, "Failed to crack block");
+            return;
         }
         let center = (
             f64::from(position.x) + 0.5,
@@ -97,6 +100,5 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             CRACK_VOLUME,
             CRACK_PITCH,
         );
-        data
     }
 }

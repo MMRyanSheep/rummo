@@ -1,28 +1,28 @@
 use std::sync::Arc;
 
 use pumpkin_plugin_api::events::{
-    EventData, EventHandler, EventPriority, InventoryClickEvent, InventoryCloseEvent,
+    EventHandler, EventPriority, EventRef, InventoryClickEvent, InventoryCloseEvent,
 };
-use pumpkin_plugin_api::{Context, Item, ItemStackExt, Result, Screen, Server};
+use pumpkin_plugin_api::{Context, Screen, Server};
 
 use crate::skills::forging::ForgingSessions;
 use crate::skills::forging::window::{ClickAction, classify_click};
 use crate::skills::skill_manager::player_uuid;
+use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, sessions: Arc<ForgingSessions>) -> Result<()> {
+pub(crate) fn register(context: &Context, sessions: Arc<ForgingSessions>) {
     context.register_event_handler(
         ForgingInventoryClick {
             sessions: Arc::clone(&sessions),
         },
         EventPriority::Normal,
         true,
-    )?;
+    );
     context.register_event_handler(
         ForgingInventoryClose { sessions },
         EventPriority::Normal,
         false,
-    )?;
-    Ok(())
+    );
 }
 
 struct ForgingInventoryClick {
@@ -30,38 +30,38 @@ struct ForgingInventoryClick {
 }
 
 impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
-    fn handle(
-        &self,
-        _server: Server,
-        mut data: EventData<InventoryClickEvent>,
-    ) -> EventData<InventoryClickEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, InventoryClickEvent>) {
+        let Ok(mut data) = event.get() else {
+            return;
+        };
         if data.cancelled
             || data.window_type != Some(Screen::Generic9x3)
             || !self.sessions.has_active()
         {
-            return data;
+            return;
         }
         let uuid = player_uuid(&data.player);
         if !self.sessions.is_open(uuid) {
-            return data;
+            return;
         }
         match classify_click(data.raw_slot, data.click_type) {
             ClickAction::Allow => {}
             ClickAction::AllowAndRefresh => self.sessions.schedule_refresh(uuid),
             ClickAction::ShiftFromPlayer => {
                 let Some(clicked) = data.clicked_item.as_ref() else {
-                    return data;
+                    return;
                 };
-                let item = clicked.get_item();
-                if item == Some(Item::Air) {
-                    return data;
+                let key = clicked.get_registry_key().await;
+                let item = vanilla_key(&key);
+                if item == Some("air") {
+                    return;
                 }
                 if matches!(
                     item,
                     Some(
-                        Item::GrayStainedGlassPane
-                            | Item::GreenStainedGlassPane
-                            | Item::RedStainedGlassPane
+                        "gray_stained_glass_pane"
+                            | "green_stained_glass_pane"
+                            | "red_stained_glass_pane"
                     )
                 ) || !self.sessions.has_empty_input_slot(uuid)
                 {
@@ -72,13 +72,13 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
             }
             ClickAction::TriggerForge => {
                 data.cancelled = true;
-                self.sessions.trigger_forge(&data.player, uuid);
+                self.sessions.trigger_forge(&data.player, uuid).await;
             }
             ClickAction::TakeOutput => {
-                let empty_cursor = data
-                    .cursor
-                    .as_ref()
-                    .is_none_or(|stack| stack.get_item() == Some(Item::Air));
+                let empty_cursor = match data.cursor.as_ref() {
+                    Some(stack) => vanilla_key(&stack.get_registry_key().await) == Some("air"),
+                    None => true,
+                };
                 if empty_cursor {
                     self.sessions.schedule_refresh(uuid);
                 } else {
@@ -87,7 +87,11 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
             }
             ClickAction::Cancel => data.cancelled = true,
         }
-        data
+        if data.cancelled
+            && let Err(error) = event.set(data)
+        {
+            tracing::error!(%error, "Failed to cancel forging inventory click");
+        }
     }
 }
 
@@ -96,14 +100,12 @@ struct ForgingInventoryClose {
 }
 
 impl EventHandler<InventoryCloseEvent> for ForgingInventoryClose {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<InventoryCloseEvent>,
-    ) -> EventData<InventoryCloseEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, InventoryCloseEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.window_type == Some(Screen::Generic9x3) {
-            self.sessions.close_for_player(&data.player);
+            self.sessions.close_for_player(&data.player).await;
         }
-        data
     }
 }

@@ -9,7 +9,7 @@ use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
-use pumpkin_plugin_api::{Inventory, Item, ItemStack, ItemStackExt, Player, Screen};
+use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen};
 
 use super::repair::{self, RepairPlan};
 use super::{ForgingOperation, classify_operation};
@@ -31,6 +31,9 @@ pub(crate) const RESERVED_SLOTS: [usize; 3] = [FIRST_INPUT_SLOT, SECOND_INPUT_SL
 const WINDOW_TITLE_KEY: &str = "forging.window_title";
 const BUTTON_READY_KEY: &str = "forging.button_ready";
 const BUTTON_INVALID_KEY: &str = "forging.button_invalid";
+const GRAY_PANE_KEY: &str = "minecraft:gray_stained_glass_pane";
+const GREEN_PANE_KEY: &str = "minecraft:green_stained_glass_pane";
+const RED_PANE_KEY: &str = "minecraft:red_stained_glass_pane";
 const FILLER_COUNT: u8 = 1;
 const FILLER_NAME: &str = " ";
 const REFRESH_DELAY_TICKS: u64 = 1;
@@ -54,24 +57,20 @@ struct ButtonTemplates {
 }
 
 impl ButtonTemplates {
-    fn for_messages(messages: &Messages) -> Self {
+    async fn for_messages(messages: &Messages) -> Self {
         let ready_text = messages.text(BUTTON_READY_KEY);
         let invalid_text = messages.text(BUTTON_INVALID_KEY);
         Self {
-            ready: ItemTemplate::from_item(Item::GreenStainedGlassPane, FILLER_COUNT, |stack| {
-                stack.set_custom_name(Some(TextComponent::text(ready_text)));
-            }),
-            invalid: ItemTemplate::from_item(Item::RedStainedGlassPane, FILLER_COUNT, |stack| {
-                stack.set_custom_name(Some(TextComponent::text(invalid_text)));
-            }),
+            ready: ItemTemplate::named(GREEN_PANE_KEY, FILLER_COUNT, ready_text).await,
+            invalid: ItemTemplate::named(RED_PANE_KEY, FILLER_COUNT, invalid_text).await,
         }
     }
 
-    fn instantiate(&self, ready: bool) -> ItemStack {
+    async fn instantiate(&self, ready: bool) -> ItemStack {
         if ready {
-            self.ready.instantiate()
+            self.ready.instantiate().await
         } else {
-            self.invalid.instantiate()
+            self.invalid.instantiate().await
         }
     }
 }
@@ -157,12 +156,12 @@ impl ForgingSessions {
             return;
         }
         let sessions = Arc::clone(self);
-        schedule_delayed_task(REFRESH_DELAY_TICKS, move |_server| {
-            sessions.refresh_button(uuid);
+        schedule_delayed_task(REFRESH_DELAY_TICKS, move |_server| async move {
+            sessions.refresh_button(uuid).await;
         });
     }
 
-    fn refresh_button(&self, uuid: u128) {
+    async fn refresh_button(&self, uuid: u128) {
         let (inventory, buttons) = {
             let mut open = self.open.lock().expect("forging sessions lock");
             let Some(session) = open.get_mut(&uuid) else {
@@ -171,19 +170,21 @@ impl ForgingSessions {
             session.refresh_scheduled = false;
             (Arc::clone(&session.inventory), Arc::clone(&session.buttons))
         };
-        let can_output = inventory.get_item(OUTPUT_SLOT as u32).is_none()
-            && match (
+        let can_output = if inventory.get_item(OUTPUT_SLOT as u32).is_none()
+            && let (Some(first), Some(second)) = (
                 inventory.get_item(FIRST_INPUT_SLOT as u32),
                 inventory.get_item(SECOND_INPUT_SLOT as u32),
             ) {
-                // Whether an operation exists does not depend on the forging level.
-                (Some(first), Some(second)) => classify_operation(&first, &second, 1).is_some(),
-                _ => false,
-            };
-        self.set_button_state(uuid, &inventory, &buttons, can_output);
+            // Whether an operation exists does not depend on the forging level.
+            classify_operation(&first, &second, 1).await.is_some()
+        } else {
+            false
+        };
+        self.set_button_state(uuid, &inventory, &buttons, can_output)
+            .await;
     }
 
-    fn set_button_state(
+    async fn set_button_state(
         &self,
         uuid: u128,
         inventory: &Inventory,
@@ -202,44 +203,54 @@ impl ForgingSessions {
             }
         };
         if changed {
-            inventory.set_item(FORGE_BUTTON_SLOT as u32, Some(buttons.instantiate(ready)));
+            inventory
+                .set_item(
+                    FORGE_BUTTON_SLOT as u32,
+                    Some(buttons.instantiate(ready).await),
+                )
+                .await;
         }
     }
 
     /// Classifies the live input slots and outputs the forged item into `OUTPUT_SLOT`.
-    pub(crate) fn trigger_forge(&self, player: &Player, uuid: u128) {
+    pub(crate) async fn trigger_forge(&self, player: &Player, uuid: u128) {
         let Some((inventory, buttons)) = self.session_handles(uuid) else {
             return;
         };
         if inventory.get_item(OUTPUT_SLOT as u32).is_some() {
-            self.set_button_state(uuid, &inventory, &buttons, false);
+            self.set_button_state(uuid, &inventory, &buttons, false)
+                .await;
             return;
         }
         let (Some(first), Some(second)) = (
             inventory.get_item(FIRST_INPUT_SLOT as u32),
             inventory.get_item(SECOND_INPUT_SLOT as u32),
         ) else {
-            self.set_button_state(uuid, &inventory, &buttons, false);
+            self.set_button_state(uuid, &inventory, &buttons, false)
+                .await;
             return;
         };
         let level = match SkillManager::get_skill(player, SkillType::Forging) {
             Ok(skill) => skill.level,
             Err(error) => {
                 tracing::error!(%error, "Failed to read forging level for repair");
-                self.set_button_state(uuid, &inventory, &buttons, false);
+                self.set_button_state(uuid, &inventory, &buttons, false)
+                    .await;
                 return;
             }
         };
-        let Some(operation) = classify_operation(&first, &second, level) else {
-            self.set_button_state(uuid, &inventory, &buttons, false);
+        let Some(operation) = classify_operation(&first, &second, level).await else {
+            self.set_button_state(uuid, &inventory, &buttons, false)
+                .await;
             return;
         };
         match operation {
             ForgingOperation::ItemRepair(plan) => {
-                execute_item_repair(player, &inventory, &first, second, plan, level);
+                execute_item_repair(player, &inventory, &first, second, plan, level).await;
             }
         }
-        self.set_button_state(uuid, &inventory, &buttons, false);
+        self.set_button_state(uuid, &inventory, &buttons, false)
+            .await;
     }
 
     /// Returns whether at least one forging input slot is empty.
@@ -253,18 +264,18 @@ impl ForgingSessions {
     }
 
     /// Closes a tracked forging session and returns any items left in the input or output slots.
-    pub(crate) fn close_for_player(&self, player: &Player) {
+    pub(crate) async fn close_for_player(&self, player: &Player) {
         if !self.has_active() {
             return;
         }
         let Some(inventory) = self.take(player_uuid(player)) else {
             return;
         };
-        return_reserved_items(player, &inventory);
+        return_reserved_items(player, &inventory).await;
     }
 }
 
-fn execute_item_repair(
+async fn execute_item_repair(
     player: &Player,
     inventory: &Inventory,
     first: &ItemStack,
@@ -272,25 +283,25 @@ fn execute_item_repair(
     plan: RepairPlan,
     level: u32,
 ) {
-    let experience = first
-        .get_item()
-        .and_then(repair::tool_spec)
-        .map_or(0, |spec| {
-            repair::repair_experience(spec.material, plan.restored)
-        });
-    let repaired = repair::build_repaired_stack(first, plan.new_damage);
-    repair::try_upgrade_random_enchantment(&repaired, level);
-    let remaining = second.get_count().saturating_sub(plan.consumed);
+    let first_key = first.get_registry_key().await;
+    let experience = repair::tool_spec(&first_key).map_or(0, |spec| {
+        repair::repair_experience(spec.material, plan.restored)
+    });
+    let repaired = repair::build_repaired_stack(first, plan.new_damage).await;
+    repair::try_upgrade_random_enchantment(&repaired, level).await;
+    let remaining = second.get_count().await.saturating_sub(plan.consumed);
 
     // Consume inputs before writing the output so a re-entrant click cannot duplicate items.
-    inventory.set_item(FIRST_INPUT_SLOT as u32, None);
+    inventory.set_item(FIRST_INPUT_SLOT as u32, None).await;
     if remaining == 0 {
-        inventory.set_item(SECOND_INPUT_SLOT as u32, None);
+        inventory.set_item(SECOND_INPUT_SLOT as u32, None).await;
     } else {
-        second.set_count(remaining);
-        inventory.set_item(SECOND_INPUT_SLOT as u32, Some(second));
+        second.set_count(remaining).await;
+        inventory
+            .set_item(SECOND_INPUT_SLOT as u32, Some(second))
+            .await;
     }
-    inventory.set_item(OUTPUT_SLOT as u32, Some(repaired));
+    inventory.set_item(OUTPUT_SLOT as u32, Some(repaired)).await;
 
     if experience > 0
         && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
@@ -351,24 +362,26 @@ pub(crate) fn classify_click(raw_slot: i16, click_type: ClickType) -> ClickActio
     }
 }
 
-fn return_reserved_items(player: &Player, window_inventory: &Inventory) {
+async fn return_reserved_items(player: &Player, window_inventory: &Inventory) {
     let storage = player.get_inventory().as_inventory();
     let storage_size = storage.get_size();
     let mut next_slot = 0;
 
     for &slot in &RESERVED_SLOTS {
-        let Some(stack) = window_inventory.remove_item(slot as u32) else {
+        let Some(stack) = window_inventory.remove_item(slot as u32).await else {
             continue;
         };
         let empty_slot = (next_slot..storage_size).find(|&index| storage.get_item(index).is_none());
         if let Some(target_slot) = empty_slot {
-            storage.set_item(target_slot, Some(stack));
+            storage.set_item(target_slot, Some(stack)).await;
             next_slot = target_slot + 1;
         } else {
+            let item = stack.get_registry_key().await;
+            let count = stack.get_count().await;
             tracing::warn!(
                 slot,
-                item = %stack.get_registry_key(),
-                count = stack.get_count(),
+                %item,
+                count,
                 "Player inventory full while returning forging item"
             );
         }
@@ -383,11 +396,12 @@ pub(crate) struct ItemTemplate {
 }
 
 impl ItemTemplate {
-    fn from_item(item: Item, count: u8, configure: impl FnOnce(&ItemStack)) -> Self {
-        let registry_key = item.resource_location();
+    async fn named(registry_key: &'static str, count: u8, name: &str) -> Self {
         let prototype = ItemStack::new(registry_key, count);
-        configure(&prototype);
-        let components = prototype.get_components();
+        prototype
+            .set_custom_name(Some(TextComponent::text(name)))
+            .await;
+        let components = prototype.get_components().await;
         Self {
             registry_key,
             count,
@@ -395,10 +409,12 @@ impl ItemTemplate {
         }
     }
 
-    fn instantiate(&self) -> ItemStack {
+    async fn instantiate(&self) -> ItemStack {
         let stack = ItemStack::new(self.registry_key, self.count);
         for component in &self.components {
-            stack.set_component(component.component, &component.value);
+            stack
+                .set_component(component.component, component.value.clone())
+                .await;
         }
         stack
     }
@@ -414,14 +430,8 @@ pub(crate) struct ChestWindowTemplate {
 
 impl ChestWindowTemplate {
     /// Builds the forging chest window template once, pre-serializing the filler pane's components.
-    pub(crate) fn forging() -> Self {
-        let filler = Arc::new(ItemTemplate::from_item(
-            Item::GrayStainedGlassPane,
-            FILLER_COUNT,
-            |stack| {
-                stack.set_custom_name(Some(TextComponent::text(FILLER_NAME)));
-            },
-        ));
+    pub(crate) async fn forging() -> Self {
+        let filler = Arc::new(ItemTemplate::named(GRAY_PANE_KEY, FILLER_COUNT, FILLER_NAME).await);
         Self::from_filler(filler)
     }
 
@@ -437,7 +447,7 @@ impl ChestWindowTemplate {
         }
     }
 
-    fn buttons_for(&self, messages: &Arc<Messages>) -> Arc<ButtonTemplates> {
+    async fn buttons_for(&self, messages: &Arc<Messages>) -> Arc<ButtonTemplates> {
         let key = Arc::as_ptr(messages) as usize;
         if let Some(cached) = self
             .button_cache
@@ -448,28 +458,29 @@ impl ChestWindowTemplate {
         {
             return cached;
         }
-        let built = Arc::new(ButtonTemplates::for_messages(messages));
+        let built = Arc::new(ButtonTemplates::for_messages(messages).await);
         let mut cache = self.button_cache.lock().expect("forging button cache lock");
         Arc::clone(cache.entry(key).or_insert(built))
     }
 
-    pub(crate) fn open(&self, player: &Player, sessions: &ForgingSessions) {
+    pub(crate) async fn open(&self, player: &Player, sessions: &ForgingSessions) {
         let messages = i18n::for_player(player);
-        let buttons = self.buttons_for(&messages);
+        let buttons = self.buttons_for(&messages).await;
         let title = TextComponent::text(messages.text(self.title_key));
         let gui = Gui::new(self.screen, title);
-        gui.set_allow_grab_items(true);
-        gui.set_allow_put_items(true);
+        gui.set_allow_grab_items(true).await;
+        gui.set_allow_put_items(true).await;
         for (slot, item) in self.slots.iter().enumerate() {
             if let Some(item) = item {
-                gui.set_item(slot as u32, item.instantiate());
+                gui.set_item(slot as u32, item.instantiate().await).await;
             }
         }
-        gui.set_item(FORGE_BUTTON_SLOT as u32, buttons.instantiate(false));
-        let inventory = Arc::new(gui.get_inventory());
-        player.open_gui(gui);
+        gui.set_item(FORGE_BUTTON_SLOT as u32, buttons.instantiate(false).await)
+            .await;
+        let inventory = Arc::new(gui.get_inventory().await);
+        player.open_gui(gui).await;
         if let Some(previous) = sessions.track(player_uuid(player), inventory, buttons) {
-            return_reserved_items(player, &previous);
+            return_reserved_items(player, &previous).await;
         }
     }
 }
@@ -480,7 +491,7 @@ mod tests {
 
     fn test_template() -> (Arc<ItemTemplate>, ChestWindowTemplate) {
         let filler = Arc::new(ItemTemplate {
-            registry_key: Item::GrayStainedGlassPane.resource_location(),
+            registry_key: GRAY_PANE_KEY,
             count: FILLER_COUNT,
             components: Vec::new(),
         });

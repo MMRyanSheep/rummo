@@ -5,16 +5,16 @@ use super::bossbar_manager::BossBarManager;
 use crate::i18n::{self, Messages};
 use crate::skills::skill_manager::{SkillInfo, SkillType, to_pumpkin_uuid};
 
-pub(super) fn render_dirty(manager: &BossBarManager, server: &Server) {
+pub(super) async fn render_dirty(manager: &BossBarManager, server: &Server) {
     for (bar, skill, info) in manager.dirty() {
         let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(info.player_uuid)) else {
             continue;
         };
         let (title, progress) = presentation(&i18n::for_player(&player), skill, info);
-        bar.bar.set_title(TextComponent::text(&title));
-        bar.bar.set_health(progress);
+        bar.bar.set_title(TextComponent::text(&title)).await;
+        bar.bar.set_health(progress).await;
         if !bar.is_visible() {
-            bar.show(player);
+            bar.show(player).await;
         }
         manager.clear_rendered(&bar, skill, info);
     }
