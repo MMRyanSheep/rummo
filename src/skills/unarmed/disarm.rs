@@ -1,7 +1,7 @@
 use pumpkin_plugin_api::Player;
 use pumpkin_plugin_api::common::Hand;
 
-const MIN_LEVEL: u32 = 1000;
+const MIN_LEVEL: u32 = 100;
 const DISARM_CHANCE: f64 = 0.33;
 /// Inventory slots outside the hotbar.
 const STORAGE_SLOTS: std::ops::Range<u32> = 9..36;
@@ -36,10 +36,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn disarms_only_from_level_1000_within_the_chance() {
-        assert!(!should_disarm(999, 0.0));
-        assert!(should_disarm(1000, 0.0));
+    fn disarms_only_from_level_100_within_the_chance() {
+        assert!(!should_disarm(99, 0.0));
+        assert!(should_disarm(100, 0.0));
         assert!(should_disarm(u32::MAX, 0.329));
-        assert!(!should_disarm(1000, 0.33));
+        assert!(!should_disarm(100, 0.33));
     }
 }

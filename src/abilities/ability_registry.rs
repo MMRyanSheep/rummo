@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(definition.parent_skill, SkillType::Mining);
         assert_eq!(definition.unlock_level, 10);
         assert_eq!(definition.base_cooldown, Duration::from_secs(120));
-        assert_eq!(definition.cooldown_per_level, Duration::from_secs(2));
+        assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
         assert_eq!(definition.min_cooldown, Duration::from_secs(30));
     }
 
@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(definition.parent_skill, SkillType::Woodcutting);
         assert_eq!(definition.unlock_level, 10);
         assert_eq!(definition.base_cooldown, Duration::from_secs(120));
-        assert_eq!(definition.cooldown_per_level, Duration::from_secs(2));
+        assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
         assert_eq!(definition.min_cooldown, Duration::from_secs(30));
         assert_eq!(definition.duration, Duration::from_secs(5));
     }
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn loads_fractional_cooldown_seconds_as_a_duration() {
         let contents =
-            DEFAULT_CONFIG.replace("cooldown_per_level = 2.0", "cooldown_per_level = 2.5");
+            DEFAULT_CONFIG.replace("cooldown_per_level = 0.9", "cooldown_per_level = 2.5");
         let registry: AbilityRegistry = toml::from_str(&contents).unwrap();
         let definition = registry.get(AbilityId::SuperBreaker).unwrap();
 
@@ -138,7 +138,7 @@ duration = 6.0
         for (original, invalid, field) in [
             ("\"mining\"", "\"unknown\"", "parent_skill"),
             ("120.0", "-120.0", "base_cooldown"),
-            ("2.0", "inf", "cooldown_per_level"),
+            ("0.9", "inf", "cooldown_per_level"),
             ("30.0", "121.0", "min_cooldown"),
             ("duration = 4.0", "duration = 0.0", "duration"),
         ] {

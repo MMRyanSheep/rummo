@@ -2,10 +2,10 @@ use pumpkin_plugin_api::DamageType;
 
 const MAX_FALL_DAMAGE: f32 = 20.0;
 const FALL_EXPERIENCE_PER_DAMAGE: f32 = 600.0;
-const ROLL_MAX_LEVEL: u32 = 1000;
+const ROLL_MAX_LEVEL: u32 = 100;
 const ROLL_DAMAGE_REDUCTION: f32 = 7.0;
-const DODGE_MAX_LEVEL: u32 = 1000;
-const DODGE_ROLL_OUTCOMES: u32 = 5_000;
+const DODGE_MAX_LEVEL: u32 = 100;
+const DODGE_ROLL_OUTCOMES: u32 = 500;
 
 /// Experience gained from taking fall damage, capped at 20 HP.
 pub(crate) fn fall_damage_experience(damage: f32) -> u32 {
@@ -15,7 +15,7 @@ pub(crate) fn fall_damage_experience(damage: f32) -> u32 {
     (damage.min(MAX_FALL_DAMAGE) * FALL_EXPERIENCE_PER_DAMAGE).floor() as u32
 }
 
-/// Rolls to reduce fall damage by 7 HP; chance grows by 0.1% per level up to 100% at level 1000.
+/// Rolls to reduce fall damage by 7 HP; chance grows by 1% per level up to 100% at level 100.
 pub(crate) fn reduce_fall_damage(damage: f32, level: u32) -> f32 {
     reduce_fall_damage_with_roll(damage, level, fastrand::u32(..ROLL_MAX_LEVEL))
 }
@@ -53,7 +53,7 @@ pub(crate) fn is_dodgeable(damage_type: DamageType) -> bool {
     )
 }
 
-/// Rolls to completely dodge an attack; chance grows by 0.02% per level up to 20% at level 1000.
+/// Rolls to completely dodge an attack; chance grows by 0.2% per level up to 20% at level 100.
 pub(crate) fn should_dodge(level: u32) -> bool {
     should_dodge_with_roll(level, fastrand::u32(..DODGE_ROLL_OUTCOMES))
 }
@@ -88,29 +88,29 @@ mod tests {
     }
 
     #[test]
-    fn reduces_fall_damage_linearly_by_level_up_to_1000() {
+    fn reduces_fall_damage_linearly_by_level_up_to_100() {
         // Level 0 never triggers.
         assert_eq!(reduce_fall_damage_with_roll(10.0, 0, 0), 10.0);
 
-        // Level 1: 0.1% chance (roll == 0 out of 0..1000).
+        // Level 1: 1% chance (roll == 0 out of 0..100).
         assert_eq!(reduce_fall_damage_with_roll(10.0, 1, 0), 3.0);
         assert_eq!(reduce_fall_damage_with_roll(10.0, 1, 1), 10.0);
 
-        // Level 250: 25% chance (0..250 out of 0..1000).
-        assert_eq!(reduce_fall_damage_with_roll(10.0, 250, 249), 3.0);
-        assert_eq!(reduce_fall_damage_with_roll(10.0, 250, 250), 10.0);
+        // Level 25: 25% chance (0..25 out of 0..100).
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 25, 24), 3.0);
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 25, 25), 10.0);
 
-        // Level 1000 and above: 100% chance (capped at 1000).
-        assert_eq!(reduce_fall_damage_with_roll(10.0, 1000, 999), 3.0);
-        assert_eq!(reduce_fall_damage_with_roll(10.0, u32::MAX, 999), 3.0);
+        // Level 100 and above: 100% chance (capped at 100).
+        assert_eq!(reduce_fall_damage_with_roll(10.0, 100, 99), 3.0);
+        assert_eq!(reduce_fall_damage_with_roll(10.0, u32::MAX, 99), 3.0);
 
         // Reduction clamps at 0 HP and rejects non-positive / non-finite damage.
-        assert_eq!(reduce_fall_damage_with_roll(7.0, 1000, 0), 0.0);
-        assert_eq!(reduce_fall_damage_with_roll(4.0, 1000, 0), 0.0);
-        assert_eq!(reduce_fall_damage_with_roll(0.0, 1000, 0), 0.0);
-        assert_eq!(reduce_fall_damage_with_roll(-2.0, 1000, 0), 0.0);
-        assert_eq!(reduce_fall_damage_with_roll(f32::NAN, 1000, 0), 0.0);
-        assert_eq!(reduce_fall_damage_with_roll(f32::INFINITY, 1000, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(7.0, 100, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(4.0, 100, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(0.0, 100, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(-2.0, 100, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(f32::NAN, 100, 0), 0.0);
+        assert_eq!(reduce_fall_damage_with_roll(f32::INFINITY, 100, 0), 0.0);
     }
 
     #[test]
@@ -146,22 +146,22 @@ mod tests {
     }
 
     #[test]
-    fn dodges_linearly_up_to_20_percent_at_level_1000() {
+    fn dodges_linearly_up_to_20_percent_at_level_100() {
         // Level 0 never dodges.
         assert!(!should_dodge_with_roll(0, 0));
 
-        // Level 1: 0.02% chance (roll == 0 out of 0..5000).
+        // Level 1: 0.2% chance (roll == 0 out of 0..500).
         assert!(should_dodge_with_roll(1, 0));
         assert!(!should_dodge_with_roll(1, 1));
 
-        // Level 500: 10% chance (0..500 out of 0..5000).
-        assert!(should_dodge_with_roll(500, 499));
-        assert!(!should_dodge_with_roll(500, 500));
+        // Level 50: 10% chance (0..50 out of 0..500).
+        assert!(should_dodge_with_roll(50, 49));
+        assert!(!should_dodge_with_roll(50, 50));
 
-        // Level 1000 and above: 20% chance (0..1000 out of 0..5000, capped at 1000).
-        assert!(should_dodge_with_roll(1000, 999));
-        assert!(!should_dodge_with_roll(1000, 1000));
-        assert!(should_dodge_with_roll(u32::MAX, 999));
-        assert!(!should_dodge_with_roll(u32::MAX, 1000));
+        // Level 100 and above: 20% chance (0..100 out of 0..500, capped at 100).
+        assert!(should_dodge_with_roll(100, 99));
+        assert!(!should_dodge_with_roll(100, 100));
+        assert!(should_dodge_with_roll(u32::MAX, 99));
+        assert!(!should_dodge_with_roll(u32::MAX, 100));
     }
 }

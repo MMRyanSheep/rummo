@@ -121,16 +121,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grows_linearly_until_level_900() {
+    fn grows_linearly_until_level_90() {
         let config = RuptureConfig::default();
         for (level, expected_chance, expected_damage) in
-            [(1, 0.15, 0.1), (900, 0.66, 0.3), (u32::MAX, 0.66, 0.3)]
+            [(1, 0.15, 0.1), (90, 0.66, 0.3), (u32::MAX, 0.66, 0.3)]
         {
             assert!((chance(&config, level) - expected_chance).abs() < 1e-9);
             assert!((damage_per_tick(&config, level) - expected_damage).abs() < 1e-6);
         }
         let step = chance(&config, 2) - chance(&config, 1);
-        assert!((chance(&config, 451) - chance(&config, 450) - step).abs() < 1e-9);
+        assert!((chance(&config, 46) - chance(&config, 45) - step).abs() < 1e-9);
     }
 
     #[test]

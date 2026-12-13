@@ -1,14 +1,14 @@
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
 use pumpkin_plugin_api::{ItemStack, Player};
 
-const DAMAGE_PER_LEVEL: f32 = 0.3;
-const MAX_LEVEL: u32 = 1000;
+const DAMAGE_PER_LEVEL: f32 = 3.0;
+const MAX_LEVEL: u32 = 100;
 const MAX_CRIT_CHANCE: f64 = 0.325;
 pub(crate) fn wear_player_armor(player: &Player, level: u32) {
     if !is_crit(level) {
         return;
     }
-    let durability_loss = (level as f32 * DAMAGE_PER_LEVEL) as i32;
+    let durability_loss = durability_loss_for_level(level);
     if durability_loss == 0 {
         return;
     }
@@ -29,10 +29,17 @@ pub(crate) fn wear_player_armor(player: &Player, level: u32) {
     }
 }
 
-fn is_crit(level: u32) -> bool {
+fn crit_chance(level: u32) -> f64 {
     let level = level.clamp(1, MAX_LEVEL);
-    let level_rand = (level - 1) as f64 / (MAX_LEVEL - 1) as f64 * MAX_CRIT_CHANCE;
-    fastrand::f64() < level_rand
+    (level - 1) as f64 / (MAX_LEVEL - 1) as f64 * MAX_CRIT_CHANCE
+}
+
+fn is_crit(level: u32) -> bool {
+    fastrand::f64() < crit_chance(level)
+}
+
+fn durability_loss_for_level(level: u32) -> i32 {
+    (level.min(MAX_LEVEL) as f32 * DAMAGE_PER_LEVEL) as i32
 }
 /// Returns the slot update, with an empty slot for broken armor.
 fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
@@ -125,6 +132,18 @@ mod tests {
         assert_eq!(damage_armor(150, 250, 100), Some(250));
         assert_eq!(damage_armor(151, 250, 100), None);
         assert_eq!(damage_armor(i32::MAX, i32::MAX, 1), None);
+    }
+
+    #[test]
+    fn scales_armor_impact_chance_and_durability_to_level_100() {
+        assert_eq!(crit_chance(1), 0.0);
+        assert!((crit_chance(100) - MAX_CRIT_CHANCE).abs() < 1e-9);
+        assert!((crit_chance(u32::MAX) - MAX_CRIT_CHANCE).abs() < 1e-9);
+
+        assert_eq!(durability_loss_for_level(1), 3);
+        assert_eq!(durability_loss_for_level(50), 150);
+        assert_eq!(durability_loss_for_level(100), 300);
+        assert_eq!(durability_loss_for_level(u32::MAX), 300);
     }
 
     #[test]

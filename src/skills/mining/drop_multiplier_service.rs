@@ -22,8 +22,8 @@ impl DropProbabilities {
 
     fn for_mining_level(level: u32) -> Self {
         let total = u32::from(Self::TOTAL);
-        let triple = level.saturating_mul(5).min(total);
-        let double = level.saturating_mul(15).min(total - triple);
+        let triple = level.min(total);
+        let double = level.saturating_mul(3).min(total - triple);
         Self {
             normal: (total - triple - double) as u8,
             double: double as u8,
@@ -57,12 +57,12 @@ mod tests {
     fn mining_drop_probabilities_give_triple_priority() {
         for (level, normal, double, triple) in [
             (0, 100, 0, 0),
-            (1, 80, 15, 5),
-            (4, 20, 60, 20),
-            (5, 0, 75, 25),
-            (6, 0, 70, 30),
-            (19, 0, 5, 95),
-            (20, 0, 0, 100),
+            (1, 96, 3, 1),
+            (20, 20, 60, 20),
+            (25, 0, 75, 25),
+            (50, 0, 50, 50),
+            (99, 0, 1, 99),
+            (100, 0, 0, 100),
             (u32::MAX, 0, 0, 100),
         ] {
             assert_eq!(

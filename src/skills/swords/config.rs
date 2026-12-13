@@ -27,7 +27,7 @@ impl Default for CounterConfig {
     fn default() -> Self {
         Self {
             max_chance: 0.30,
-            max_level: 1000,
+            max_level: 100,
             reflect_chance: 0.5,
         }
     }
@@ -47,7 +47,7 @@ impl Default for RuptureConfig {
         Self {
             max_chance: 0.66,
             max_damage_per_tick: 0.3,
-            max_level: 900,
+            max_level: 90,
             duration_ticks: 20 * 3,
         }
     }
@@ -102,11 +102,11 @@ mod tests {
         let config: SwordsConfig = toml::from_str(DEFAULT_CONFIG).unwrap();
         assert!(config.validate().is_ok());
         assert_eq!(config.counter.max_chance, 0.30);
-        assert_eq!(config.counter.max_level, 1000);
+        assert_eq!(config.counter.max_level, 100);
         assert_eq!(config.counter.reflect_chance, 0.5);
         assert_eq!(config.rupture.max_chance, 0.66);
         assert_eq!(config.rupture.max_damage_per_tick, 0.3);
-        assert_eq!(config.rupture.max_level, 900);
+        assert_eq!(config.rupture.max_level, 90);
         assert_eq!(config.rupture.duration_ticks, 60);
     }
 

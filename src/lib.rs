@@ -57,7 +57,6 @@ impl Plugin for Rummo {
         let directory = Path::new(&data_folder);
         let block_break = BlockBreak::load(directory)?;
         i18n::load(directory)?;
-        commands::register(&context)?;
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
@@ -66,6 +65,7 @@ impl Plugin for Rummo {
         let forging_window = Arc::new(ChestWindowTemplate::forging());
         let forging_sessions = Arc::new(ForgingSessions::default());
         SkillManager::initialize(&context, boss_bars.clone())?;
+        commands::register(&context, SkillManager::max_level()?)?;
         mining::register(mining_effects.clone())?;
         player_join_event::register(&context, mining_effects, boss_bars.clone())?;
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone())?;

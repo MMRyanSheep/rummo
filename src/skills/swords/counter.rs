@@ -45,8 +45,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chance_grows_linearly_to_30_percent_at_level_1000() {
-        for (level, expected) in [(0, 0.0), (500, 0.15), (1000, 0.30), (u32::MAX, 0.30)] {
+    fn chance_grows_linearly_to_30_percent_at_level_100() {
+        for (level, expected) in [(0, 0.0), (50, 0.15), (100, 0.30), (u32::MAX, 0.30)] {
             assert!((chance(&CounterConfig::default(), level) - expected).abs() < 1e-9);
         }
     }

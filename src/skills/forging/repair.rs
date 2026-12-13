@@ -3,12 +3,12 @@ use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
 use pumpkin_plugin_api::{Enchantment, Item, ItemStack, ItemStackExt};
 
 const REPAIR_DIVISOR: i32 = 4;
-const MAX_BONUS_LEVEL: u32 = 1000;
+const MAX_BONUS_LEVEL: u32 = 100;
 const MIN_REPAIR_BONUS: f64 = 0.001;
 const MAX_REPAIR_BONUS: f64 = 2.0;
-const DOUBLE_REPAIR_MIN_LEVEL: u32 = 400;
+const DOUBLE_REPAIR_MIN_LEVEL: u32 = 40;
 const DOUBLE_REPAIR_MIN_CHANCE: f64 = 0.4;
-const ENCHANT_UPGRADE_MIN_LEVEL: u32 = 1000;
+const ENCHANT_UPGRADE_MIN_LEVEL: u32 = 100;
 const ENCHANT_UPGRADE_CHANCE: f64 = 0.01;
 const VANILLA_COMPONENT_MAX_LEVEL: u32 = 255;
 
@@ -108,7 +108,7 @@ pub(crate) fn tool_spec(item: Item) -> Option<ToolSpec> {
     })
 }
 
-/// Forging repair bonus, rising linearly from +0.1% at level 1 to +200% at level 1000.
+/// Forging repair bonus, rising linearly from +0.1% at level 1 to +200% at level 100.
 fn repair_bonus(level: u32) -> f64 {
     let level = level.clamp(1, MAX_BONUS_LEVEL);
     MIN_REPAIR_BONUS
@@ -116,7 +116,7 @@ fn repair_bonus(level: u32) -> f64 {
             / f64::from(MAX_BONUS_LEVEL - 1)
 }
 
-/// Chance to double the restored durability: 0 below level 400, then 40% rising linearly to 100% at level 1000.
+/// Chance to double the restored durability: 0 below level 40, then 40% rising linearly to 100% at level 100.
 fn double_repair_chance(level: u32) -> f64 {
     if level < DOUBLE_REPAIR_MIN_LEVEL {
         return 0.0;
@@ -258,7 +258,7 @@ pub(crate) fn vanilla_max_enchantment_level(enchantment: Enchantment) -> u32 {
 }
 
 /// Selects a random enchantment below its vanilla max level to upgrade by 1 when forging is
-/// at least level 1000 and `roll` (a uniform value in `[0, 1)`) falls under the 1% chance.
+/// at least level 100 and `roll` (a uniform value in `[0, 1)`) falls under the 1% chance.
 pub(crate) fn select_enchantment_upgrade(
     enchantments: &[EnchantmentValue],
     level: u32,
@@ -279,7 +279,7 @@ pub(crate) fn select_enchantment_upgrade(
     Some((chosen.enchantment, chosen.level + 1))
 }
 
-/// Gives a repaired item a 1% chance at forging level 1000+ to raise one random enchantment by 1,
+/// Gives a repaired item a 1% chance at forging level 100+ to raise one random enchantment by 1,
 /// capped at the vanilla maximum level.
 pub(crate) fn try_upgrade_random_enchantment(stack: &ItemStack, level: u32) {
     if level < ENCHANT_UPGRADE_MIN_LEVEL {
@@ -420,20 +420,20 @@ mod tests {
     }
 
     #[test]
-    fn double_repair_chance_starts_at_level_400_and_caps_at_1000() {
-        assert_eq!(double_repair_chance(399), 0.0);
-        assert!((double_repair_chance(400) - 0.4).abs() < 1e-9);
-        assert!((double_repair_chance(700) - 0.7).abs() < 1e-9);
-        assert!((double_repair_chance(1000) - 1.0).abs() < 1e-9);
-        assert!((double_repair_chance(5000) - 1.0).abs() < 1e-9);
+    fn double_repair_chance_starts_at_level_40_and_caps_at_100() {
+        assert_eq!(double_repair_chance(39), 0.0);
+        assert!((double_repair_chance(40) - 0.4).abs() < 1e-9);
+        assert!((double_repair_chance(70) - 0.7).abs() < 1e-9);
+        assert!((double_repair_chance(100) - 1.0).abs() < 1e-9);
+        assert!((double_repair_chance(500) - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn double_repair_applies_only_when_roll_is_under_chance() {
-        let single = calculate_repair(1561, 1500, 1, 400, 0.4).unwrap();
-        let doubled = calculate_repair(1561, 1500, 1, 400, 0.39).unwrap();
+        let single = calculate_repair(1561, 1500, 1, 40, 0.4).unwrap();
+        let doubled = calculate_repair(1561, 1500, 1, 40, 0.39).unwrap();
         assert_eq!(doubled.restored, single.restored * 2);
-        let below = calculate_repair(1561, 1500, 1, 399, 0.0).unwrap();
+        let below = calculate_repair(1561, 1500, 1, 39, 0.0).unwrap();
         assert!(below.restored < doubled.restored);
     }
 
@@ -441,15 +441,15 @@ mod tests {
     fn repair_bonus_scales_linearly_to_level_cap() {
         assert!((repair_bonus(0) - 0.001).abs() < 1e-9);
         assert!((repair_bonus(1) - 0.001).abs() < 1e-9);
-        assert!((repair_bonus(500) - (0.001 + 1.999 * 499.0 / 999.0)).abs() < 1e-9);
-        assert!((repair_bonus(1000) - 2.0).abs() < 1e-9);
-        assert!((repair_bonus(5000) - 2.0).abs() < 1e-9);
+        assert!((repair_bonus(50) - (0.001 + 1.999 * 49.0 / 99.0)).abs() < 1e-9);
+        assert!((repair_bonus(100) - 2.0).abs() < 1e-9);
+        assert!((repair_bonus(500) - 2.0).abs() < 1e-9);
     }
 
     #[test]
     fn level_bonus_increases_durability_per_material() {
         assert_eq!(
-            calculate_repair(1561, 1500, 1, 1000, 1.0),
+            calculate_repair(1561, 1500, 1, 100, 1.0),
             Some(RepairPlan {
                 consumed: 1,
                 new_damage: 330,
@@ -457,7 +457,7 @@ mod tests {
             })
         );
         assert_eq!(
-            calculate_repair(250, 200, 5, 1000, 1.0),
+            calculate_repair(250, 200, 5, 100, 1.0),
             Some(RepairPlan {
                 consumed: 2,
                 new_damage: 0,
@@ -505,22 +505,22 @@ mod tests {
     }
 
     #[test]
-    fn enchantment_upgrade_requires_level_1000_and_roll_under_one_percent() {
+    fn enchantment_upgrade_requires_level_100_and_roll_under_one_percent() {
         let enchants = [EnchantmentValue {
             enchantment: Enchantment::Efficiency,
             level: 3,
         }];
-        assert_eq!(select_enchantment_upgrade(&enchants, 999, 0.0, |_| 0), None);
+        assert_eq!(select_enchantment_upgrade(&enchants, 99, 0.0, |_| 0), None);
         assert_eq!(
-            select_enchantment_upgrade(&enchants, 1000, 0.01, |_| 0),
+            select_enchantment_upgrade(&enchants, 100, 0.01, |_| 0),
             None
         );
         assert_eq!(
-            select_enchantment_upgrade(&enchants, 1000, 0.0099, |_| 0),
+            select_enchantment_upgrade(&enchants, 100, 0.0099, |_| 0),
             Some((Enchantment::Efficiency, 4))
         );
         assert_eq!(
-            select_enchantment_upgrade(&enchants, 1500, 0.0, |_| 0),
+            select_enchantment_upgrade(&enchants, 150, 0.0, |_| 0),
             Some((Enchantment::Efficiency, 4))
         );
     }
@@ -550,14 +550,14 @@ mod tests {
             },
         ];
         assert_eq!(
-            select_enchantment_upgrade(&enchants, 1000, 0.0, |len| {
+            select_enchantment_upgrade(&enchants, 100, 0.0, |len| {
                 assert_eq!(len, 2);
                 0
             }),
             Some((Enchantment::Unbreaking, 4))
         );
         assert_eq!(
-            select_enchantment_upgrade(&enchants, 1000, 0.0, |len| {
+            select_enchantment_upgrade(&enchants, 100, 0.0, |len| {
                 assert_eq!(len, 2);
                 1
             }),
@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn enchantment_upgrade_returns_none_when_empty_or_all_at_cap() {
-        assert_eq!(select_enchantment_upgrade(&[], 1000, 0.0, |_| 0), None);
+        assert_eq!(select_enchantment_upgrade(&[], 100, 0.0, |_| 0), None);
         let maxed = [
             EnchantmentValue {
                 enchantment: Enchantment::Mending,
@@ -582,7 +582,7 @@ mod tests {
                 level: 5,
             },
         ];
-        assert_eq!(select_enchantment_upgrade(&maxed, 1000, 0.0, |_| 0), None);
+        assert_eq!(select_enchantment_upgrade(&maxed, 100, 0.0, |_| 0), None);
     }
 
     #[test]

@@ -103,8 +103,9 @@ impl SkillManager {
         skill_type: SkillType,
         level: u32,
     ) -> Result<SkillInfo> {
-        if level == 0 {
-            return Err("Skill level must be at least 1".into());
+        let max_level = Self::max_level()?;
+        if level == 0 || level > max_level {
+            return Err(format!("Skill level must be between 1 and {max_level}"));
         }
         Self::update_skill(player, skill_type, |config, current| {
             config.progress_at_level(level, current.experience)
@@ -118,8 +119,15 @@ impl SkillManager {
         levels: u32,
     ) -> Result<SkillInfo> {
         Self::update_skill(player, skill_type, |config, current| {
-            config.progress_at_level(current.level.saturating_add(levels), current.experience)
+            config.progress_at_level(
+                current.level.saturating_add(levels).min(config.max_level()),
+                current.experience,
+            )
         })
+    }
+
+    pub(crate) fn max_level() -> Result<u32> {
+        with_manager(|manager| manager.config.max_level())
     }
 
     pub fn get_skill(player: &Player, skill_type: SkillType) -> Result<SkillInfo> {
@@ -272,7 +280,7 @@ fn skill_info(
         skill_id: skill_type.id(),
         level: progress.level,
         experience: progress.experience,
-        required_experience: (progress.level < u32::MAX)
+        required_experience: (progress.level < config.max_level())
             .then(|| config.required_experience(progress.level)),
     }
 }
@@ -322,9 +330,9 @@ mod tests {
         let manager = SkillManager::open(&directory, boss_bars).unwrap();
         let key = (1, SkillType::Mining);
 
-        let (skill, level_changed) = manager.update_experience(key, |_| 215).unwrap();
+        let (skill, level_changed) = manager.update_experience(key, |_| 2105).unwrap();
         assert_eq!((skill.level, skill.experience), (3, 5));
-        assert_eq!(skill.required_experience, Some(121));
+        assert_eq!(skill.required_experience, Some(1080));
         assert!(level_changed);
         let saved = SkillStorage::open(&directory)
             .unwrap()
@@ -348,11 +356,20 @@ mod tests {
         let axes_key = (1, SkillType::Axes);
         let (_, level_changed) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert!(!level_changed);
-        manager.update_experience(axes_key, |_| 105).unwrap();
-        manager.update_experience(key, |_| 121 + 110).unwrap();
+        manager.update_experience(axes_key, |_| 1045).unwrap();
+        manager.update_experience(key, |_| 1080 + 1050).unwrap();
         let (skill, level_changed) = manager.update_level(key, |_| 1).unwrap();
-        assert_eq!((skill.level, skill.experience), (1, 99));
+        assert_eq!((skill.level, skill.experience), (1, 1039));
         assert!(level_changed);
+
+        let (maxed, level_changed) = manager.update_level(key, |_| 150).unwrap();
+        assert_eq!((maxed.level, maxed.experience), (100, 1039));
+        assert_eq!(maxed.required_experience, None);
+        assert!(level_changed);
+        let (skill, level_changed) = manager.update_level(key, |_| 1).unwrap();
+        assert_eq!((skill.level, skill.experience), (1, 1039));
+        assert!(level_changed);
+
         *MANAGER.lock().unwrap() = Some(manager);
         SkillManager::shutdown().unwrap();
         let storage = SkillStorage::open(&directory).unwrap();
@@ -360,7 +377,7 @@ mod tests {
             storage.progress(key).unwrap(),
             Progress {
                 level: 1,
-                experience: 99
+                experience: 1039
             }
         );
         assert_eq!(

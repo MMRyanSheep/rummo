@@ -20,40 +20,46 @@ const ADD_EXP_PERMISSION: &str = "rummo:commands.addexp";
 const ADD_LEVEL_PERMISSION: &str = "rummo:commands.addlevel";
 const MINING_PERMISSION: &str = "rummo:commands.mining";
 
-const ADMIN_COMMANDS: &[EditSkill] = &[
-    EditSkill {
-        name: "setexp",
-        permission: SET_EXP_PERMISSION,
-        description_key: "command.description.setexp",
-        argument: "exp",
-        minimum: 0,
-        update: SkillManager::set_exp,
-    },
-    EditSkill {
-        name: "setlevel",
-        permission: SET_LEVEL_PERMISSION,
-        description_key: "command.description.setlevel",
-        argument: "level",
-        minimum: 1,
-        update: SkillManager::set_level,
-    },
-    EditSkill {
-        name: "addexp",
-        permission: ADD_EXP_PERMISSION,
-        description_key: "command.description.addexp",
-        argument: "exp",
-        minimum: 0,
-        update: SkillManager::add_exp,
-    },
-    EditSkill {
-        name: "addlevel",
-        permission: ADD_LEVEL_PERMISSION,
-        description_key: "command.description.addlevel",
-        argument: "level",
-        minimum: 0,
-        update: SkillManager::add_level,
-    },
-];
+fn admin_commands(max_level: u32) -> [EditSkill; 4] {
+    [
+        EditSkill {
+            name: "setexp",
+            permission: SET_EXP_PERMISSION,
+            description_key: "command.description.setexp",
+            argument: "exp",
+            minimum: 0,
+            maximum: u32::MAX,
+            update: SkillManager::set_exp,
+        },
+        EditSkill {
+            name: "setlevel",
+            permission: SET_LEVEL_PERMISSION,
+            description_key: "command.description.setlevel",
+            argument: "level",
+            minimum: 1,
+            maximum: max_level,
+            update: SkillManager::set_level,
+        },
+        EditSkill {
+            name: "addexp",
+            permission: ADD_EXP_PERMISSION,
+            description_key: "command.description.addexp",
+            argument: "exp",
+            minimum: 0,
+            maximum: u32::MAX,
+            update: SkillManager::add_exp,
+        },
+        EditSkill {
+            name: "addlevel",
+            permission: ADD_LEVEL_PERMISSION,
+            description_key: "command.description.addlevel",
+            argument: "level",
+            minimum: 0,
+            maximum: max_level,
+            update: SkillManager::add_level,
+        },
+    ]
+}
 const SKILL_COMMANDS: &[(SkillType, &str)] = &[(SkillType::Mining, MINING_PERMISSION)];
 
 const BANNER: &str = r"
@@ -65,14 +71,14 @@ const BANNER: &str = r"
 ╚═╝  ╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝     ╚═╝ ╚═════╝ 
 ░░░░░░   ░░░░░   ░░      ░░ ░░      ░░  ░░░░░";
 
-pub(super) fn register(context: &Context) -> Result<()> {
+pub(super) fn register(context: &Context, max_level: u32) -> Result<()> {
     let messages = i18n::server_default();
     let description = messages.text("command.description.rummo");
     let mut rummo = Command::new(&["rummo".into()], description)
         .execute(ShowInfo)
-        .then(CommandNode::literal("help").execute(ShowHelp));
+        .then(CommandNode::literal("help").execute(ShowHelp(max_level)));
 
-    for &command in ADMIN_COMMANDS {
+    for command in admin_commands(max_level) {
         rummo = register_command(
             context,
             command.permission,
@@ -131,6 +137,7 @@ struct EditSkill {
     description_key: &'static str,
     argument: &'static str,
     minimum: u32,
+    maximum: u32,
     update: fn(&Player, SkillType, u32) -> Result<SkillInfo>,
 }
 
@@ -138,7 +145,7 @@ impl EditSkill {
     fn node(self) -> CommandNode {
         let value = CommandNode::argument(
             self.argument,
-            &ArgumentType::Long((Some(i64::from(self.minimum)), Some(i64::from(u32::MAX)))),
+            &ArgumentType::Long((Some(i64::from(self.minimum)), Some(i64::from(self.maximum)))),
         )
         .execute(self);
         let skill = CommandNode::argument("skill", &ArgumentType::String(StringType::SingleWord))
@@ -181,14 +188,14 @@ impl CommandHandler for EditSkill {
         })?;
         let value = match args.get_value(self.argument) {
             Arg::Num(Ok(Number::Int64(value)))
-                if (i64::from(self.minimum)..=i64::from(u32::MAX)).contains(&value) =>
+                if (i64::from(self.minimum)..=i64::from(self.maximum)).contains(&value) =>
             {
                 value as u32
             }
             _ => {
                 return Err(command_failure(&messages.format(
                     "command.error.range",
-                    &[("min", &self.minimum), ("max", &u32::MAX)],
+                    &[("min", &self.minimum), ("max", &self.maximum)],
                 )));
             }
         };
@@ -301,7 +308,7 @@ impl CommandHandler for ShowInfo {
     }
 }
 
-struct ShowHelp;
+struct ShowHelp(u32);
 
 impl CommandHandler for ShowHelp {
     fn handle(
@@ -324,7 +331,7 @@ impl CommandHandler for ShowHelp {
                 )));
             }
         }
-        for command in ADMIN_COMMANDS {
+        for command in admin_commands(self.0) {
             if command.can_execute(&sender, &server) {
                 sender.send_message(TextComponent::text(&format!(
                     "/rummo {} <Player> <skill> <{}> — {}",

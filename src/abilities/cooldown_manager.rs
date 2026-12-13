@@ -113,7 +113,7 @@ mod tests {
             toml::from_str(include_str!("../../config/abilities.toml")).unwrap();
         let definition = registry.get(AbilityId::SuperBreaker).unwrap();
 
-        for (level, seconds) in [(10, 100), (45, 30), (46, 30), (60, 30), (u32::MAX, 30)] {
+        for (level, seconds) in [(10, 111), (50, 75), (100, 30), (101, 30), (u32::MAX, 30)] {
             assert_eq!(
                 CooldownManager::cooldown_at_level(definition, level),
                 Duration::from_secs(seconds)
