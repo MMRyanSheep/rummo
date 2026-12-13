@@ -1,7 +1,5 @@
 use std::collections::HashSet;
-use std::mem;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::common::{BlockPos, Hand};
 use pumpkin_plugin_api::text::TextComponent;
@@ -24,7 +22,6 @@ const VISITED_BITS: usize = HORIZONTAL_SPAN * HORIZONTAL_SPAN * VERTICAL_SPAN;
 const VISITED_WORDS: usize = VISITED_BITS.div_ceil(u64::BITS as usize);
 const CHUNK_CACHE_CAPACITY: usize = 9;
 const LOG_MAX_STACK_SIZE: u16 = 64;
-const PENDING_DROP_TTL: Duration = Duration::from_secs(5);
 
 const TAG_EMPTY: u8 = 0;
 const TAG_WOOD_BASE: u8 = 1;
@@ -41,8 +38,6 @@ type ClaimedBlockSet = HashSet<ClaimedBlockKey>;
 static BLOCK_TABLE: OnceLock<TreeBlockTable> = OnceLock::new();
 static CLAIMED_BLOCKS: LazyLock<Mutex<ClaimedBlockSet>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
-static PENDING_DROPS: LazyLock<Mutex<PendingDropStore>> =
-    LazyLock::new(|| Mutex::new(PendingDropStore::default()));
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -336,11 +331,6 @@ pub(crate) fn clear() {
         .lock()
         .expect("tree feller claimed blocks lock")
         .clear();
-    PENDING_DROPS
-        .lock()
-        .expect("tree feller pending drops lock")
-        .entries
-        .clear();
 }
 
 pub(crate) fn activate_tree_feller(player: &Player) -> bool {
@@ -393,13 +383,11 @@ pub(crate) fn wood_kind_from_block_id(id: &str) -> Option<WoodKind> {
 /// Fells the connected natural tree when the player breaks a log with an axe while Tree Feller is active.
 pub(crate) async fn try_fell_tree(
     player: &Player,
-    block_id: &str,
+    world: &World,
+    origin_kind: WoodKind,
     origin: BlockPos,
-    should_drop: bool,
+    publish: impl FnMut(&[(WoodKind, u16)]),
 ) {
-    let Some(origin_kind) = wood_kind_from_block_id(block_id) else {
-        return;
-    };
     if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller) {
         return;
     }
@@ -414,10 +402,9 @@ pub(crate) async fn try_fell_tree(
         return;
     };
 
-    let world = player.get_world();
     let min_y = world.get_min_y();
     let origin_pos = GridPos::from(origin);
-    let mut chunks = ChunkCache::new(&world);
+    let mut chunks = ChunkCache::new(world);
     let Some(plan) = collect_tree_blocks(origin_pos, origin_kind, min_y, |pos| {
         chunks
             .get_state_id(pos)
@@ -431,12 +418,7 @@ pub(crate) async fn try_fell_tree(
 
     let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
     let world_id: Arc<str> = Arc::from(world.get_id());
-    let mut pending_drops = PendingDropGuard::new(
-        &PENDING_DROPS,
-        world_id.to_string(),
-        origin_pos,
-        should_drop,
-    );
+    let mut pending_drops = PendingDropGuard::new(publish);
     for block in plan.extra_blocks() {
         let pos = block.pos.to_block_pos();
         // Claim each position atomically before awaiting so concurrent fells cannot double-count it.
@@ -456,24 +438,6 @@ pub(crate) async fn try_fell_tree(
         world.set_block_state(pos, replacement, flags).await;
         pending_drops.record_removed(block.kind);
     }
-}
-
-/// Consumes any extra felled-tree drops queued for `(world, pos)` without host calls on the common empty path.
-pub(crate) fn take_pending_drops(world: &World, pos: BlockPos) -> Option<Vec<(WoodKind, u16)>> {
-    if PENDING_DROPS
-        .lock()
-        .expect("tree feller pending drops lock")
-        .entries
-        .is_empty()
-    {
-        return None;
-    }
-    let world_id = world.get_id();
-    let now = Instant::now();
-    PENDING_DROPS
-        .lock()
-        .expect("tree feller pending drops lock")
-        .take(&world_id, GridPos::from(pos), now)
 }
 
 /// Appends merged stacked log items to a block drop list.
@@ -761,102 +725,31 @@ impl Drop for BlockClaimGuard<'_> {
     }
 }
 
-/// Flushes verified felled-block removals into pending drops on completion or mid-loop cancellation.
-struct PendingDropGuard<'a> {
-    store: &'a Mutex<PendingDropStore>,
-    world_id: String,
-    origin: GridPos,
-    should_drop: bool,
+/// Publishes completed removals to this event even if the felling loop is interrupted.
+struct PendingDropGuard<F: FnMut(&[(WoodKind, u16)])> {
+    publish: F,
     removed_counts: [u16; WOOD_KIND_COUNT],
 }
 
-impl<'a> PendingDropGuard<'a> {
-    fn new(
-        store: &'a Mutex<PendingDropStore>,
-        world_id: String,
-        origin: GridPos,
-        should_drop: bool,
-    ) -> Self {
+impl<F: FnMut(&[(WoodKind, u16)])> PendingDropGuard<F> {
+    fn new(publish: F) -> Self {
         Self {
-            store,
-            world_id,
-            origin,
-            should_drop,
+            publish,
             removed_counts: [0; WOOD_KIND_COUNT],
         }
     }
 
     fn record_removed(&mut self, kind: WoodKind) {
-        if self.should_drop {
-            self.removed_counts[kind as usize] =
-                self.removed_counts[kind as usize].saturating_add(1);
-        }
+        self.removed_counts[kind as usize] += 1;
     }
 }
 
-impl Drop for PendingDropGuard<'_> {
+impl<F: FnMut(&[(WoodKind, u16)])> Drop for PendingDropGuard<F> {
     fn drop(&mut self) {
-        if !self.should_drop {
-            return;
-        }
         let drops = counts_to_drops(&self.removed_counts);
         if !drops.is_empty() {
-            let now = Instant::now();
-            self.store
-                .lock()
-                .expect("tree feller pending drops lock")
-                .record(mem::take(&mut self.world_id), self.origin, drops, now);
+            (self.publish)(&drops);
         }
-    }
-}
-
-#[derive(Default)]
-struct PendingDropStore {
-    entries: Vec<PendingTreeDrop>,
-}
-
-struct PendingTreeDrop {
-    world_id: String,
-    pos: GridPos,
-    expires_at: Instant,
-    drops: Vec<(WoodKind, u16)>,
-}
-
-impl PendingDropStore {
-    fn record(
-        &mut self,
-        world_id: String,
-        pos: GridPos,
-        drops: Vec<(WoodKind, u16)>,
-        now: Instant,
-    ) {
-        let Some(expires_at) = now.checked_add(PENDING_DROP_TTL) else {
-            return;
-        };
-        self.entries.retain(|entry| {
-            entry.expires_at > now && !(entry.world_id == world_id && entry.pos == pos)
-        });
-        self.entries.push(PendingTreeDrop {
-            world_id,
-            pos,
-            expires_at,
-            drops,
-        });
-    }
-
-    fn take(&mut self, world_id: &str, pos: GridPos, now: Instant) -> Option<Vec<(WoodKind, u16)>> {
-        let mut index = 0;
-        while index < self.entries.len() {
-            if self.entries[index].expires_at <= now {
-                self.entries.swap_remove(index);
-                continue;
-            }
-            if self.entries[index].world_id == world_id && self.entries[index].pos == pos {
-                return Some(self.entries.swap_remove(index).drops);
-            }
-            index += 1;
-        }
-        None
     }
 }
 
@@ -1153,7 +1046,7 @@ mod tests {
     }
 
     #[test]
-    fn splits_drop_stacks_and_manages_pending_drop_ttl() {
+    fn splits_drop_stacks() {
         assert_eq!(
             split_stack_counts(0, 64).collect::<Vec<_>>(),
             Vec::<u8>::new()
@@ -1163,33 +1056,6 @@ mod tests {
             split_stack_counts(130, 64).collect::<Vec<_>>(),
             vec![64, 64, 2]
         );
-
-        let mut store = PendingDropStore::default();
-        let start = Instant::now();
-        store.record(
-            "overworld".into(),
-            pos(1, 64, 2),
-            vec![(WoodKind::OakLog, 12)],
-            start,
-        );
-        assert_eq!(store.take("the_nether", pos(1, 64, 2), start), None);
-        assert_eq!(
-            store.take("overworld", pos(1, 64, 2), start),
-            Some(vec![(WoodKind::OakLog, 12)])
-        );
-        assert_eq!(store.take("overworld", pos(1, 64, 2), start), None);
-
-        store.record(
-            "overworld".into(),
-            pos(3, 64, 4),
-            vec![(WoodKind::BirchLog, 5)],
-            start,
-        );
-        assert_eq!(
-            store.take("overworld", pos(3, 64, 4), start + PENDING_DROP_TTL),
-            None
-        );
-        assert!(store.entries.is_empty());
     }
 
     #[test]
@@ -1209,37 +1075,21 @@ mod tests {
     }
 
     #[test]
-    fn pending_drop_guard_records_partial_removals_when_dropped() {
-        let store = Mutex::new(PendingDropStore::default());
-        let origin = pos(10, 64, 20);
+    fn pending_drop_guard_publishes_only_its_own_completed_removals() {
+        let mut first_drops = Vec::new();
+        let mut second_drops = Vec::new();
         {
-            let mut guard = PendingDropGuard::new(&store, "overworld".into(), origin, true);
-            guard.record_removed(WoodKind::OakLog);
-            guard.record_removed(WoodKind::OakLog);
-            guard.record_removed(WoodKind::OakWood);
+            let mut first = PendingDropGuard::new(|drops| first_drops.extend_from_slice(drops));
+            first.record_removed(WoodKind::OakLog);
+            {
+                let mut second =
+                    PendingDropGuard::new(|drops| second_drops.extend_from_slice(drops));
+                second.record_removed(WoodKind::BirchLog);
+            }
+            assert_eq!(second_drops, [(WoodKind::BirchLog, 1)]);
+            first.record_removed(WoodKind::OakLog);
+            first.record_removed(WoodKind::OakWood);
         }
-
-        let drops = store
-            .lock()
-            .unwrap()
-            .take("overworld", origin, Instant::now());
-        assert_eq!(
-            drops,
-            Some(vec![(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)])
-        );
-
-        let origin_no_drop = pos(11, 64, 20);
-        {
-            let mut guard =
-                PendingDropGuard::new(&store, "overworld".into(), origin_no_drop, false);
-            guard.record_removed(WoodKind::BirchLog);
-        }
-        assert_eq!(
-            store
-                .lock()
-                .unwrap()
-                .take("overworld", origin_no_drop, Instant::now()),
-            None
-        );
+        assert_eq!(first_drops, [(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)]);
     }
 }

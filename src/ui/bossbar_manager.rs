@@ -201,6 +201,7 @@ mod tests {
         assert!(matches!(manager.color, BossBarColor::Green));
         assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
 
+        fs::remove_file(path.with_added_extension("bak")).unwrap();
         fs::remove_file(&path).unwrap();
     }
 }

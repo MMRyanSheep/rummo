@@ -145,6 +145,9 @@ mod tests {
             assert_eq!(config.experience_per_level, 20);
             assert_eq!(config.max_level(), 100);
             assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_EXPERIENCE);
+            let backup = path.with_added_extension("bak");
+            assert_eq!(fs::read_to_string(&backup).unwrap(), invalid);
+            fs::remove_file(backup).unwrap();
         }
 
         fs::remove_file(&path).unwrap();

@@ -38,8 +38,6 @@ impl BlockBreak {
                     %error,
                     "Conflicting experience configs, overwriting with defaults"
                 );
-                config::write_default(&mining_path, DEFAULT_MINING_EXPERIENCE)?;
-                config::write_default(&woodcutting_path, DEFAULT_WOODCUTTING_EXPERIENCE)?;
                 let mining = parse_default_experience(
                     &mining_path,
                     DEFAULT_MINING_EXPERIENCE,
@@ -51,6 +49,8 @@ impl BlockBreak {
                     SkillType::Woodcutting,
                 )?;
                 let experience = merge_experience_tables(mining, woodcutting)?;
+                config::write_default(&mining_path, DEFAULT_MINING_EXPERIENCE)?;
+                config::write_default(&woodcutting_path, DEFAULT_WOODCUTTING_EXPERIENCE)?;
                 Ok(Self { experience })
             }
         }
@@ -158,7 +158,13 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 _ => {}
             }
         }
-        tree_feller::try_fell_tree(player, id, data.block_pos, data.should_drop).await;
+        // When drops are enabled, fell the tree inside the corresponding drop event.
+        if !data.should_drop
+            && let Some(kind) = tree_feller::wood_kind_from_block_id(id)
+        {
+            tree_feller::try_fell_tree(player, &data.target_world, kind, data.block_pos, |_| {})
+                .await;
+        }
     }
 }
 
@@ -333,6 +339,14 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&woodcutting_path).unwrap(),
             DEFAULT_WOODCUTTING_EXPERIENCE
+        );
+        assert_eq!(
+            fs::read_to_string(mining_path.with_added_extension("bak")).unwrap(),
+            "oak_log = 10\n"
+        );
+        assert_eq!(
+            fs::read_to_string(woodcutting_path.with_added_extension("bak")).unwrap(),
+            "oak_log = 70\n"
         );
         fs::remove_dir_all(conflict_dir).unwrap();
     }

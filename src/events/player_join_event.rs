@@ -38,10 +38,7 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         let Ok(data) = event.get() else {
             return;
         };
-        if data.cancelled {
-            return;
-        }
-
+        // Cancellation suppresses the join message, not the player's session.
         let player = &data.player;
         super::player_index::track(player);
         if let Err(error) = SkillManager::on_player_join(player) {

@@ -248,6 +248,7 @@ base_duration = 6.0
             let super_breaker = registry.get(AbilityId::SuperBreaker).unwrap();
             assert_eq!(super_breaker.base_duration, Duration::from_secs(4));
             assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+            fs::remove_file(path.with_added_extension("bak")).unwrap();
         }
 
         fs::remove_file(&path).unwrap();

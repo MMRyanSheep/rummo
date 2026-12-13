@@ -92,6 +92,7 @@ mod tests {
         assert_eq!(effects.config.speed_bonus_per_level, 0.1);
         assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
 
+        fs::remove_file(path.with_added_extension("bak")).unwrap();
         fs::remove_file(&path).unwrap();
     }
 }

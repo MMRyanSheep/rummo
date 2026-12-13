@@ -17,33 +17,31 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         let Ok(mut data) = event.get() else {
             return;
         };
-        let pending_tree_drops =
-            tree_feller::take_pending_drops(&data.target_world, data.block_pos);
-        if data.cancelled {
+        if data.cancelled || data.items.is_empty() {
             return;
         }
-        if let Some(drops) = pending_tree_drops {
-            tree_feller::append_drops(&mut data.items, &drops);
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to apply tree feller block drops");
-            }
-            return;
-        }
-        if data.items.is_empty() {
-            return;
-        }
-        for stack in &data.items {
-            if is_container_item(&stack.get_registry_key().await) {
-                return;
-            }
-        }
-        // Only drops from a block that a player broke can be multiplied.
         let Some(player) = data.player.as_ref() else {
             return;
         };
-        // Drops fire before the block is replaced, so the world still holds the broken block.
-        // Only natural ores qualify: ores a player recently placed are refused.
+        // Drops fire before replacement. Check the loot too in case the position was reused.
         let block = data.target_world.get_block(data.block_pos);
+        let id = placed_ore_tracker::block_id(&block.name);
+        let mut drops_origin = false;
+        for stack in &data.items {
+            let key = stack.get_registry_key().await;
+            if is_container_item(&key) {
+                return;
+            }
+            drops_origin |= vanilla_key(&key) == Some(id);
+        }
+        if drops_origin && let Some(kind) = tree_feller::wood_kind_from_block_id(id) {
+            tree_feller::try_fell_tree(player, &data.target_world, kind, data.block_pos, |drops| {
+                apply_tree_drops(&event, drops);
+            })
+            .await;
+            return;
+        }
+        // Only natural ores qualify: ores a player recently placed are refused.
         if !placed_ore_tracker::can_multiply_drops(player, &block.name, data.block_pos) {
             return;
         }
@@ -60,6 +58,24 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                 tracing::error!(%error, "Failed to apply multiplied block drops");
             }
         }
+    }
+}
+
+fn apply_tree_drops(
+    event: &EventRef<'_, BlockDropItemEvent>,
+    drops: &[(tree_feller::WoodKind, u16)],
+) {
+    // A failed set consumes the record. Retry only against the same live event.
+    let apply = || {
+        let mut current = event.get()?;
+        if current.cancelled {
+            return Ok(());
+        }
+        tree_feller::append_drops(&mut current.items, drops);
+        event.set(current)
+    };
+    if let Err(error) = apply().or_else(|_| apply()) {
+        tracing::error!(%error, "Failed to apply tree feller block drops");
     }
 }
 

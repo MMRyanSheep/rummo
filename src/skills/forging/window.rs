@@ -96,7 +96,10 @@ enum FinishForge {
 }
 
 enum SessionEntry<I, B> {
-    Opening { leave_requested: bool },
+    Opening {
+        leave_requested: bool,
+        previous: Option<ForgingSession<I, B>>,
+    },
     Open(ForgingSession<I, B>),
 }
 
@@ -188,21 +191,20 @@ impl<I: Clone, B: Clone> SessionTable<I, B> {
     }
 
     fn begin_open(&mut self, uuid: u128) -> BeginOpen {
-        match self.entries.get(&uuid) {
-            Some(SessionEntry::Opening { .. }) => return BeginOpen::Busy,
-            Some(SessionEntry::Open(session)) if session.forging || session.pending_close => {
-                return BeginOpen::Busy;
-            }
-            _ => {}
+        if self.click_state(uuid) == SessionClickState::Busy {
+            return BeginOpen::Busy;
         }
-        if let Some(SessionEntry::Open(session)) = self.entries.insert(
+        let previous = match self.entries.remove(&uuid) {
+            Some(SessionEntry::Open(session)) => Some(session),
+            _ => None,
+        };
+        self.entries.insert(
             uuid,
             SessionEntry::Opening {
                 leave_requested: false,
+                previous,
             },
-        ) {
-            self.queue_pending_return(uuid, session.inventory);
-        }
+        );
         BeginOpen::Started {
             has_pending_returns: self.has_pending_returns(uuid),
         }
@@ -212,28 +214,30 @@ impl<I: Clone, B: Clone> SessionTable<I, B> {
         matches!(
             self.entries.get(&uuid),
             Some(SessionEntry::Opening {
-                leave_requested: false
+                leave_requested: false,
+                ..
             })
         )
     }
 
     fn cancel_open(&mut self, uuid: u128) {
-        if matches!(self.entries.get(&uuid), Some(SessionEntry::Opening { .. })) {
-            self.entries.remove(&uuid);
+        if let Some(SessionEntry::Opening { previous, .. }) = self.entries.get_mut(&uuid) {
+            if let Some(mut session) = previous.take() {
+                // A scheduled refresh may have fired while clicks were blocked.
+                session.refresh_scheduled = false;
+                self.entries.insert(uuid, SessionEntry::Open(session));
+            } else {
+                self.entries.remove(&uuid);
+            }
         }
     }
 
     fn finish_open(&mut self, uuid: u128, inventory: I, buttons: B) -> Result<u64, I> {
-        let can_open = matches!(
-            self.entries.get(&uuid),
-            Some(SessionEntry::Opening {
-                leave_requested: false
-            })
-        );
-        if !can_open {
+        if !self.is_opening_active(uuid) {
             self.cancel_open(uuid);
             return Err(inventory);
         }
+        self.close_window(uuid);
         self.next_id = self.next_id.wrapping_add(1);
         let id = self.next_id;
         self.entries.insert(
@@ -266,31 +270,30 @@ impl<I: Clone, B: Clone> SessionTable<I, B> {
                 }
                 false
             }
-            // Ignore close events for an earlier screen fired while a new forging window is opening.
-            Some(SessionEntry::Opening { .. }) | None => false,
+            Some(SessionEntry::Opening { previous, .. }) => {
+                let Some(session) = previous.take() else {
+                    return false;
+                };
+                self.queue_pending_return(uuid, session.inventory);
+                true
+            }
+            None => false,
         }
     }
 
     fn leave_player(&mut self, uuid: u128) -> bool {
         match self.entries.get_mut(&uuid) {
-            Some(SessionEntry::Opening { leave_requested }) => {
+            Some(SessionEntry::Opening {
+                leave_requested, ..
+            }) => {
                 *leave_requested = true;
-                false
             }
             Some(SessionEntry::Open(session)) if session.forging => {
-                session.pending_close = true;
                 session.player_left = true;
-                false
             }
-            Some(SessionEntry::Open(_)) => {
-                if let Some(SessionEntry::Open(session)) = self.entries.remove(&uuid) {
-                    self.queue_pending_return(uuid, session.inventory);
-                    return true;
-                }
-                false
-            }
-            None => false,
+            _ => {}
         }
+        self.close_window(uuid)
     }
 
     fn interactive_inventory(&self, uuid: u128) -> Option<I> {
@@ -736,18 +739,16 @@ impl ForgingSessions {
             .any(|&slot| inventory.get_item(slot as u32).is_none())
     }
 
+    fn close_window(&self, uuid: u128) -> bool {
+        let mut open = self.open.lock().expect("forging sessions lock");
+        let closed = open.close_window(uuid);
+        self.active_count.store(open.len(), Ordering::Relaxed);
+        closed
+    }
+
     /// Closes a tracked forging session from an inventory close event and returns reserved items.
     pub(crate) async fn close_for_player(&self, server: &Server, player: &Player) {
-        if !self.has_active() {
-            return;
-        }
-        let queued = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            let closed = open.close_window(player_uuid(player));
-            self.active_count.store(open.len(), Ordering::Relaxed);
-            closed
-        };
-        if queued {
+        if self.has_active() && self.close_window(player_uuid(player)) {
             self.deliver_pending_returns(Some(server), player).await;
         }
     }
@@ -1127,20 +1128,20 @@ impl ChestWindowTemplate {
         }
         player.open_gui(gui).await;
         if !is_same_online_player(server, player) || !player.has_open_inventory() {
-            open_guard.disarm();
-            sessions.cancel_open(uuid);
+            sessions.close_window(uuid);
             if has_reserved_items(&inventory) {
                 sessions.queue_pending_return(uuid, inventory);
-                if is_same_online_player(server, player) {
-                    sessions.deliver_pending_returns(Some(server), player).await;
-                }
+            }
+            if is_same_online_player(server, player) {
+                sessions.deliver_pending_returns(Some(server), player).await;
             }
             return;
         }
         open_guard.disarm();
-        if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, buttons)
-            && has_reserved_items(&closed_inventory)
-        {
+        if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, buttons) {
+            if !has_reserved_items(&closed_inventory) {
+                return;
+            }
             sessions.queue_pending_return(uuid, closed_inventory);
             if let Some(online) = server.get_player_by_uuid(player.get_id())
                 && online.as_entity().get_id() != player.as_entity().get_id()
@@ -1149,6 +1150,8 @@ impl ChestWindowTemplate {
                     .deliver_pending_returns(Some(server), &online)
                     .await;
             }
+        } else {
+            sessions.deliver_pending_returns(Some(server), player).await;
         }
     }
 }
@@ -1401,6 +1404,41 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_replacement_restores_only_a_still_open_window() {
+        let mut table = SessionTable::<u32, ()>::default();
+        let uuid = 9;
+        table.begin_open(uuid);
+        let id = table.finish_open(uuid, 10, ()).unwrap();
+        assert!(table.schedule_refresh(uuid));
+        table.begin_open(uuid);
+        assert_eq!(table.click_state(uuid), SessionClickState::Busy);
+        assert!(!table.has_pending_returns(uuid));
+        assert!(table.take_refresh(uuid).is_none());
+        table.cancel_open(uuid);
+        assert_eq!(table.interactive_inventory(uuid), Some(10));
+        assert!(table.schedule_refresh(uuid));
+        assert_eq!(table.take_refresh(uuid).unwrap().0, id);
+        assert!(!table.has_pending_returns(uuid));
+
+        table.begin_open(uuid);
+        assert!(table.close_window(uuid));
+        assert!(!table.close_window(uuid));
+        table.cancel_open(uuid);
+        assert_eq!(table.click_state(uuid), SessionClickState::None);
+        assert_eq!(table.next_pending_return(uuid), Some(10));
+        table.complete_pending_return(uuid, |&front| front == 10);
+        assert!(!table.has_pending_returns(uuid));
+
+        table.begin_open(uuid);
+        table.finish_open(uuid, 20, ()).unwrap();
+        table.begin_open(uuid);
+        assert!(table.leave_player(uuid));
+        assert_eq!(table.finish_open(uuid, 30, ()), Err(30));
+        assert_eq!(table.click_state(uuid), SessionClickState::None);
+        assert_eq!(table.next_pending_return(uuid), Some(20));
+    }
+
+    #[test]
     fn replaces_idle_session_and_rejects_stale_button_updates() {
         let mut table = SessionTable::<u32, ()>::default();
         let uuid = 9;
@@ -1416,13 +1454,14 @@ mod tests {
         assert_eq!(
             table.begin_open(uuid),
             BeginOpen::Started {
-                has_pending_returns: true
+                has_pending_returns: false
             }
         );
+        assert!(!table.has_pending_returns(uuid));
+        let new_id = table.finish_open(uuid, 20, ()).unwrap();
         assert_eq!(table.next_pending_return(uuid), Some(10));
         table.complete_pending_return(uuid, |&front| front == 10);
 
-        let new_id = table.finish_open(uuid, 20, ()).unwrap();
         assert_ne!(old_id, new_id);
         assert!(!table.update_button_ready(uuid, old_id, 0, true));
         assert!(table.update_button_ready(uuid, new_id, 0, true));
