@@ -1,0 +1,88 @@
+<div align="center">
+
+# Rummo
+
+[![Wiki](https://github.com/MMRyanSheep/rummo/actions/workflows/wiki.yml/badge.svg)](https://github.com/MMRyanSheep/rummo/actions/workflows/wiki.yml)
+[![Pumpkin Plugin](https://img.shields.io/badge/Pumpkin-Plugin-orange.svg)](https://github.com/Pumpkin-MC/Pumpkin)
+[![Target: wasm32-wasip2](https://img.shields.io/badge/Target-wasm32--wasip2-654FF0.svg)](https://webassembly.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+[Wiki](https://mmryansheep.github.io/rummo/) • [Releases](https://github.com/MMRyanSheep/rummo/releases) • [Issues](https://github.com/MMRyanSheep/rummo/issues) • [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin)
+
+</div>
+
+[Rummo](https://github.com/MMRyanSheep/rummo) is an MMO-style skills and abilities plugin built in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. Compiled as a WebAssembly component (`wasm32-wasip2`), it brings skill progression, passive bonuses, timed active abilities, and persistent player data to Pumpkin servers.
+
+> [!IMPORTANT]
+> Rummo is currently under active development.
+>
+> Targets Pumpkin's WebAssembly plugin runtime (`pumpkin-plugin-api` `0.2.1+26.3-26.51`).
+
+## Quick Start
+
+Build the plugin from source (`rust-toolchain.toml` pins Rust `1.100.0` with the `wasm32-wasip2` target):
+
+```sh
+cargo build-plugin --release
+```
+
+Copy `target/wasm32-wasip2/release/rummo.wasm` into your Pumpkin server's `plugins/` directory and start the server. Default TOML configuration files are generated automatically in the plugin's data folder on first load.
+
+For local development, place a Pumpkin executable at `server/pumpkin` (`server/pumpkin.exe` on Windows) or set `PUMPKIN_EXE`, then build, install, and launch the server in one step:
+
+```sh
+cargo run
+```
+
+See the [Wiki](https://mmryansheep.github.io/rummo/) for gameplay guides, skill details, commands, and configuration options.
+
+## Goals
+
+- **Performance**: Native Rust compiled to WebAssembly (`wasm32-wasip2`), backed by an in-memory progress cache and periodic persistence flushes.
+- **Gameplay Depth**: Classic MMO-style skill progression, passive effects, and active abilities designed to fit vanilla Minecraft survival.
+- **Configurability**: Tune experience curves, skill effects, ability cooldowns and durations, boss bar styling, and translations through TOML files.
+- **Localization**: Automatic per-player client language selection with bundled `en_us` and `zh_cn` translations and extensible `lang/*.toml` files.
+- **Reliability**: Embedded `redb` storage (`skills.redb`) with automatic periodic saves and a final flush on plugin unload.
+
+## Features
+
+- [x] Configuration (TOML)
+- [x] Persistence (embedded `redb` database with periodic autosave)
+- [x] Experience & Levelling (configurable linear XP curve and max level)
+- [x] Boss Bar Progress UI
+- [x] Internationalization (`en_us`, `zh_cn`, custom `lang/*.toml`)
+- Skills
+  - [x] Mining (mining speed bonus, double/triple ore drops, placed-ore anti-exploit)
+  - [x] Axes (PvP/PvE critical strikes, enemy armor wear)
+  - [x] Unarmed (scaling bonus damage, disarm)
+  - [x] Swords (high-level bonus damage, rupture bleeding, counter attack)
+  - [x] Woodcutting (log chopping experience)
+  - [x] Acrobatics (fall damage roll reduction, attack & projectile dodge)
+  - [x] Forging (iron-block chest GUI item repair, durability bonus, double repair, enchantment upgrade)
+- Active Abilities
+  - [x] Super Breaker (Mining)
+  - [x] Berserk (Unarmed — break speed boost, melee damage bonus, block cracking)
+  - [x] Tree Feller (Woodcutting)
+  - [x] Level-scaled cooldowns, duration scaling & toggle mode
+  - [ ] Ability unlock level gating
+- Commands & Permissions
+  - [x] `/rummo` & `/rummo help`
+  - [x] `/mining` (player skill status)
+  - [ ] Per-skill status commands for remaining skills
+  - [x] Staff commands (`/rummo setexp`, `addexp`, `setlevel`, `addlevel`)
+  - [x] Permission nodes (`rummo:command.rummo`, `rummo:commands.*`)
+
+## Contributions
+
+Contributions are welcome! Feel free to open an [issue](https://github.com/MMRyanSheep/rummo/issues) or submit a pull request. Before opening a PR, please make sure the following checks pass:
+
+```sh
+cargo fmt --all
+cargo clippy -p rummo --target wasm32-wasip2
+cargo test -p rummo
+cargo build-plugin
+```
+
+## License
+
+Rummo is licensed under the [MIT License](LICENSE).
