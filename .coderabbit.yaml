@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  profile: chill
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: |
+        This plugin targets Pumpkin's WIT `pumpkin:plugin@0.2.0` (`pumpkin-plugin-api` 0.3.x) on `wasm32-wasip3`.
+        Do not suggest host APIs that do not exist in WIT 0.2.0:
+        - `world` has no atomic compare-and-swap block write (`set_block_state_if`).
+        - `inventory` / `player-inventory` have no atomic compare-and-swap slot write.
+        - `InventoryClickEvent` and `InventoryCloseEvent` only expose `player` and `window_type` (no window/sync ID or inventory handle).
+        - `BlockDropItemEvent` has no originating break-event ID.
+        Host ordering guarantees verified in Pumpkin:
+        - `fire_blocking` awaits BOTH blocking and non-blocking (`blocking = false`) handlers before returning; therefore `BlockBreakEvent` handlers finish completely before `drop_loot` fires `BlockDropItemEvent`.
+        - `open_handled_screen_direct` synchronously closes any previous screen (`fire_blocking(InventoryCloseEvent)`) before installing the new screen.
+    - path: "src/events/block_drop_item_event.rs"
+      instructions: |
+        Do not suggest re-queuing `PENDING_DROPS` if `event.set(data)` fails; re-queuing would attach old drops to an unrelated future block break at the same position.
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
