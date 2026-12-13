@@ -14,7 +14,7 @@ use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server};
 use super::repair::{self, RepairPlan};
 use super::{ForgingOperation, classify_operation};
 use crate::i18n::{self, Messages};
-use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
+use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid, to_pumpkin_uuid};
 
 pub(crate) const CHEST_ROWS: usize = 3;
 pub(crate) const CHEST_COLUMNS: usize = 9;
@@ -377,6 +377,13 @@ impl ForgingSessions {
         result
     }
 
+    fn finish_forge(&self, uuid: u128, session_id: u64) -> Option<Arc<Inventory>> {
+        let mut open = self.open.lock().expect("forging sessions lock");
+        let removed = open.finish_forge(uuid, session_id);
+        self.active_count.store(open.len(), Ordering::Relaxed);
+        removed
+    }
+
     /// Schedules a deduplicated next-tick update of the green/red forge button.
     pub(crate) fn schedule_refresh(self: &Arc<Self>, uuid: u128) {
         let should_schedule = self
@@ -449,6 +456,7 @@ impl ForgingSessions {
         else {
             return;
         };
+        let forge_guard = ForgeGuard::new(self, uuid, session_id);
 
         if inventory.get_item(OUTPUT_SLOT as u32).is_none()
             && let (Some(first), Some(second)) = (
@@ -468,7 +476,7 @@ impl ForgingSessions {
                                     session_id,
                                     &inventory,
                                     &first,
-                                    second,
+                                    &second,
                                     plan,
                                     skill.level,
                                 )
@@ -483,12 +491,7 @@ impl ForgingSessions {
             }
         }
 
-        let closed_inventory = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            let removed = open.finish_forge(uuid, session_id);
-            self.active_count.store(open.len(), Ordering::Relaxed);
-            removed
-        };
+        let closed_inventory = forge_guard.finish();
         if let Some(closed_inventory) = closed_inventory {
             return_reserved_items(player, &closed_inventory).await;
             return;
@@ -508,7 +511,7 @@ impl ForgingSessions {
         session_id: u64,
         inventory: &Inventory,
         first: &ItemStack,
-        second: ItemStack,
+        second: &ItemStack,
         plan: RepairPlan,
         level: u32,
     ) {
@@ -518,34 +521,35 @@ impl ForgingSessions {
         });
         let repaired = repair::build_repaired_stack(first, plan.new_damage).await;
         repair::try_upgrade_random_enchantment(&repaired, level).await;
-        let remaining = second.get_count().await.saturating_sub(plan.consumed);
-        if remaining > 0 {
-            second.set_count(remaining).await;
-        }
+        let remaining_count = second.get_count().await.saturating_sub(plan.consumed);
+        let remaining_stack = if remaining_count > 0 {
+            Some(second.with_count(remaining_count).await)
+        } else {
+            None
+        };
 
         let can_commit = self
             .open
             .lock()
             .expect("forging sessions lock")
             .can_commit_forge(uuid, session_id);
-        if !can_commit
-            || inventory.get_item(OUTPUT_SLOT as u32).is_some()
-            || inventory.get_item(FIRST_INPUT_SLOT as u32).is_none()
-            || inventory.get_item(SECOND_INPUT_SLOT as u32).is_none()
+        if !can_commit {
+            return;
+        }
+        let mut slots = inventory.get_all_items();
+        if slots.len() < CHEST_SIZE
+            || slots[OUTPUT_SLOT].is_some()
+            || slots[FIRST_INPUT_SLOT].is_none()
+            || slots[SECOND_INPUT_SLOT].is_none()
         {
             return;
         }
 
-        // Consume inputs before writing the output so a re-entrant click cannot duplicate items.
-        inventory.set_item(FIRST_INPUT_SLOT as u32, None).await;
-        if remaining == 0 {
-            inventory.set_item(SECOND_INPUT_SLOT as u32, None).await;
-        } else {
-            inventory
-                .set_item(SECOND_INPUT_SLOT as u32, Some(second))
-                .await;
-        }
-        inventory.set_item(OUTPUT_SLOT as u32, Some(repaired)).await;
+        // Apply all three slot updates in one host call so no await separates consuming inputs from writing output.
+        slots[FIRST_INPUT_SLOT] = None;
+        slots[SECOND_INPUT_SLOT] = remaining_stack;
+        slots[OUTPUT_SLOT] = Some(repaired);
+        inventory.set_all_items(slots).await;
 
         if experience > 0
             && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
@@ -606,6 +610,73 @@ impl ForgingSessions {
         };
         if let Some(inventory) = inventory {
             return_reserved_items(player, &inventory).await;
+        }
+    }
+}
+
+struct OpenGuard<'a> {
+    sessions: &'a ForgingSessions,
+    uuid: u128,
+    active: bool,
+}
+
+impl<'a> OpenGuard<'a> {
+    fn new(sessions: &'a ForgingSessions, uuid: u128) -> Self {
+        Self {
+            sessions,
+            uuid,
+            active: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for OpenGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.sessions.cancel_open(self.uuid);
+        }
+    }
+}
+
+struct ForgeGuard<'a> {
+    sessions: &'a ForgingSessions,
+    uuid: u128,
+    session_id: u64,
+    active: bool,
+}
+
+impl<'a> ForgeGuard<'a> {
+    fn new(sessions: &'a ForgingSessions, uuid: u128, session_id: u64) -> Self {
+        Self {
+            sessions,
+            uuid,
+            session_id,
+            active: true,
+        }
+    }
+
+    fn finish(mut self) -> Option<Arc<Inventory>> {
+        self.active = false;
+        self.sessions.finish_forge(self.uuid, self.session_id)
+    }
+}
+
+impl Drop for ForgeGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if let Some(closed_inventory) = self.sessions.finish_forge(self.uuid, self.session_id) {
+            let uuid = to_pumpkin_uuid(self.uuid);
+            schedule_delayed_task(REFRESH_DELAY_TICKS, move |server| async move {
+                if let Some(player) = server.get_player_by_uuid(uuid) {
+                    return_reserved_items(&player, &closed_inventory).await;
+                }
+            });
         }
     }
 }
@@ -761,6 +832,7 @@ impl ChestWindowTemplate {
             BeginOpen::Busy => return,
             BeginOpen::Started(previous) => previous,
         };
+        let mut open_guard = OpenGuard::new(sessions, uuid);
         if let Some(previous) = previous {
             return_reserved_items(player, &previous).await;
         }
@@ -783,7 +855,6 @@ impl ChestWindowTemplate {
                 .get_player_by_uuid(player.get_id())
                 .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
         {
-            sessions.cancel_open(uuid);
             return;
         }
         player.open_gui(gui).await;
@@ -792,10 +863,12 @@ impl ChestWindowTemplate {
             .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
             || !player.has_open_inventory()
         {
+            open_guard.disarm();
             sessions.cancel_open(uuid);
             return_reserved_items(player, &inventory).await;
             return;
         }
+        open_guard.disarm();
         if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, buttons) {
             return_reserved_items(player, &closed_inventory).await;
         }
@@ -1016,5 +1089,22 @@ mod tests {
         assert!(table.update_button_ready(uuid, new_id, true));
         assert_eq!(table.close_window(uuid), Some(20));
         assert_eq!(table.len(), 0);
+    }
+
+    #[test]
+    fn open_guard_releases_opening_slot_on_drop() {
+        let sessions = ForgingSessions::default();
+        let uuid = 101;
+        assert!(matches!(
+            sessions.begin_open(uuid),
+            BeginOpen::Started(None)
+        ));
+        {
+            let _guard = OpenGuard::new(&sessions, uuid);
+            assert_eq!(sessions.click_state(uuid), SessionClickState::Busy);
+            assert!(sessions.has_active());
+        }
+        assert_eq!(sessions.click_state(uuid), SessionClickState::None);
+        assert!(!sessions.has_active());
     }
 }

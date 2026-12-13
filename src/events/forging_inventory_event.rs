@@ -21,7 +21,7 @@ pub(crate) fn register(context: &Context, sessions: Arc<ForgingSessions>) {
     context.register_event_handler(
         ForgingInventoryClose { sessions },
         EventPriority::Normal,
-        false,
+        true,
     );
 }
 

@@ -410,7 +410,9 @@ pub(crate) async fn try_fell_tree(
     let Some(plan) = collect_tree_blocks(origin_pos, origin_kind, min_y, |pos| {
         chunks
             .get_state_id(pos)
-            .map_or(BlockClass::Empty, |state_id| table.classify(state_id))
+            .map_or((0, BlockClass::Empty), |state_id| {
+                (state_id, table.classify(state_id))
+            })
     }) else {
         return;
     };
@@ -420,11 +422,7 @@ pub(crate) async fn try_fell_tree(
     let mut removed_counts = [0u16; WOOD_KIND_COUNT];
     for block in plan.extra_blocks() {
         let pos = block.pos.to_block_pos();
-        let expected = BlockClass::Wood {
-            kind: block.kind,
-            waterlogged: block.waterlogged,
-        };
-        if table.classify(world.get_block_state_id(pos)) != expected {
+        if world.get_block_state_id(pos) != block.state_id {
             continue;
         }
         let replacement = if block.waterlogged {
@@ -591,6 +589,7 @@ impl VisitedGrid {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FelledBlock {
     pos: GridPos,
+    state_id: u16,
     kind: WoodKind,
     waterlogged: bool,
 }
@@ -631,7 +630,7 @@ fn collect_tree_blocks(
     origin: GridPos,
     origin_kind: WoodKind,
     min_y: i32,
-    mut classify_at: impl FnMut(GridPos) -> BlockClass,
+    mut sample_at: impl FnMut(GridPos) -> (u16, BlockClass),
 ) -> Option<TreeFellPlan> {
     let species = origin_kind.species();
     let mut visited = VisitedGrid::new();
@@ -640,6 +639,7 @@ fn collect_tree_blocks(
     let mut queue = Vec::with_capacity(MAX_FELL_BLOCKS);
     queue.push(FelledBlock {
         pos: origin,
+        state_id: 0,
         kind: origin_kind,
         waterlogged: false,
     });
@@ -688,12 +688,14 @@ fn collect_tree_blocks(
                         y: ny,
                         z: nz,
                     };
-                    match classify_at(neighbor) {
+                    let (state_id, class) = sample_at(neighbor);
+                    match class {
                         BlockClass::Wood { kind, waterlogged }
                             if kind.species() == species && queue.len() < MAX_FELL_BLOCKS =>
                         {
                             queue.push(FelledBlock {
                                 pos: neighbor,
+                                state_id,
                                 kind,
                                 waterlogged,
                             });
@@ -871,12 +873,19 @@ mod tests {
         world.insert(pos(2, 68, 1), BlockClass::Canopy(TreeSpecies::Acacia));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::AcaciaLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            let class = world.get(&p).copied().unwrap_or(BlockClass::Empty);
+            let state_id = u16::try_from(p.y).unwrap_or(0);
+            (state_id, class)
         })
         .unwrap();
 
         assert_eq!(plan.extra_blocks().len(), 4);
         assert!(plan.extra_blocks().iter().all(|b| b.pos != pos(0, 64, 0)));
+        assert!(
+            plan.extra_blocks()
+                .iter()
+                .all(|b| b.state_id == b.pos.y as u16)
+        );
         assert_eq!(plan.collect_drops(), vec![(WoodKind::AcaciaLog, 4)]);
     }
 
@@ -896,7 +905,7 @@ mod tests {
         world.insert(pos(0, 69, 0), BlockClass::Canopy(TreeSpecies::Birch));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         });
         assert_eq!(plan, None);
     }
@@ -924,7 +933,7 @@ mod tests {
         world.insert(pos(1, 67, 0), BlockClass::Canopy(TreeSpecies::Birch));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -959,7 +968,7 @@ mod tests {
         mangrove.insert(pos(0, 66, 0), BlockClass::Canopy(TreeSpecies::Mangrove));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::MangroveLog, -64, |p| {
-            mangrove.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, mangrove.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -990,7 +999,7 @@ mod tests {
         nether.insert(pos(0, 42, 0), BlockClass::Shroomlight);
 
         let nether_plan = collect_tree_blocks(pos(0, 40, 0), WoodKind::CrimsonStem, 0, |p| {
-            nether.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, nether.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
         assert_eq!(
@@ -1017,7 +1026,7 @@ mod tests {
         let mut query_counts: HashMap<GridPos, usize> = HashMap::new();
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
             *query_counts.entry(p).or_insert(0) += 1;
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -1047,7 +1056,7 @@ mod tests {
         giant.insert(pos(2, 63, 0), BlockClass::Canopy(TreeSpecies::Spruce));
 
         let capped = collect_tree_blocks(pos(0, 0, 0), WoodKind::SpruceLog, -64, |p| {
-            giant.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, giant.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
         assert_eq!(capped.blocks.len(), MAX_FELL_BLOCKS);
