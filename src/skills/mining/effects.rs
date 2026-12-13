@@ -29,14 +29,12 @@ pub(crate) struct MiningEffects {
 
 impl MiningEffects {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let config: MiningConfig = config::load(path, DEFAULT_CONFIG)?;
-        if !config.speed_bonus_per_level.is_finite() || config.speed_bonus_per_level < 0.0 {
-            return Err(format!(
-                "{} requires a finite, non-negative speed_bonus_per_level",
-                path.display()
-            ));
-        }
-        Ok(Self { config })
+        config::load(path, DEFAULT_CONFIG, |config: MiningConfig| {
+            if !config.speed_bonus_per_level.is_finite() || config.speed_bonus_per_level < 0.0 {
+                return Err("requires a finite, non-negative speed_bonus_per_level".into());
+            }
+            Ok(Self { config })
+        })
     }
 
     pub(crate) fn apply_speed(&self, player: &Player) {
@@ -75,5 +73,26 @@ mod tests {
     fn loads_the_default_mining_speed_bonus() {
         let config: MiningConfig = toml::from_str(DEFAULT_CONFIG).unwrap();
         assert_eq!(config.speed_bonus_per_level, 0.1);
+    }
+
+    #[test]
+    fn overwrites_invalid_mining_config_file_with_defaults() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-mining-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        fs::write(&path, "speed_bonus_per_level = -1.0\n").unwrap();
+        let effects = MiningEffects::load(&path).unwrap();
+        assert_eq!(effects.config.speed_bonus_per_level, 0.1);
+        assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+
+        fs::remove_file(path.with_added_extension("bak")).unwrap();
+        fs::remove_file(&path).unwrap();
     }
 }

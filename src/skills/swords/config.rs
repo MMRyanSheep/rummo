@@ -55,11 +55,10 @@ impl Default for RuptureConfig {
 
 impl SwordsConfig {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let config: Self = config::load(path, DEFAULT_CONFIG)?;
-        config
-            .validate()
-            .map_err(|error| format!("{} requires {error}", path.display()))?;
-        Ok(config)
+        config::load(path, DEFAULT_CONFIG, |config: Self| {
+            config.validate()?;
+            Ok(config)
+        })
     }
 
     fn validate(&self) -> std::result::Result<(), String> {
@@ -125,5 +124,26 @@ mod tests {
             let config: SwordsConfig = toml::from_str(contents).unwrap();
             assert!(config.validate().is_err(), "{contents}");
         }
+    }
+
+    #[test]
+    fn overwrites_invalid_swords_config_file_with_defaults() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-swords-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        fs::write(&path, "[rupture]\nmax_level = 1\n").unwrap();
+        let config = SwordsConfig::load(&path).unwrap();
+        assert_eq!(config.rupture.max_level, 90);
+        assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+
+        fs::remove_file(path.with_added_extension("bak")).unwrap();
+        fs::remove_file(&path).unwrap();
     }
 }

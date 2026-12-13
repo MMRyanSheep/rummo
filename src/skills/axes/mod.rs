@@ -1,18 +1,20 @@
 pub(crate) mod armor;
 pub(crate) mod effects;
 
-use pumpkin_plugin_api::Item;
+use crate::vanilla_key;
 
-pub(crate) fn is_axe(item: Item) -> bool {
+pub(crate) fn is_axe(key: &str) -> bool {
     matches!(
-        item,
-        Item::WoodenAxe
-            | Item::StoneAxe
-            | Item::CopperAxe
-            | Item::IronAxe
-            | Item::GoldenAxe
-            | Item::DiamondAxe
-            | Item::NetheriteAxe
+        vanilla_key(key),
+        Some(
+            "wooden_axe"
+                | "stone_axe"
+                | "copper_axe"
+                | "iron_axe"
+                | "golden_axe"
+                | "diamond_axe"
+                | "netherite_axe"
+        )
     )
 }
 
@@ -22,18 +24,20 @@ mod tests {
 
     #[test]
     fn recognizes_all_vanilla_axes() {
-        for item in [
-            Item::WoodenAxe,
-            Item::StoneAxe,
-            Item::CopperAxe,
-            Item::IronAxe,
-            Item::GoldenAxe,
-            Item::DiamondAxe,
-            Item::NetheriteAxe,
+        for key in [
+            "minecraft:wooden_axe",
+            "minecraft:stone_axe",
+            "minecraft:copper_axe",
+            "minecraft:iron_axe",
+            "minecraft:golden_axe",
+            "minecraft:diamond_axe",
+            "minecraft:netherite_axe",
+            "iron_axe",
         ] {
-            assert!(is_axe(item));
+            assert!(is_axe(key), "{key}");
         }
-        assert!(!is_axe(Item::DiamondPickaxe));
-        assert!(!is_axe(Item::DiamondSword));
+        assert!(!is_axe("minecraft:diamond_pickaxe"));
+        assert!(!is_axe("minecraft:diamond_sword"));
+        assert!(!is_axe("custom:iron_axe"));
     }
 }

@@ -55,7 +55,7 @@ fn run() -> Result<ExitStatus, String> {
     }
 
     let plugin = target_dir
-        .join("wasm32-wasip2")
+        .join("wasm32-wasip3")
         .join(profile)
         .join("rummo.wasm");
     let plugins_dir = server_dir.join("plugins");

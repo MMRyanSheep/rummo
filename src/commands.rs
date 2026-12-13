@@ -71,7 +71,7 @@ const BANNER: &str = r"
 ╚═╝  ╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝     ╚═╝ ╚═════╝ 
 ░░░░░░   ░░░░░   ░░      ░░ ░░      ░░  ░░░░░";
 
-pub(super) fn register(context: &Context, max_level: u32) -> Result<()> {
+pub(super) async fn register(context: &Context, max_level: u32) -> Result<()> {
     let messages = i18n::server_default();
     let description = messages.text("command.description.rummo");
     let mut rummo = Command::new(&["rummo".into()], description)
@@ -79,55 +79,47 @@ pub(super) fn register(context: &Context, max_level: u32) -> Result<()> {
         .then(CommandNode::literal("help").execute(ShowHelp(max_level)));
 
     for command in admin_commands(max_level) {
-        rummo = register_command(
+        register_permission(
             context,
             command.permission,
             messages.text(command.description_key),
             PermissionDefault::Op(PermissionLevel::Two),
-            |_| rummo.then(command.node()),
         )?;
+        rummo = rummo.then(command.node());
     }
-    register_command(
+    register_permission(
         context,
         RUMMO_PERMISSION,
         description,
         PermissionDefault::Allow,
-        |node| {
-            context.register_command(rummo, node);
-        },
     )?;
+    context
+        .register_command(rummo, RUMMO_PERMISSION.to_owned())
+        .await;
 
     for &(skill, permission) in SKILL_COMMANDS {
         let description = skill_description(&messages, skill);
-        register_command(
-            context,
-            permission,
-            &description,
-            PermissionDefault::Allow,
-            |node| {
-                let command =
-                    Command::new(&[skill.id().into()], &description).execute(ShowSkill(skill));
-                context.register_command(command, node);
-            },
-        )?;
+        register_permission(context, permission, &description, PermissionDefault::Allow)?;
+        let command = Command::new(&[skill.id().into()], &description).execute(ShowSkill(skill));
+        context
+            .register_command(command, permission.to_owned())
+            .await;
     }
     Ok(())
 }
 
-fn register_command<T>(
+fn register_permission(
     context: &Context,
     node: &str,
     description: &str,
     default: PermissionDefault,
-    register: impl FnOnce(&str) -> T,
-) -> Result<T> {
+) -> Result<()> {
     context.register_permission(&Permission {
         node: node.into(),
         description: description.into(),
         default,
         children: Vec::new(),
-    })?;
-    Ok(register(node))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -154,22 +146,22 @@ impl EditSkill {
         CommandNode::literal(self.name).then(player)
     }
 
-    fn can_execute(&self, sender: &CommandSender, server: &Server) -> bool {
+    async fn can_execute(&self, sender: &CommandSender) -> bool {
         // Pumpkin attaches permission nodes to the root command only.
         sender.has_permission_level(CommandPermissionLevel::Two)
-            && sender.has_permission(server, self.permission)
+            && sender.has_permission(self.permission.to_owned()).await
     }
 }
 
 impl CommandHandler for EditSkill {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
-        server: Server,
+        _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let messages = i18n::for_sender(&sender);
-        if !self.can_execute(&sender, &server) {
+        if !self.can_execute(&sender).await {
             return Err(command_failure(messages.text("command.error.permission")));
         }
 
@@ -217,7 +209,7 @@ impl CommandHandler for EditSkill {
 struct ShowSkill(SkillType);
 
 impl CommandHandler for ShowSkill {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -282,7 +274,7 @@ fn skill_error(messages: &Messages, error: String) -> CommandError {
 struct ShowInfo;
 
 impl CommandHandler for ShowInfo {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -311,10 +303,10 @@ impl CommandHandler for ShowInfo {
 struct ShowHelp(u32);
 
 impl CommandHandler for ShowHelp {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
-        server: Server,
+        _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let messages = i18n::for_sender(&sender);
@@ -323,7 +315,7 @@ impl CommandHandler for ShowHelp {
             messages.text("command.help"),
         )));
         for &(skill, permission) in SKILL_COMMANDS {
-            if sender.is_player() && sender.has_permission(&server, permission) {
+            if sender.is_player() && sender.has_permission(permission.to_owned()).await {
                 sender.send_message(TextComponent::text(&format!(
                     "/{} — {}",
                     skill.id(),
@@ -332,7 +324,7 @@ impl CommandHandler for ShowHelp {
             }
         }
         for command in admin_commands(self.0) {
-            if command.can_execute(&sender, &server) {
+            if command.can_execute(&sender).await {
                 sender.send_message(TextComponent::text(&format!(
                     "/rummo {} <Player> <skill> <{}> — {}",
                     command.name,

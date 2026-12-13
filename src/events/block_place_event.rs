@@ -1,25 +1,22 @@
-use pumpkin_plugin_api::events::{BlockPlaceEvent, EventData, EventHandler, EventPriority};
-use pumpkin_plugin_api::{Context, Result, Server};
+use pumpkin_plugin_api::events::{BlockPlaceEvent, EventHandler, EventPriority, EventRef};
+use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::mining::placed_ore_tracker;
 
-pub(crate) fn register(context: &Context) -> Result<()> {
-    context.register_event_handler(BlockPlace, EventPriority::Normal, false)?;
-    Ok(())
+pub(crate) fn register(context: &Context) {
+    context.register_event_handler(BlockPlace, EventPriority::Normal, false);
 }
 
 struct BlockPlace;
 
 impl EventHandler<BlockPlaceEvent> for BlockPlace {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<BlockPlaceEvent>,
-    ) -> EventData<BlockPlaceEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, BlockPlaceEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.cancelled || !data.can_build {
-            return data;
+            return;
         }
         placed_ore_tracker::record_placement(&data.player, &data.block_placed, data.block_pos);
-        data
     }
 }

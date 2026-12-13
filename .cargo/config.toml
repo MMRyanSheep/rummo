@@ -1,2 +1,2 @@
 [alias]
-build-plugin = "build --package rummo --lib --target wasm32-wasip2"
+build-plugin = "build --package rummo --lib --target wasm32-wasip3"

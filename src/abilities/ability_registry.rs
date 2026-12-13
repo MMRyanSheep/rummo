@@ -18,14 +18,13 @@ pub(crate) struct AbilityRegistry {
 
 impl AbilityRegistry {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let mut registry: Self = config::load(path, DEFAULT_CONFIG)?;
-        let defaults: Self = toml::from_str(DEFAULT_CONFIG)
-            .map_err(|error| format!("Cannot parse default abilities config: {error}"))?;
-        registry.merge_defaults(defaults);
-        registry
-            .validate()
-            .map_err(|error| format!("Cannot load {}: {error}", path.display()))?;
-        Ok(registry)
+        config::load(path, DEFAULT_CONFIG, |mut registry: Self| {
+            let defaults: Self = toml::from_str(DEFAULT_CONFIG)
+                .map_err(|error| format!("Cannot parse default abilities config: {error}"))?;
+            registry.merge_defaults(defaults);
+            registry.validate()?;
+            Ok(registry)
+        })
     }
 
     fn merge_defaults(&mut self, defaults: Self) {
@@ -226,5 +225,32 @@ base_duration = 6.0
                 .unwrap_err();
             assert!(error.contains(field), "{error}");
         }
+    }
+
+    #[test]
+    fn overwrites_legacy_and_invalid_ability_config_files_with_defaults() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-abilities-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        for invalid in [
+            DEFAULT_CONFIG.replace("base_duration = 4.0", "duration = 4.0"),
+            DEFAULT_CONFIG.replace("base_duration = 4.0", "base_duration = 0.0"),
+        ] {
+            fs::write(&path, invalid).unwrap();
+            let registry = AbilityRegistry::load(&path).unwrap();
+            let super_breaker = registry.get(AbilityId::SuperBreaker).unwrap();
+            assert_eq!(super_breaker.base_duration, Duration::from_secs(4));
+            assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+            fs::remove_file(path.with_added_extension("bak")).unwrap();
+        }
+
+        fs::remove_file(&path).unwrap();
     }
 }

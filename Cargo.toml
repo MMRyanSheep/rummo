@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 fastrand = "2"
-pumpkin-plugin-api = "0.2.1"
+pumpkin-plugin-api = "0.3.0"
 redb = "4.3"
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }

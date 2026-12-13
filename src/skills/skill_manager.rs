@@ -161,7 +161,7 @@ impl SkillManager {
             storage.player_joined(player_uuid(&player))?;
         }
         *MANAGER.lock().expect("skill manager lock") = Some(manager);
-        storage.schedule_autosave(context);
+        storage.schedule_autosave();
         Ok(())
     }
 
@@ -174,11 +174,13 @@ impl SkillManager {
         Ok(())
     }
 
-    pub(crate) fn shutdown() -> Result<()> {
+    pub(crate) async fn shutdown() -> Result<()> {
         let manager = MANAGER.lock().expect("skill manager lock").take();
         if let Some(manager) = manager {
-            manager.boss_bars.shutdown();
-            manager.storage.shutdown()?;
+            // Flush pending skill progress before awaiting UI cleanup so an interrupted unload cannot drop data.
+            let flush_result = manager.storage.shutdown();
+            manager.boss_bars.shutdown().await;
+            flush_result?;
         }
         Ok(())
     }
@@ -371,7 +373,16 @@ mod tests {
         assert!(level_changed);
 
         *MANAGER.lock().unwrap() = Some(manager);
-        SkillManager::shutdown().unwrap();
+        let shutdown_result = {
+            let mut future = std::pin::pin!(SkillManager::shutdown());
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            match future.as_mut().poll(&mut context) {
+                std::task::Poll::Ready(result) => Some(result),
+                std::task::Poll::Pending => None,
+            }
+            .unwrap()
+        };
+        shutdown_result.unwrap();
         let storage = SkillStorage::open(&directory).unwrap();
         assert_eq!(
             storage.progress(key).unwrap(),

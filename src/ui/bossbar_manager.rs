@@ -34,22 +34,18 @@ pub(crate) struct BossBarManager {
 
 impl BossBarManager {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let config: BossBarConfig = config::load(path, DEFAULT_CONFIG)?;
-        let color = match config.color.as_deref().unwrap_or("green") {
-            "pink" => BossBarColor::Pink,
-            "blue" => BossBarColor::Blue,
-            "red" => BossBarColor::Red,
-            "green" => BossBarColor::Green,
-            "yellow" => BossBarColor::Yellow,
-            "purple" => BossBarColor::Purple,
-            "white" => BossBarColor::White,
-            color => {
-                return Err(format!(
-                    "Invalid boss bar color {color:?} in {}",
-                    path.display()
-                ));
+        let color = config::load(path, DEFAULT_CONFIG, |config: BossBarConfig| {
+            match config.color.as_deref().unwrap_or("green") {
+                "pink" => Ok(BossBarColor::Pink),
+                "blue" => Ok(BossBarColor::Blue),
+                "red" => Ok(BossBarColor::Red),
+                "green" => Ok(BossBarColor::Green),
+                "yellow" => Ok(BossBarColor::Yellow),
+                "purple" => Ok(BossBarColor::Purple),
+                "white" => Ok(BossBarColor::White),
+                color => Err(format!("Invalid boss bar color {color:?}")),
             }
-        };
+        })?;
         Ok(Self {
             color,
             state: Mutex::default(),
@@ -74,7 +70,7 @@ impl BossBarManager {
             .or_insert_with(|| Arc::clone(&bar));
     }
 
-    pub(crate) fn remove_player(&self, player: &Player) {
+    pub(crate) async fn remove_player(&self, player: &Player) {
         let uuid = player_uuid(player);
         let removed = {
             let mut state = self.state.lock().expect("boss bar state lock");
@@ -82,7 +78,9 @@ impl BossBarManager {
             state.last_experience_update.remove(&uuid);
             state.bars.remove(&uuid)
         };
-        drop(removed);
+        if let Some(bar) = removed {
+            bar.remove_all().await;
+        }
     }
 
     pub(crate) fn experience_updated(&self, skill: SkillType, info: SkillInfo) {
@@ -122,7 +120,7 @@ impl BossBarManager {
         }
     }
 
-    pub(super) fn hide_expired(&self, timeout: Duration) {
+    pub(super) async fn hide_expired(&self, timeout: Duration) {
         let now = Instant::now();
         let expired = {
             let mut state = self.state.lock().expect("boss bar state lock");
@@ -140,13 +138,15 @@ impl BossBarManager {
                 .collect::<Vec<_>>()
         };
         for bar in expired {
-            bar.hide();
+            bar.hide().await;
         }
     }
 
-    pub(crate) fn shutdown(&self) {
+    pub(crate) async fn shutdown(&self) {
         let state = mem::take(&mut *self.state.lock().expect("boss bar state lock"));
-        drop(state);
+        for bar in state.bars.into_values() {
+            bar.remove_all().await;
+        }
     }
 }
 
@@ -160,24 +160,48 @@ impl PlayerBossBar {
         self.visible.load(Ordering::Relaxed)
     }
 
-    pub(super) fn show(&self, player: Player) {
-        self.bar.add_player(player);
+    pub(super) async fn show(&self, player: Player) {
+        self.bar.add_player(player).await;
         self.visible.store(true, Ordering::Relaxed);
     }
 
-    fn hide(&self) {
+    async fn hide(&self) {
         if self.visible.swap(false, Ordering::Relaxed) {
-            for player in self.bar.get_players() {
-                self.bar.remove_player(player);
+            for player in self.bar.get_players().await {
+                self.bar.remove_player(player).await;
             }
+        }
+    }
+
+    async fn remove_all(&self) {
+        if self.visible.swap(false, Ordering::Relaxed) {
+            self.bar.remove_all().await;
         }
     }
 }
 
-impl Drop for PlayerBossBar {
-    fn drop(&mut self) {
-        if *self.visible.get_mut() {
-            self.bar.remove_all();
-        }
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    #[test]
+    fn overwrites_invalid_bossbar_config_file_with_defaults() {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "rummo-bossbar-{}-{}.toml",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+
+        fs::write(&path, "color = \"cyan\"\n").unwrap();
+        let manager = BossBarManager::load(&path).unwrap();
+        assert!(matches!(manager.color, BossBarColor::Green));
+        assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+
+        fs::remove_file(path.with_added_extension("bak")).unwrap();
+        fs::remove_file(&path).unwrap();
     }
 }

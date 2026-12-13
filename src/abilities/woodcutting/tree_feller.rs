@@ -1,12 +1,10 @@
-use std::sync::{LazyLock, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use pumpkin_plugin_api::common::{BlockPos, Hand};
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::world::{BlockFlags, Chunk};
-use pumpkin_plugin_api::{
-    Block, BlockType, BlockTypeExt, ItemStack, ItemStackExt, Player, Result as PluginResult, World,
-};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result as PluginResult, World};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
@@ -24,7 +22,6 @@ const VISITED_BITS: usize = HORIZONTAL_SPAN * HORIZONTAL_SPAN * VERTICAL_SPAN;
 const VISITED_WORDS: usize = VISITED_BITS.div_ceil(u64::BITS as usize);
 const CHUNK_CACHE_CAPACITY: usize = 9;
 const LOG_MAX_STACK_SIZE: u16 = 64;
-const PENDING_DROP_TTL: Duration = Duration::from_secs(5);
 
 const TAG_EMPTY: u8 = 0;
 const TAG_WOOD_BASE: u8 = 1;
@@ -35,9 +32,12 @@ const TAG_WATERLOGGED_FLAG: u8 = 0x80;
 const TREE_SPECIES_COUNT: usize = 11;
 const WOOD_KIND_COUNT: usize = 23;
 
+type ClaimedBlockKey = (Arc<str>, GridPos);
+type ClaimedBlockSet = HashSet<ClaimedBlockKey>;
+
 static BLOCK_TABLE: OnceLock<TreeBlockTable> = OnceLock::new();
-static PENDING_DROPS: LazyLock<Mutex<PendingDropStore>> =
-    LazyLock::new(|| Mutex::new(PendingDropStore::default()));
+static CLAIMED_BLOCKS: LazyLock<Mutex<ClaimedBlockSet>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -150,34 +150,6 @@ impl WoodKind {
         }
     }
 
-    const fn block_type(self) -> BlockType {
-        match self {
-            Self::OakLog => BlockType::OakLog,
-            Self::OakWood => BlockType::OakWood,
-            Self::SpruceLog => BlockType::SpruceLog,
-            Self::SpruceWood => BlockType::SpruceWood,
-            Self::BirchLog => BlockType::BirchLog,
-            Self::BirchWood => BlockType::BirchWood,
-            Self::JungleLog => BlockType::JungleLog,
-            Self::JungleWood => BlockType::JungleWood,
-            Self::AcaciaLog => BlockType::AcaciaLog,
-            Self::AcaciaWood => BlockType::AcaciaWood,
-            Self::DarkOakLog => BlockType::DarkOakLog,
-            Self::DarkOakWood => BlockType::DarkOakWood,
-            Self::CherryLog => BlockType::CherryLog,
-            Self::CherryWood => BlockType::CherryWood,
-            Self::MangroveLog => BlockType::MangroveLog,
-            Self::MangroveWood => BlockType::MangroveWood,
-            Self::MangroveRoots => BlockType::MangroveRoots,
-            Self::PaleOakLog => BlockType::PaleOakLog,
-            Self::PaleOakWood => BlockType::PaleOakWood,
-            Self::CrimsonStem => BlockType::CrimsonStem,
-            Self::CrimsonHyphae => BlockType::CrimsonHyphae,
-            Self::WarpedStem => BlockType::WarpedStem,
-            Self::WarpedHyphae => BlockType::WarpedHyphae,
-        }
-    }
-
     const fn item_key(self) -> &'static str {
         match self {
             Self::OakLog => "minecraft:oak_log",
@@ -207,30 +179,30 @@ impl WoodKind {
     }
 }
 
-const OVERWORLD_LEAVES: &[(BlockType, TreeSpecies)] = &[
-    (BlockType::OakLeaves, TreeSpecies::Oak),
-    (BlockType::AzaleaLeaves, TreeSpecies::Oak),
-    (BlockType::FloweringAzaleaLeaves, TreeSpecies::Oak),
-    (BlockType::SpruceLeaves, TreeSpecies::Spruce),
-    (BlockType::BirchLeaves, TreeSpecies::Birch),
-    (BlockType::JungleLeaves, TreeSpecies::Jungle),
-    (BlockType::AcaciaLeaves, TreeSpecies::Acacia),
-    (BlockType::DarkOakLeaves, TreeSpecies::DarkOak),
-    (BlockType::CherryLeaves, TreeSpecies::Cherry),
-    (BlockType::MangroveLeaves, TreeSpecies::Mangrove),
-    (BlockType::PaleOakLeaves, TreeSpecies::PaleOak),
+const OVERWORLD_LEAVES: &[(&str, TreeSpecies)] = &[
+    ("minecraft:oak_leaves", TreeSpecies::Oak),
+    ("minecraft:azalea_leaves", TreeSpecies::Oak),
+    ("minecraft:flowering_azalea_leaves", TreeSpecies::Oak),
+    ("minecraft:spruce_leaves", TreeSpecies::Spruce),
+    ("minecraft:birch_leaves", TreeSpecies::Birch),
+    ("minecraft:jungle_leaves", TreeSpecies::Jungle),
+    ("minecraft:acacia_leaves", TreeSpecies::Acacia),
+    ("minecraft:dark_oak_leaves", TreeSpecies::DarkOak),
+    ("minecraft:cherry_leaves", TreeSpecies::Cherry),
+    ("minecraft:mangrove_leaves", TreeSpecies::Mangrove),
+    ("minecraft:pale_oak_leaves", TreeSpecies::PaleOak),
 ];
 
-const NETHER_CANOPIES: &[(BlockType, u8)] = &[
+const NETHER_CANOPIES: &[(&str, u8)] = &[
     (
-        BlockType::NetherWartBlock,
+        "minecraft:nether_wart_block",
         TAG_CANOPY_BASE + TreeSpecies::Crimson as u8,
     ),
     (
-        BlockType::WarpedWartBlock,
+        "minecraft:warped_wart_block",
         TAG_CANOPY_BASE + TreeSpecies::Warped as u8,
     ),
-    (BlockType::Shroomlight, TAG_CANOPY_SHROOMLIGHT),
+    ("minecraft:shroomlight", TAG_CANOPY_SHROOMLIGHT),
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -274,11 +246,11 @@ impl TreeBlockTable {
         let state_count = Block::total_state_count() as usize;
         let mut tags = vec![TAG_EMPTY; state_count];
 
-        let air_state_id = required_block(BlockType::Air)?.default_state_id;
-        let water_state_id = required_block(BlockType::Water)?.default_state_id;
+        let air_state_id = required_block("minecraft:air")?.default_state_id;
+        let water_state_id = required_block("minecraft:water")?.default_state_id;
 
         for kind in WoodKind::ALL {
-            let block = required_block(kind.block_type())?;
+            let block = required_block(kind.item_key())?;
             let base_tag = TAG_WOOD_BASE + kind as u8;
             if kind == WoodKind::MangroveRoots {
                 for state in Block::get_states_for_id(block.id) {
@@ -337,8 +309,8 @@ impl TreeBlockTable {
     }
 }
 
-fn required_block(block_type: BlockType) -> PluginResult<Block> {
-    Block::of(block_type).ok_or_else(|| format!("Missing vanilla block definition {block_type:?}"))
+fn required_block(key: &str) -> PluginResult<Block> {
+    Block::of(key).ok_or_else(|| format!("Missing vanilla block definition {key}"))
 }
 
 fn set_tag(tags: &mut [u8], state_id: u16, tag: u8) {
@@ -355,10 +327,9 @@ pub(crate) fn initialize() -> PluginResult<()> {
 }
 
 pub(crate) fn clear() {
-    PENDING_DROPS
+    CLAIMED_BLOCKS
         .lock()
-        .expect("tree feller pending drops lock")
-        .entries
+        .expect("tree feller claimed blocks lock")
         .clear();
 }
 
@@ -410,18 +381,20 @@ pub(crate) fn wood_kind_from_block_id(id: &str) -> Option<WoodKind> {
 }
 
 /// Fells the connected natural tree when the player breaks a log with an axe while Tree Feller is active.
-pub(crate) fn try_fell_tree(player: &Player, block_id: &str, origin: BlockPos, should_drop: bool) {
-    let Some(origin_kind) = wood_kind_from_block_id(block_id) else {
-        return;
-    };
+pub(crate) async fn try_fell_tree(
+    player: &Player,
+    world: &World,
+    origin_kind: WoodKind,
+    origin: BlockPos,
+    publish: impl FnMut(&[(WoodKind, u16)]),
+) {
     if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller) {
         return;
     }
-    if !player
-        .get_item_in_hand(Hand::Right)
-        .and_then(|stack| stack.get_item())
-        .is_some_and(is_axe)
-    {
+    let Some(stack) = player.get_item_in_hand(Hand::Right) else {
+        return;
+    };
+    if !is_axe(&stack.get_registry_key().await) {
         return;
     }
     let Some(table) = BLOCK_TABLE.get() else {
@@ -429,58 +402,42 @@ pub(crate) fn try_fell_tree(player: &Player, block_id: &str, origin: BlockPos, s
         return;
     };
 
-    let world = player.get_world();
     let min_y = world.get_min_y();
     let origin_pos = GridPos::from(origin);
-    let mut chunks = ChunkCache::new(&world);
+    let mut chunks = ChunkCache::new(world);
     let Some(plan) = collect_tree_blocks(origin_pos, origin_kind, min_y, |pos| {
         chunks
             .get_state_id(pos)
-            .map_or(BlockClass::Empty, |state_id| table.classify(state_id))
+            .map_or((0, BlockClass::Empty), |state_id| {
+                (state_id, table.classify(state_id))
+            })
     }) else {
         return;
     };
     drop(chunks);
 
     let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
+    let world_id: Arc<str> = Arc::from(world.get_id());
+    let mut pending_drops = PendingDropGuard::new(publish);
     for block in plan.extra_blocks() {
+        let pos = block.pos.to_block_pos();
+        // Claim each position atomically before awaiting so concurrent fells cannot double-count it.
+        let Some(_claim) =
+            BlockClaimGuard::try_claim(&CLAIMED_BLOCKS, Arc::clone(&world_id), block.pos)
+        else {
+            continue;
+        };
+        if world.get_block_state_id(pos) != block.state_id {
+            continue;
+        }
         let replacement = if block.waterlogged {
             table.water_state_id
         } else {
             table.air_state_id
         };
-        world.set_block_state(block.pos.to_block_pos(), replacement, flags);
+        world.set_block_state(pos, replacement, flags).await;
+        pending_drops.record_removed(block.kind);
     }
-
-    if should_drop {
-        let drops = plan.collect_drops();
-        if !drops.is_empty() {
-            let world_id = world.get_id();
-            let now = Instant::now();
-            PENDING_DROPS
-                .lock()
-                .expect("tree feller pending drops lock")
-                .record(world_id, origin_pos, drops, now);
-        }
-    }
-}
-
-/// Consumes any extra felled-tree drops queued for `(world, pos)` without host calls on the common empty path.
-pub(crate) fn take_pending_drops(world: &World, pos: BlockPos) -> Option<Vec<(WoodKind, u16)>> {
-    if PENDING_DROPS
-        .lock()
-        .expect("tree feller pending drops lock")
-        .entries
-        .is_empty()
-    {
-        return None;
-    }
-    let world_id = world.get_id();
-    let now = Instant::now();
-    PENDING_DROPS
-        .lock()
-        .expect("tree feller pending drops lock")
-        .take(&world_id, GridPos::from(pos), now)
 }
 
 /// Appends merged stacked log items to a block drop list.
@@ -603,6 +560,7 @@ impl VisitedGrid {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FelledBlock {
     pos: GridPos,
+    state_id: u16,
     kind: WoodKind,
     waterlogged: bool,
 }
@@ -617,28 +575,33 @@ impl TreeFellPlan {
         &self.blocks[1..]
     }
 
+    #[cfg(test)]
     fn collect_drops(&self) -> Vec<(WoodKind, u16)> {
         let mut counts = [0u16; WOOD_KIND_COUNT];
         for block in self.extra_blocks() {
             counts[block.kind as usize] = counts[block.kind as usize].saturating_add(1);
         }
-        let mut drops = Vec::new();
-        for (index, &count) in counts.iter().enumerate() {
-            if count > 0
-                && let Some(kind) = WoodKind::from_index(index as u8)
-            {
-                drops.push((kind, count));
-            }
-        }
-        drops
+        counts_to_drops(&counts)
     }
+}
+
+fn counts_to_drops(counts: &[u16; WOOD_KIND_COUNT]) -> Vec<(WoodKind, u16)> {
+    let mut drops = Vec::new();
+    for (index, &count) in counts.iter().enumerate() {
+        if count > 0
+            && let Some(kind) = WoodKind::from_index(index as u8)
+        {
+            drops.push((kind, count));
+        }
+    }
+    drops
 }
 
 fn collect_tree_blocks(
     origin: GridPos,
     origin_kind: WoodKind,
     min_y: i32,
-    mut classify_at: impl FnMut(GridPos) -> BlockClass,
+    mut sample_at: impl FnMut(GridPos) -> (u16, BlockClass),
 ) -> Option<TreeFellPlan> {
     let species = origin_kind.species();
     let mut visited = VisitedGrid::new();
@@ -647,6 +610,7 @@ fn collect_tree_blocks(
     let mut queue = Vec::with_capacity(MAX_FELL_BLOCKS);
     queue.push(FelledBlock {
         pos: origin,
+        state_id: 0,
         kind: origin_kind,
         waterlogged: false,
     });
@@ -695,12 +659,14 @@ fn collect_tree_blocks(
                         y: ny,
                         z: nz,
                     };
-                    match classify_at(neighbor) {
+                    let (state_id, class) = sample_at(neighbor);
+                    match class {
                         BlockClass::Wood { kind, waterlogged }
                             if kind.species() == species && queue.len() < MAX_FELL_BLOCKS =>
                         {
                             queue.push(FelledBlock {
                                 pos: neighbor,
+                                state_id,
                                 kind,
                                 waterlogged,
                             });
@@ -726,53 +692,64 @@ fn collect_tree_blocks(
     Some(TreeFellPlan { blocks: queue })
 }
 
-#[derive(Default)]
-struct PendingDropStore {
-    entries: Vec<PendingTreeDrop>,
+struct BlockClaimGuard<'a> {
+    claims: &'a Mutex<ClaimedBlockSet>,
+    key: ClaimedBlockKey,
 }
 
-struct PendingTreeDrop {
-    world_id: String,
-    pos: GridPos,
-    expires_at: Instant,
-    drops: Vec<(WoodKind, u16)>,
-}
-
-impl PendingDropStore {
-    fn record(
-        &mut self,
-        world_id: String,
+impl<'a> BlockClaimGuard<'a> {
+    fn try_claim(
+        claims: &'a Mutex<ClaimedBlockSet>,
+        world_id: Arc<str>,
         pos: GridPos,
-        drops: Vec<(WoodKind, u16)>,
-        now: Instant,
-    ) {
-        let Some(expires_at) = now.checked_add(PENDING_DROP_TTL) else {
-            return;
-        };
-        self.entries.retain(|entry| {
-            entry.expires_at > now && !(entry.world_id == world_id && entry.pos == pos)
-        });
-        self.entries.push(PendingTreeDrop {
-            world_id,
-            pos,
-            expires_at,
-            drops,
-        });
+    ) -> Option<Self> {
+        let key = (world_id, pos);
+        if claims
+            .lock()
+            .expect("tree feller claimed blocks lock")
+            .insert(key.clone())
+        {
+            Some(Self { claims, key })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for BlockClaimGuard<'_> {
+    fn drop(&mut self) {
+        self.claims
+            .lock()
+            .expect("tree feller claimed blocks lock")
+            .remove(&self.key);
+    }
+}
+
+/// Publishes completed removals to this event even if the felling loop is interrupted.
+struct PendingDropGuard<F: FnMut(&[(WoodKind, u16)])> {
+    publish: F,
+    removed_counts: [u16; WOOD_KIND_COUNT],
+}
+
+impl<F: FnMut(&[(WoodKind, u16)])> PendingDropGuard<F> {
+    fn new(publish: F) -> Self {
+        Self {
+            publish,
+            removed_counts: [0; WOOD_KIND_COUNT],
+        }
     }
 
-    fn take(&mut self, world_id: &str, pos: GridPos, now: Instant) -> Option<Vec<(WoodKind, u16)>> {
-        let mut index = 0;
-        while index < self.entries.len() {
-            if self.entries[index].expires_at <= now {
-                self.entries.swap_remove(index);
-                continue;
-            }
-            if self.entries[index].world_id == world_id && self.entries[index].pos == pos {
-                return Some(self.entries.swap_remove(index).drops);
-            }
-            index += 1;
+    fn record_removed(&mut self, kind: WoodKind) {
+        self.removed_counts[kind as usize] += 1;
+    }
+}
+
+impl<F: FnMut(&[(WoodKind, u16)])> Drop for PendingDropGuard<F> {
+    fn drop(&mut self) {
+        let drops = counts_to_drops(&self.removed_counts);
+        if !drops.is_empty() {
+            (self.publish)(&drops);
         }
-        None
     }
 }
 
@@ -878,12 +855,19 @@ mod tests {
         world.insert(pos(2, 68, 1), BlockClass::Canopy(TreeSpecies::Acacia));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::AcaciaLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            let class = world.get(&p).copied().unwrap_or(BlockClass::Empty);
+            let state_id = u16::try_from(p.y).unwrap_or(0);
+            (state_id, class)
         })
         .unwrap();
 
         assert_eq!(plan.extra_blocks().len(), 4);
         assert!(plan.extra_blocks().iter().all(|b| b.pos != pos(0, 64, 0)));
+        assert!(
+            plan.extra_blocks()
+                .iter()
+                .all(|b| b.state_id == b.pos.y as u16)
+        );
         assert_eq!(plan.collect_drops(), vec![(WoodKind::AcaciaLog, 4)]);
     }
 
@@ -903,7 +887,7 @@ mod tests {
         world.insert(pos(0, 69, 0), BlockClass::Canopy(TreeSpecies::Birch));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         });
         assert_eq!(plan, None);
     }
@@ -931,7 +915,7 @@ mod tests {
         world.insert(pos(1, 67, 0), BlockClass::Canopy(TreeSpecies::Birch));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -966,7 +950,7 @@ mod tests {
         mangrove.insert(pos(0, 66, 0), BlockClass::Canopy(TreeSpecies::Mangrove));
 
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::MangroveLog, -64, |p| {
-            mangrove.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, mangrove.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -997,7 +981,7 @@ mod tests {
         nether.insert(pos(0, 42, 0), BlockClass::Shroomlight);
 
         let nether_plan = collect_tree_blocks(pos(0, 40, 0), WoodKind::CrimsonStem, 0, |p| {
-            nether.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, nether.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
         assert_eq!(
@@ -1024,7 +1008,7 @@ mod tests {
         let mut query_counts: HashMap<GridPos, usize> = HashMap::new();
         let plan = collect_tree_blocks(pos(0, 64, 0), WoodKind::OakLog, -64, |p| {
             *query_counts.entry(p).or_insert(0) += 1;
-            world.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, world.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
 
@@ -1054,7 +1038,7 @@ mod tests {
         giant.insert(pos(2, 63, 0), BlockClass::Canopy(TreeSpecies::Spruce));
 
         let capped = collect_tree_blocks(pos(0, 0, 0), WoodKind::SpruceLog, -64, |p| {
-            giant.get(&p).copied().unwrap_or(BlockClass::Empty)
+            (1, giant.get(&p).copied().unwrap_or(BlockClass::Empty))
         })
         .unwrap();
         assert_eq!(capped.blocks.len(), MAX_FELL_BLOCKS);
@@ -1062,7 +1046,7 @@ mod tests {
     }
 
     #[test]
-    fn splits_drop_stacks_and_manages_pending_drop_ttl() {
+    fn splits_drop_stacks() {
         assert_eq!(
             split_stack_counts(0, 64).collect::<Vec<_>>(),
             Vec::<u8>::new()
@@ -1072,32 +1056,40 @@ mod tests {
             split_stack_counts(130, 64).collect::<Vec<_>>(),
             vec![64, 64, 2]
         );
+    }
 
-        let mut store = PendingDropStore::default();
-        let start = Instant::now();
-        store.record(
-            "overworld".into(),
-            pos(1, 64, 2),
-            vec![(WoodKind::OakLog, 12)],
-            start,
-        );
-        assert_eq!(store.take("the_nether", pos(1, 64, 2), start), None);
-        assert_eq!(
-            store.take("overworld", pos(1, 64, 2), start),
-            Some(vec![(WoodKind::OakLog, 12)])
-        );
-        assert_eq!(store.take("overworld", pos(1, 64, 2), start), None);
+    #[test]
+    fn block_claim_guard_rejects_duplicates_until_released() {
+        let claims = Mutex::new(HashSet::new());
+        let world: Arc<str> = Arc::from("overworld");
+        let target = pos(4, 65, -2);
 
-        store.record(
-            "overworld".into(),
-            pos(3, 64, 4),
-            vec![(WoodKind::BirchLog, 5)],
-            start,
-        );
-        assert_eq!(
-            store.take("overworld", pos(3, 64, 4), start + PENDING_DROP_TTL),
-            None
-        );
-        assert!(store.entries.is_empty());
+        {
+            let first = BlockClaimGuard::try_claim(&claims, Arc::clone(&world), target);
+            assert!(first.is_some());
+            assert!(BlockClaimGuard::try_claim(&claims, Arc::clone(&world), target).is_none());
+            assert!(BlockClaimGuard::try_claim(&claims, Arc::from("the_nether"), target).is_some());
+        }
+
+        assert!(BlockClaimGuard::try_claim(&claims, world, target).is_some());
+    }
+
+    #[test]
+    fn pending_drop_guard_publishes_only_its_own_completed_removals() {
+        let mut first_drops = Vec::new();
+        let mut second_drops = Vec::new();
+        {
+            let mut first = PendingDropGuard::new(|drops| first_drops.extend_from_slice(drops));
+            first.record_removed(WoodKind::OakLog);
+            {
+                let mut second =
+                    PendingDropGuard::new(|drops| second_drops.extend_from_slice(drops));
+                second.record_removed(WoodKind::BirchLog);
+            }
+            assert_eq!(second_drops, [(WoodKind::BirchLog, 1)]);
+            first.record_removed(WoodKind::OakLog);
+            first.record_removed(WoodKind::OakWood);
+        }
+        assert_eq!(first_drops, [(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)]);
     }
 }

@@ -6,20 +6,20 @@ Notes for coding agents working on Rummo. If the maintainer tells you something 
 
 Rummo is a Rust plugin for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It adds MMO-style features: skills, abilities.
 
-- It runs as a **WebAssembly component** (`wasm32-wasip2`) inside Pumpkin's plugin runtime. Pumpkin loads `plugins/rummo.wasm` from the server directory.
-- Check `Cargo.lock` for the exact `pumpkin-plugin-api` version (`0.2.1+26.3-26.51` at present). Use the matching crate docs or Cargo registry source for signatures. Pumpkin's main branch can expose a different API.
+- It runs as a **WebAssembly component** (`wasm32-wasip3`) inside Pumpkin's plugin runtime. Pumpkin loads `plugins/rummo.wasm` from the server directory.
+- Check `Cargo.lock` for the exact `pumpkin-plugin-api` version (`0.3.0+26.4-26.70` at present, targeting WIT `pumpkin:plugin@0.2.0`). Use the matching crate docs or Cargo registry source for signatures. Pumpkin's main branch can expose a different API.
 
 ## Commands
 
 The workspace's default member is `tools/run-server`, so a bare `cargo build` does **not** build the plugin.
 
-`rust-toolchain.toml` pins Rust `1.100.0` and installs the `wasm32-wasip2` target. If the formatting or lint components are missing, install them for the pinned toolchain with `rustup component add rustfmt clippy`.
+`rust-toolchain.toml` pins Rust `1.100.0` and installs the `wasm32-wasip3` target. If the formatting or lint components are missing, install them for the pinned toolchain with `rustup component add rustfmt clippy`.
 
 | Task | Command |
 | --- | --- |
-| Build the plugin | `cargo build-plugin` (alias for `build -p rummo --lib --target wasm32-wasip2`) |
+| Build the plugin | `cargo build-plugin` (alias for `build -p rummo --lib --target wasm32-wasip3`) |
 | Unit tests | `cargo test -p rummo` |
-| Lint | `cargo clippy -p rummo --target wasm32-wasip2` |
+| Lint | `cargo clippy -p rummo --target wasm32-wasip3` |
 | Format | `cargo fmt --all` |
 | Build, install and start a server | `cargo run` (uses `server/pumpkin.exe` on Windows, `server/pumpkin` elsewhere, or `PUMPKIN_EXE`) |
 
@@ -37,7 +37,7 @@ Before you say a change is done, `cargo fmt --all`, the Clippy command, `cargo t
 - `src/storage/cache.rs` keeps progress and pending writes in memory. `src/storage/sqlite.rs` implements **redb** persistence in `skills.redb`. Autosave runs every `20 * 30` ticks, with a final save on unload.
 - `src/ui/` manages per-player skill progress bars. `bossbar_scheduler.rs` updates them every 4 ticks and hides them after 5 seconds without an experience update. `bossbar_render.rs` formats the text.
 - `src/i18n.rs` loads `language.toml` (server default language) and every `lang/*.toml`. Players get their client language, falling back to `en_us` when no file matches; the console and command descriptions use the server default.
-- `src/config.rs` loads TOML from the plugin data folder and writes embedded defaults from `config/` when files are missing. Existing config files are read as-is.
+- `src/config.rs` loads and validates TOML from the plugin data folder, writing embedded defaults from `config/` when files are missing, and logging an error and overwriting with defaults when existing files fail to parse or validate.
 - `tools/run-server/` is the native development launcher.
 
 
@@ -58,21 +58,21 @@ Before you say a change is done, `cargo fmt --all`, the Clippy command, `cargo t
 
 ### Add an event handler
 
-Create `src/events/<name>_event.rs` with a `register(context, ...)` function and a struct implementing `EventHandler<...>`. Use the closest existing handler as a model, choose the priority and blocking flag deliberately, and return `data` early if `data.cancelled` applies to the event. Use a blocking registration when the host must apply edits to the returned event. Declare the module in `events/mod.rs` and register it from `on_load`.
+Create `src/events/<name>_event.rs` with a `register(context, ...)` function and a struct implementing `EventHandler<...>` (`async fn handle` taking `EventRef<'_, E>`). Use the closest existing handler as a model, choose the priority and blocking flag deliberately, read via `event.get()`, and only write edits back with `event.set(data)` when `blocking` is `true` and fields changed. Declare the module in `events/mod.rs` and register it from `on_load`.
 
 ### Add a config file
 
-Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<name>.toml` with `include_str!`, call `crate::config::load`, and validate the parsed values. Include the path in validation errors and comment each key in the default file. Handle compatibility explicitly when adding required fields, since installed configs are never overwritten.
+Follow `MiningEffects::load` in `src/skills/mining/effects.rs`. Embed `config/<name>.toml` with `include_str!`, call `crate::config::load` with a validation closure, and comment each key in the default file. When an existing config fails to parse or validate, `config::load` logs an error, overwrites the file with the bundled default, and loads the default values.
 
 ## Rules
 
 ### Correctness
 
 - Persisted formats are a contract: do not change the redb table definition, key layout or skill ids without a migration and the maintainer's approval.
-- The plugin is single-threaded Wasm, and **host calls can yield** to other callbacks. Release `Mutex` guards before host calls, including player lookups, boss bar calls, scheduling, cancellation, and filesystem operations. See `ability_lifecycle_service.rs` and `storage/mod.rs`.
+- The plugin is single-threaded Wasm, and **async host calls (`.await`) and filesystem operations can yield** to other callbacks. Release `Mutex` guards before `.await` and host/filesystem operations. See `ability_lifecycle_service.rs`, `bossbar_scheduler.rs`, and `storage/mod.rs`.
 - Use `schedule_repeating_task` for periodic work and `schedule_delayed_task` for a deadline. Do not use Tokio, Rayon, threads or blocking sleeps.
 - Keep `[profile.dev.package.rummo]` and `pumpkin-plugin-api` at `opt-level = 2`; Pumpkin cannot load unoptimised builds.
-- Validate config at load and fail `on_load` with a clear error rather than falling back silently.
+- Validate config at load through `crate::config::load` so invalid or legacy configs log an error, overwrite the file with bundled defaults, and recover rather than failing `on_load` or falling back silently.
 
 ### Errors and logging
 

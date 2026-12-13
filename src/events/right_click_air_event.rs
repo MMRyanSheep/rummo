@@ -1,44 +1,46 @@
 use pumpkin_plugin_api::common::Hand;
-use pumpkin_plugin_api::events::{
-    EventData, EventHandler, EventPriority, InteractAction, PlayerInteractEvent,
-};
-use pumpkin_plugin_api::{Context, IntoItemKey, Item, Player, Result, Server};
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerInteractEvent};
+use pumpkin_plugin_api::events_wit::InteractAction;
+use pumpkin_plugin_api::{Context, IntoItemKey, Player, Server};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::ability_registry::AbilityRegistry;
 use crate::abilities::active_ability_manager;
 use crate::skills::axes::is_axe;
+use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, ability_registry: AbilityRegistry) -> Result<()> {
+pub(crate) fn register(context: &Context, ability_registry: AbilityRegistry) {
     context.register_event_handler(
         RightClickAir { ability_registry },
         EventPriority::Normal,
         true,
-    )?;
-    Ok(())
+    );
 }
 struct RightClickAir {
     ability_registry: AbilityRegistry,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickAir {
-    fn handle(
-        &self,
-        _server: Server,
-        mut data: EventData<PlayerInteractEvent>,
-    ) -> EventData<PlayerInteractEvent> {
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerInteractEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.cancelled || data.action != InteractAction::RightClickAir {
-            return data;
+            return;
         }
-        let (player, held_item) = get_held_item(data.player);
-        data.player = player;
+        let held_item = get_held_item(&data.player).await;
+        if !server
+            .get_player_by_uuid(data.player.get_id())
+            .is_some_and(|online| online.as_entity().get_id() == data.player.as_entity().get_id())
+        {
+            return;
+        }
         // No stack means an empty main hand.
         if let Some(ability_id) =
             held_item.map_or(Some(AbilityId::Berserk), |item| item.ability_id())
         {
             active_ability_manager::activate(&self.ability_registry, ability_id, &data.player);
         }
-        data
     }
 }
 
@@ -67,18 +69,12 @@ impl HeldItem {
     }
 
     fn from_registry_key(key: String) -> Self {
-        let item = Item::from_registry_key(&key);
-        let category = match item {
-            Some(Item::Air) => HeldItemCategory::Unarmed,
-            Some(item) if is_axe(item) => HeldItemCategory::Axes,
+        let category = match vanilla_key(&key) {
+            Some("air") => HeldItemCategory::Unarmed,
+            Some(id) if is_axe(id) => HeldItemCategory::Axes,
             Some(
-                Item::WoodenPickaxe
-                | Item::StonePickaxe
-                | Item::CopperPickaxe
-                | Item::IronPickaxe
-                | Item::GoldenPickaxe
-                | Item::DiamondPickaxe
-                | Item::NetheritePickaxe,
+                "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
+                | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
             ) => HeldItemCategory::Mining,
             _ => HeldItemCategory::Other,
         };
@@ -89,12 +85,10 @@ impl HeldItem {
     }
 }
 
-/// Returns the player with their current main-hand item, if any.
-pub(crate) fn get_held_item(player: Player) -> (Player, Option<HeldItem>) {
-    let held_item = player
-        .get_item_in_hand(Hand::Right)
-        .map(|stack| HeldItem::from_registry_key(stack.get_registry_key()));
-    (player, held_item)
+/// Returns the player's current main-hand item, if any.
+pub(crate) async fn get_held_item(player: &Player) -> Option<HeldItem> {
+    let stack = player.get_item_in_hand(Hand::Right)?;
+    Some(HeldItem::from_registry_key(stack.get_registry_key().await))
 }
 
 #[cfg(test)]
@@ -103,37 +97,37 @@ mod tests {
 
     #[test]
     fn maps_all_vanilla_pickaxes_to_super_breaker() {
-        for item in [
-            Item::WoodenPickaxe,
-            Item::StonePickaxe,
-            Item::CopperPickaxe,
-            Item::IronPickaxe,
-            Item::GoldenPickaxe,
-            Item::DiamondPickaxe,
-            Item::NetheritePickaxe,
+        for key in [
+            "minecraft:wooden_pickaxe",
+            "minecraft:stone_pickaxe",
+            "minecraft:copper_pickaxe",
+            "minecraft:iron_pickaxe",
+            "minecraft:golden_pickaxe",
+            "minecraft:diamond_pickaxe",
+            "minecraft:netherite_pickaxe",
         ] {
-            let held = HeldItem::from_registry_key(item.into_item_key());
+            let held = HeldItem::from_registry_key(key.into());
             assert_eq!(held.ability_id(), Some(AbilityId::SuperBreaker));
         }
 
-        for item in [Item::DiamondSword, Item::Stone] {
-            let held = HeldItem::from_registry_key(item.into_item_key());
+        for key in ["minecraft:diamond_sword", "minecraft:stone"] {
+            let held = HeldItem::from_registry_key(key.into());
             assert_eq!(held.ability_id(), None);
         }
     }
 
     #[test]
     fn maps_all_vanilla_axes_to_tree_feller() {
-        for item in [
-            Item::WoodenAxe,
-            Item::StoneAxe,
-            Item::CopperAxe,
-            Item::IronAxe,
-            Item::GoldenAxe,
-            Item::DiamondAxe,
-            Item::NetheriteAxe,
+        for key in [
+            "minecraft:wooden_axe",
+            "minecraft:stone_axe",
+            "minecraft:copper_axe",
+            "minecraft:iron_axe",
+            "minecraft:golden_axe",
+            "minecraft:diamond_axe",
+            "minecraft:netherite_axe",
         ] {
-            let held = HeldItem::from_registry_key(item.into_item_key());
+            let held = HeldItem::from_registry_key(key.into());
             assert_eq!(held.ability_id(), Some(AbilityId::TreeFeller));
         }
 
@@ -143,7 +137,7 @@ mod tests {
 
     #[test]
     fn maps_only_air_to_berserk() {
-        let held = HeldItem::from_registry_key(Item::Air.into_item_key());
+        let held = HeldItem::from_registry_key("minecraft:air".into());
         assert_eq!(held.ability_id(), Some(AbilityId::Berserk));
         let held = HeldItem::from_registry_key("custom:glove".into());
         assert_eq!(held.ability_id(), None);

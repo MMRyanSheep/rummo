@@ -50,7 +50,7 @@ impl AbilityLifecycleService {
             cancel_task(task_id);
         }
         let delay = expires_at.saturating_duration_since(Instant::now());
-        let task_id = schedule_delayed_task(delay_ticks(delay), move |server| {
+        let task_id = schedule_delayed_task(delay_ticks(delay), move |server| async move {
             Self::wake(&server, generation);
         });
 

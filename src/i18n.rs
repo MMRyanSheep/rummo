@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -80,7 +81,7 @@ impl Messages {
     }
 }
 
-/// Loads `language.toml` and every `lang/*.toml` file, writing bundled defaults when missing.
+/// Loads `language.toml` and every `lang/*.toml` file, writing bundled defaults when missing or invalid.
 pub(crate) fn load(directory: &Path) -> Result<()> {
     let languages = Languages::load(directory)?;
     *LANGUAGES.lock().expect("languages lock") = Some(languages);
@@ -114,8 +115,6 @@ fn select(locale: Option<&str>) -> Arc<Messages> {
 
 impl Languages {
     fn load(directory: &Path) -> Result<Self> {
-        let config_path = directory.join("language.toml");
-        let config: LanguageConfig = config::load(&config_path, DEFAULT_CONFIG)?;
         let lang_directory = directory.join("lang");
         fs::create_dir_all(&lang_directory)
             .map_err(|error| format!("Cannot create {}: {error}", lang_directory.display()))?;
@@ -130,12 +129,16 @@ impl Languages {
             .get(FALLBACK_LOCALE)
             .ok_or("Bundled English messages are missing")?;
 
-        let mut files = Vec::new();
+        let mut by_locale = HashMap::new();
         for &(locale, contents) in BUNDLED {
             let path = lang_directory.join(format!("{locale}.toml"));
-            let table: Table = config::load(&path, contents)?;
-            files.push((locale.to_owned(), path, table));
+            let base = &bundled[locale];
+            let messages = config::load(&path, contents, |table: Table| {
+                merge(base, reference, &table)
+            })?;
+            by_locale.insert(locale.to_owned(), Arc::new(messages));
         }
+
         let entries = fs::read_dir(&lang_directory)
             .map_err(|error| format!("Cannot read {}: {error}", lang_directory.display()))?;
         for entry in entries {
@@ -149,32 +152,48 @@ impl Languages {
             if bundled.contains_key(locale.as_str()) {
                 continue;
             }
-            let contents = fs::read_to_string(&path)
-                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
-            let table = toml::from_str(&contents)
-                .map_err(|error| format!("Cannot parse {}: {error}", path.display()))?;
-            files.push((locale, path, table));
+            let contents = match fs::read_to_string(&path) {
+                Ok(contents) => contents,
+                Err(error) if error.kind() == ErrorKind::InvalidData => {
+                    tracing::error!(
+                        path = %path.display(),
+                        %error,
+                        "Invalid custom language file, skipping"
+                    );
+                    continue;
+                }
+                Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
+            };
+            let messages = toml::from_str::<Table>(&contents)
+                .map_err(|error| error.to_string())
+                .and_then(|table| merge(reference, reference, &table));
+            match messages {
+                Ok(messages) => {
+                    by_locale.insert(locale, Arc::new(messages));
+                }
+                Err(error) => {
+                    tracing::error!(
+                        path = %path.display(),
+                        %error,
+                        "Invalid custom language file, skipping"
+                    );
+                }
+            }
         }
 
-        let mut by_locale = HashMap::new();
-        for (locale, path, table) in files {
-            let base = bundled.get(locale.as_str()).unwrap_or(reference);
-            let messages = merge(base, reference, &table)
-                .map_err(|error| format!("Cannot load {}: {error}", path.display()))?;
-            by_locale.insert(locale, Arc::new(messages));
-        }
-
-        let default = by_locale
-            .get(&normalize(&config.default))
-            .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "{}: default language {:?} has no file in {}",
-                    config_path.display(),
-                    config.default,
-                    lang_directory.display()
-                )
-            })?;
+        let config_path = directory.join("language.toml");
+        let default = config::load(&config_path, DEFAULT_CONFIG, |config: LanguageConfig| {
+            by_locale
+                .get(&normalize(&config.default))
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "default language {:?} has no file in {}",
+                        config.default,
+                        lang_directory.display()
+                    )
+                })
+        })?;
         let fallback = by_locale
             .get(FALLBACK_LOCALE)
             .cloned()
@@ -342,6 +361,7 @@ mod tests {
         assert_eq!(languages.select(Some("zh_cn")).text("skill.axes"), "斧技");
         assert_eq!(languages.select(Some("ja_jp")).text("skill.axes"), "Axes");
 
+        let reference = Messages::bundled(FALLBACK_LOCALE).0;
         for (contents, error) in [
             ("[skill]\nfishing = \"x\"\n", "unknown key `skill.fishing`"),
             (
@@ -350,14 +370,39 @@ mod tests {
             ),
             ("[skill]\nmining = 1\n", "`skill.mining` must be a string"),
         ] {
-            fs::write(lang.join("ja_jp.toml"), contents).unwrap();
-            let message = Languages::load(&directory).err().unwrap();
+            let table: Table = toml::from_str(contents).unwrap();
+            let message = merge(&reference, &reference, &table).unwrap_err();
             assert!(message.contains(error), "{message}");
+
+            fs::write(lang.join("ja_jp.toml"), contents).unwrap();
+            let languages = Languages::load(&directory).unwrap();
+            assert_eq!(
+                languages.select(Some("ja_jp")).text("skill.mining"),
+                "Mining"
+            );
+            assert_eq!(
+                fs::read_to_string(lang.join("ja_jp.toml")).unwrap(),
+                contents
+            );
+
+            fs::write(lang.join("zh_cn.toml"), contents).unwrap();
+            let languages = Languages::load(&directory).unwrap();
+            assert_eq!(languages.select(Some("zh_cn")).text("skill.axes"), "斧技");
+            assert_eq!(
+                fs::read_to_string(lang.join("zh_cn.toml")).unwrap(),
+                BUNDLED[1].1
+            );
         }
         fs::remove_file(lang.join("ja_jp.toml")).unwrap();
-        fs::write(directory.join("language.toml"), "default = \"fr_fr\"\n").unwrap();
-        let message = Languages::load(&directory).err().unwrap();
-        assert!(message.contains("\"fr_fr\" has no file"), "{message}");
+        for invalid_config in ["default = \"fr_fr\"\n", "unknown = true\n"] {
+            fs::write(directory.join("language.toml"), invalid_config).unwrap();
+            let languages = Languages::load(&directory).unwrap();
+            assert_eq!(languages.select(None).text("skill.axes"), "斧技");
+            assert_eq!(
+                fs::read_to_string(directory.join("language.toml")).unwrap(),
+                DEFAULT_CONFIG
+            );
+        }
 
         fs::remove_dir_all(directory).unwrap();
     }

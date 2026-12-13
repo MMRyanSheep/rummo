@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use pumpkin_plugin_api::Context;
-use pumpkin_plugin_api::scheduler::SchedulerExt;
+use pumpkin_plugin_api::scheduler::schedule_repeating_task;
 
 use super::ability_manager::AbilityId;
 
@@ -20,8 +19,8 @@ pub struct CooldownManager {
 }
 
 impl CooldownManager {
-    pub(crate) fn schedule_cleanup(context: &Context) {
-        context.schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| {
+    pub(crate) fn schedule_cleanup() {
+        schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
             let now = Instant::now();
             COOLDOWNS
                 .lock()

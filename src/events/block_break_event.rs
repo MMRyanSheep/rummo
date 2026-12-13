@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use pumpkin_plugin_api::events::{BlockBreakEvent, EventData, EventHandler, EventPriority};
+use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, Result, Server};
 
 use crate::abilities::woodcutting::tree_feller;
@@ -20,25 +20,44 @@ pub(crate) struct BlockBreak {
 impl BlockBreak {
     /// Loads mining and woodcutting block experience tables into one lookup map.
     pub(crate) fn load(directory: &Path) -> Result<Self> {
-        let mut experience = HashMap::new();
-        load_experience_file(
-            &directory.join("mining_experience.toml"),
-            DEFAULT_MINING_EXPERIENCE,
-            SkillType::Mining,
-            &mut experience,
-        )?;
-        load_experience_file(
-            &directory.join("woodcutting_experience.toml"),
+        let mining_path = directory.join("mining_experience.toml");
+        let woodcutting_path = directory.join("woodcutting_experience.toml");
+        let mining =
+            load_experience_file(&mining_path, DEFAULT_MINING_EXPERIENCE, SkillType::Mining)?;
+        let woodcutting = load_experience_file(
+            &woodcutting_path,
             DEFAULT_WOODCUTTING_EXPERIENCE,
             SkillType::Woodcutting,
-            &mut experience,
         )?;
-        Ok(Self { experience })
+        match merge_experience_tables(mining, woodcutting) {
+            Ok(experience) => Ok(Self { experience }),
+            Err(error) => {
+                tracing::error!(
+                    mining = %mining_path.display(),
+                    woodcutting = %woodcutting_path.display(),
+                    %error,
+                    "Conflicting experience configs, overwriting with defaults"
+                );
+                let mining = parse_default_experience(
+                    &mining_path,
+                    DEFAULT_MINING_EXPERIENCE,
+                    SkillType::Mining,
+                )?;
+                let woodcutting = parse_default_experience(
+                    &woodcutting_path,
+                    DEFAULT_WOODCUTTING_EXPERIENCE,
+                    SkillType::Woodcutting,
+                )?;
+                let experience = merge_experience_tables(mining, woodcutting)?;
+                config::write_default(&mining_path, DEFAULT_MINING_EXPERIENCE)?;
+                config::write_default(&woodcutting_path, DEFAULT_WOODCUTTING_EXPERIENCE)?;
+                Ok(Self { experience })
+            }
+        }
     }
 
-    pub(crate) fn register(self, context: &Context) -> Result<()> {
-        context.register_event_handler(self, EventPriority::Normal, false)?;
-        Ok(())
+    pub(crate) fn register(self, context: &Context) {
+        context.register_event_handler(self, EventPriority::Normal, false);
     }
 }
 
@@ -46,47 +65,72 @@ fn load_experience_file(
     path: &Path,
     default: &str,
     skill: SkillType,
-    experience: &mut HashMap<String, (SkillType, u32)>,
-) -> Result<()> {
-    let rewards: HashMap<String, u32> = config::load(path, default)?;
+) -> Result<HashMap<String, u32>> {
+    config::load(path, default, |rewards: HashMap<String, u32>| {
+        validate_experience_entries(rewards, skill)
+    })
+}
+
+fn parse_default_experience(
+    path: &Path,
+    default: &str,
+    skill: SkillType,
+) -> Result<HashMap<String, u32>> {
+    let rewards: HashMap<String, u32> = toml::from_str(default)
+        .map_err(|error| format!("Cannot load default {}: {error}", path.display()))?;
+    validate_experience_entries(rewards, skill)
+        .map_err(|error| format!("Cannot load default {}: {error}", path.display()))
+}
+
+fn validate_experience_entries(
+    rewards: HashMap<String, u32>,
+    skill: SkillType,
+) -> Result<HashMap<String, u32>> {
+    let mut entries = HashMap::with_capacity(rewards.len());
     let mut seen = HashSet::with_capacity(rewards.len());
-    experience.reserve(rewards.len());
-    for (block, &exp) in &rewards {
-        let id = placed_ore_tracker::block_id(block);
-        if !seen.insert(id) {
-            return Err(format!(
-                "Duplicate {} experience for {id} in {}",
-                skill.id(),
-                path.display()
-            ));
+    for (block, exp) in rewards {
+        let id = placed_ore_tracker::block_id(&block);
+        if !seen.insert(id.to_owned()) {
+            return Err(format!("Duplicate {} experience for {id}", skill.id()));
         }
-        if exp == 0 {
-            continue;
+        if exp != 0 {
+            entries.insert(id.to_owned(), exp);
         }
-        if let Some(&(existing_skill, _)) = experience.get(id) {
-            return Err(format!(
-                "Block {id} has both {} and {} experience in {}",
-                existing_skill.id(),
-                skill.id(),
-                path.display()
-            ));
-        }
-        experience.insert(id.to_owned(), (skill, exp));
     }
-    Ok(())
+    Ok(entries)
+}
+
+fn merge_experience_tables(
+    mining: HashMap<String, u32>,
+    woodcutting: HashMap<String, u32>,
+) -> Result<HashMap<String, (SkillType, u32)>> {
+    let mut experience = HashMap::with_capacity(mining.len() + woodcutting.len());
+    for (id, exp) in mining {
+        experience.insert(id, (SkillType::Mining, exp));
+    }
+    for (id, exp) in woodcutting {
+        if let Some(&(existing_skill, _)) = experience.get(&id) {
+            return Err(format!(
+                "Block {id} has both {} and {} experience",
+                existing_skill.id(),
+                SkillType::Woodcutting.id()
+            ));
+        }
+        experience.insert(id, (SkillType::Woodcutting, exp));
+    }
+    Ok(experience)
 }
 
 impl EventHandler<BlockBreakEvent> for BlockBreak {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<BlockBreakEvent>,
-    ) -> EventData<BlockBreakEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, BlockBreakEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.cancelled {
-            return data;
+            return;
         }
         let Some(player) = data.player.as_ref() else {
-            return data;
+            return;
         };
         let id = placed_ore_tracker::block_id(&data.block);
         if let Some(&(skill, exp)) = self.experience.get(id) {
@@ -114,8 +158,13 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 _ => {}
             }
         }
-        tree_feller::try_fell_tree(player, id, data.block_pos, data.should_drop);
-        data
+        // When drops are enabled, fell the tree inside the corresponding drop event.
+        if !data.should_drop
+            && let Some(kind) = tree_feller::wood_kind_from_block_id(id)
+        {
+            tree_feller::try_fell_tree(player, &data.target_world, kind, data.block_pos, |_| {})
+                .await;
+        }
     }
 }
 
@@ -246,36 +295,59 @@ mod tests {
     }
 
     #[test]
-    fn rejects_duplicate_keys_within_a_file_and_conflicts_across_files() {
+    fn overwrites_duplicate_and_conflicting_experience_files_with_defaults() {
         let duplicate_dir = temp_dir("duplicate");
-        fs::write(duplicate_dir.join("mining_experience.toml"), "").unwrap();
+        let mining_path = duplicate_dir.join("mining_experience.toml");
+        let woodcutting_path = duplicate_dir.join("woodcutting_experience.toml");
+        fs::write(&mining_path, "").unwrap();
         fs::write(
-            duplicate_dir.join("woodcutting_experience.toml"),
+            &woodcutting_path,
             "oak_log = 70\n\"minecraft:oak_log\" = 80\n",
         )
         .unwrap();
-        let error = BlockBreak::load(&duplicate_dir).err().unwrap();
-        assert!(
-            error.contains("Duplicate woodcutting experience"),
-            "{error}"
+        let handler = BlockBreak::load(&duplicate_dir).unwrap();
+        assert_eq!(
+            handler.experience.get("oak_log"),
+            Some(&(SkillType::Woodcutting, 70))
         );
-        assert!(error.contains("woodcutting_experience.toml"), "{error}");
+        assert_eq!(handler.experience.get("stone"), None);
+        assert_eq!(fs::read_to_string(&mining_path).unwrap(), "");
+        assert_eq!(
+            fs::read_to_string(&woodcutting_path).unwrap(),
+            DEFAULT_WOODCUTTING_EXPERIENCE
+        );
         fs::remove_dir_all(duplicate_dir).unwrap();
 
         let conflict_dir = temp_dir("conflict");
-        fs::write(
-            conflict_dir.join("mining_experience.toml"),
-            "oak_log = 10\n",
-        )
-        .unwrap();
-        fs::write(
-            conflict_dir.join("woodcutting_experience.toml"),
-            "oak_log = 70\n",
-        )
-        .unwrap();
-        let error = BlockBreak::load(&conflict_dir).err().unwrap();
-        assert!(error.contains("mining and woodcutting"), "{error}");
-        assert!(error.contains("woodcutting_experience.toml"), "{error}");
+        let mining_path = conflict_dir.join("mining_experience.toml");
+        let woodcutting_path = conflict_dir.join("woodcutting_experience.toml");
+        fs::write(&mining_path, "oak_log = 10\n").unwrap();
+        fs::write(&woodcutting_path, "oak_log = 70\n").unwrap();
+        let handler = BlockBreak::load(&conflict_dir).unwrap();
+        assert_eq!(
+            handler.experience.get("oak_log"),
+            Some(&(SkillType::Woodcutting, 70))
+        );
+        assert_eq!(
+            handler.experience.get("stone"),
+            Some(&(SkillType::Mining, 15))
+        );
+        assert_eq!(
+            fs::read_to_string(&mining_path).unwrap(),
+            DEFAULT_MINING_EXPERIENCE
+        );
+        assert_eq!(
+            fs::read_to_string(&woodcutting_path).unwrap(),
+            DEFAULT_WOODCUTTING_EXPERIENCE
+        );
+        assert_eq!(
+            fs::read_to_string(mining_path.with_added_extension("bak")).unwrap(),
+            "oak_log = 10\n"
+        );
+        assert_eq!(
+            fs::read_to_string(woodcutting_path.with_added_extension("bak")).unwrap(),
+            "oak_log = 70\n"
+        );
         fs::remove_dir_all(conflict_dir).unwrap();
     }
 }
