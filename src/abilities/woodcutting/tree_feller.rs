@@ -8,10 +8,8 @@ use pumpkin_plugin_api::{
     Block, BlockType, BlockTypeExt, ItemStack, ItemStackExt, Player, Result as PluginResult, World,
 };
 
-use crate::abilities::ability_definition::AbilityDefinition;
 use crate::abilities::ability_manager::AbilityId;
-use crate::abilities::active_ability_manager::{self, show_cooldown};
-use crate::abilities::cooldown_manager::CooldownManager;
+use crate::abilities::active_ability_manager;
 use crate::i18n;
 use crate::skills::axes::is_axe;
 use crate::skills::skill_manager::player_uuid;
@@ -364,24 +362,13 @@ pub(crate) fn clear() {
         .clear();
 }
 
-pub(crate) fn activate_tree_feller(
-    player: &Player,
-    player_id: u128,
-    definition: &AbilityDefinition,
-) -> Result<bool, &'static str> {
-    let ability_id = AbilityId::TreeFeller;
-    if let Some(remaining) =
-        CooldownManager::start_cooldown(player, player_id, ability_id, definition)?
-    {
-        show_cooldown(player, ability_id, remaining);
-        return Ok(false);
-    }
+pub(crate) fn activate_tree_feller(player: &Player) -> bool {
     let messages = i18n::for_player(player);
     player.show_subtitle(TextComponent::text(
         messages.text("ability.tree_feller.activated"),
     ));
     player.show_title(TextComponent::text(""));
-    Ok(true)
+    true
 }
 
 pub(crate) fn deactivate_tree_feller(player: &Player) {

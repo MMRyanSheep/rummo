@@ -15,6 +15,7 @@ use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result};
 use tracing::info;
 
 use abilities::ability_registry::AbilityRegistry;
+use abilities::active_ability_manager;
 use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
@@ -86,6 +87,7 @@ impl Plugin for Rummo {
     }
 
     fn on_unload(&self, _context: Context) -> Result<()> {
+        active_ability_manager::clear();
         tree_feller::clear();
         placed_ore_tracker::clear();
         SkillManager::shutdown()?;

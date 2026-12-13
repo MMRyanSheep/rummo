@@ -9,7 +9,8 @@ base_cooldown = 120.0
 cooldown_per_level = 0.9
 # Minimum cooldown in seconds.
 min_cooldown = 30.0
-duration = 4.0
+# Base active duration in seconds (actual = base_duration * level / 3; switches to toggle mode when duration exceeds cooldown).
+base_duration = 4.0
 
 [abilities.berserk]
 # Parent skill ID.
@@ -22,8 +23,8 @@ base_cooldown = 120.0
 cooldown_per_level = 0.9
 # Minimum cooldown in seconds.
 min_cooldown = 30.0
-# Active time in seconds.
-duration = 5.0
+# Base active duration in seconds (actual = base_duration * level / 3; switches to toggle mode when duration exceeds cooldown).
+base_duration = 5.0
 
 [abilities.tree_feller]
 # Parent skill ID.
@@ -36,5 +37,5 @@ base_cooldown = 120.0
 cooldown_per_level = 0.9
 # Minimum cooldown in seconds.
 min_cooldown = 30.0
-# Active time in seconds.
-duration = 5.0
+# Base active duration in seconds (actual = base_duration * level / 3; switches to toggle mode when duration exceeds cooldown).
+base_duration = 5.0

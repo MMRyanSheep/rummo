@@ -40,9 +40,9 @@ impl AbilityRegistry {
 
     fn validate(&self) -> Result<()> {
         for (id, definition) in &self.abilities {
-            if definition.duration.is_zero() {
+            if definition.base_duration.is_zero() {
                 return Err(format!(
-                    "Invalid settings for {id:?}: duration must be positive"
+                    "Invalid settings for {id:?}: base_duration must be positive"
                 ));
             }
             if definition.min_cooldown > definition.base_cooldown {
@@ -73,6 +73,8 @@ mod tests {
         assert_eq!(definition.base_cooldown, Duration::from_secs(120));
         assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
         assert_eq!(definition.min_cooldown, Duration::from_secs(30));
+        assert_eq!(definition.base_duration, Duration::from_secs(4));
+        assert_eq!(definition.toggle_level(), Some(54));
     }
 
     #[test]
@@ -81,7 +83,8 @@ mod tests {
         let definition = registry.get(AbilityId::Berserk).unwrap();
 
         assert_eq!(definition.parent_skill, SkillType::Unarmed);
-        assert_eq!(definition.duration, Duration::from_secs(5));
+        assert_eq!(definition.base_duration, Duration::from_secs(5));
+        assert_eq!(definition.toggle_level(), Some(47));
     }
 
     #[test]
@@ -95,7 +98,76 @@ mod tests {
         assert_eq!(definition.base_cooldown, Duration::from_secs(120));
         assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
         assert_eq!(definition.min_cooldown, Duration::from_secs(30));
-        assert_eq!(definition.duration, Duration::from_secs(5));
+        assert_eq!(definition.base_duration, Duration::from_secs(5));
+        assert_eq!(definition.toggle_level(), Some(47));
+    }
+
+    #[test]
+    fn scales_duration_by_level_and_precomputes_toggle_thresholds() {
+        let registry: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
+
+        let super_breaker = registry.get(AbilityId::SuperBreaker).unwrap();
+        assert_eq!(
+            super_breaker.duration_at_level(1),
+            Duration::from_secs(4) / 3
+        );
+        assert_eq!(super_breaker.duration_at_level(3), Duration::from_secs(4));
+        assert_eq!(
+            super_breaker.duration_at_level(10),
+            Duration::from_secs(40) / 3
+        );
+        assert_eq!(super_breaker.duration_at_level(54), Duration::from_secs(72));
+        assert_eq!(
+            super_breaker.duration_at_level(100),
+            Duration::from_secs(400) / 3
+        );
+        assert!(!super_breaker.is_toggle_mode(53));
+        assert!(super_breaker.is_toggle_mode(54));
+        assert!(
+            super_breaker.duration_at_level(53) <= super_breaker.cooldown_at_level(53)
+                && super_breaker.duration_at_level(54) > super_breaker.cooldown_at_level(54)
+        );
+
+        let berserk = registry.get(AbilityId::Berserk).unwrap();
+        assert_eq!(berserk.duration_at_level(1), Duration::from_secs(5) / 3);
+        assert_eq!(berserk.duration_at_level(3), Duration::from_secs(5));
+        assert!(!berserk.is_toggle_mode(46));
+        assert!(berserk.is_toggle_mode(47));
+        assert!(
+            berserk.duration_at_level(46) <= berserk.cooldown_at_level(46)
+                && berserk.duration_at_level(47) > berserk.cooldown_at_level(47)
+        );
+    }
+
+    #[test]
+    fn handles_immediate_and_unreachable_toggle_thresholds() {
+        let immediate = r#"
+[abilities.super_breaker]
+parent_skill = "mining"
+unlock_level = 1
+base_cooldown = 10.0
+cooldown_per_level = 0.0
+min_cooldown = 10.0
+base_duration = 31.0
+"#;
+        let registry: AbilityRegistry = toml::from_str(immediate).unwrap();
+        let definition = registry.get(AbilityId::SuperBreaker).unwrap();
+        assert_eq!(definition.toggle_level(), Some(1));
+        assert!(definition.is_toggle_mode(1));
+
+        let unreachable = r#"
+[abilities.super_breaker]
+parent_skill = "mining"
+unlock_level = 1
+base_cooldown = 1000.0
+cooldown_per_level = 0.0
+min_cooldown = 1000.0
+base_duration = 0.000000001
+"#;
+        let registry: AbilityRegistry = toml::from_str(unreachable).unwrap();
+        let definition = registry.get(AbilityId::SuperBreaker).unwrap();
+        assert_eq!(definition.toggle_level(), None);
+        assert!(!definition.is_toggle_mode(u32::MAX));
     }
 
     #[test]
@@ -110,37 +182,42 @@ mod tests {
 
     #[test]
     fn fills_missing_abilities_from_defaults_without_overriding_existing_ones() {
-        let legacy = r#"
+        let partial = r#"
 [abilities.super_breaker]
 parent_skill = "mining"
 unlock_level = 10
 base_cooldown = 90.0
 cooldown_per_level = 1.0
 min_cooldown = 20.0
-duration = 6.0
+base_duration = 6.0
 "#;
-        let mut registry: AbilityRegistry = toml::from_str(legacy).unwrap();
+        let mut registry: AbilityRegistry = toml::from_str(partial).unwrap();
         let defaults: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
         registry.merge_defaults(defaults);
         registry.validate().unwrap();
 
         let super_breaker = registry.get(AbilityId::SuperBreaker).unwrap();
         assert_eq!(super_breaker.base_cooldown, Duration::from_secs(90));
-        assert_eq!(super_breaker.duration, Duration::from_secs(6));
+        assert_eq!(super_breaker.base_duration, Duration::from_secs(6));
 
         let tree_feller = registry.get(AbilityId::TreeFeller).unwrap();
         assert_eq!(tree_feller.parent_skill, SkillType::Woodcutting);
-        assert_eq!(tree_feller.duration, Duration::from_secs(5));
+        assert_eq!(tree_feller.base_duration, Duration::from_secs(5));
     }
 
     #[test]
-    fn rejects_invalid_ability_settings() {
+    fn rejects_invalid_and_legacy_ability_settings() {
         for (original, invalid, field) in [
             ("\"mining\"", "\"unknown\"", "parent_skill"),
             ("120.0", "-120.0", "base_cooldown"),
             ("0.9", "inf", "cooldown_per_level"),
             ("30.0", "121.0", "min_cooldown"),
-            ("duration = 4.0", "duration = 0.0", "duration"),
+            (
+                "base_duration = 4.0",
+                "base_duration = 0.0",
+                "base_duration",
+            ),
+            ("base_duration = 4.0", "duration = 4.0", "duration"),
         ] {
             let contents = DEFAULT_CONFIG.replace(original, invalid);
             let error = toml::from_str::<AbilityRegistry>(&contents)

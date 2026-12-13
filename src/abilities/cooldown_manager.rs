@@ -2,12 +2,10 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use pumpkin_plugin_api::Context;
 use pumpkin_plugin_api::scheduler::SchedulerExt;
-use pumpkin_plugin_api::{Context, Player};
 
-use super::ability_definition::AbilityDefinition;
 use super::ability_manager::AbilityId;
-use crate::skills::skill_manager::SkillManager;
 
 type Uuid = u128;
 
@@ -39,32 +37,12 @@ impl CooldownManager {
         });
     }
 
-    fn calculate_cooldown(player: &Player, definition: &AbilityDefinition) -> Duration {
-        match SkillManager::get_skill(player, definition.parent_skill) {
-            Ok(skill) => Self::cooldown_at_level(definition, skill.level),
-            Err(error) => {
-                tracing::error!(%error, "Failed to read skill level for ability cooldown");
-                definition.base_cooldown
-            }
-        }
-    }
-
-    fn cooldown_at_level(definition: &AbilityDefinition, level: u32) -> Duration {
-        let reduction = definition.cooldown_per_level.saturating_mul(level);
-        definition
-            .base_cooldown
-            .saturating_sub(reduction)
-            .max(definition.min_cooldown)
-    }
-
     /// Starts a cooldown when ready or returns the remaining wait.
     pub(crate) fn start_cooldown(
-        player: &Player,
         player_id: Uuid,
         ability_id: AbilityId,
-        definition: &AbilityDefinition,
+        duration: Duration,
     ) -> Result<Option<Duration>, &'static str> {
-        let duration = Self::calculate_cooldown(player, definition);
         let now = Instant::now();
         COOLDOWNS
             .lock()
@@ -115,7 +93,7 @@ mod tests {
 
         for (level, seconds) in [(10, 111), (50, 75), (100, 30), (101, 30), (u32::MAX, 30)] {
             assert_eq!(
-                CooldownManager::cooldown_at_level(definition, level),
+                definition.cooldown_at_level(level),
                 Duration::from_secs(seconds)
             );
         }

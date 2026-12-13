@@ -3,6 +3,7 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{EventData, EventHandler, EventPriority, PlayerLeaveEvent};
 use pumpkin_plugin_api::{Context, Result, Server};
 
+use crate::abilities::active_ability_manager;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::skill_manager::SkillManager;
 use crate::ui::bossbar_manager::BossBarManager;
@@ -34,6 +35,7 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         _server: Server,
         data: EventData<PlayerLeaveEvent>,
     ) -> EventData<PlayerLeaveEvent> {
+        active_ability_manager::on_player_leave(&data.player);
         self.forging_sessions.close_for_player(&data.player);
         self.boss_bars.remove_player(&data.player);
         SkillManager::on_player_leave(&data.player);
