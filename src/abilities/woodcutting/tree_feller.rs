@@ -416,9 +416,32 @@ pub(crate) async fn try_fell_tree(
     };
     drop(chunks);
 
-    // Queue drops before awaiting block updates so the paired BlockDropItemEvent sees them.
+    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
+    let mut removed_counts = [0u16; WOOD_KIND_COUNT];
+    for block in plan.extra_blocks() {
+        let pos = block.pos.to_block_pos();
+        let expected = BlockClass::Wood {
+            kind: block.kind,
+            waterlogged: block.waterlogged,
+        };
+        if table.classify(world.get_block_state_id(pos)) != expected {
+            continue;
+        }
+        let replacement = if block.waterlogged {
+            table.water_state_id
+        } else {
+            table.air_state_id
+        };
+        world.set_block_state(pos, replacement, flags).await;
+        if should_drop {
+            removed_counts[block.kind as usize] =
+                removed_counts[block.kind as usize].saturating_add(1);
+        }
+    }
+
+    // Record only verified removals after the loop so the drop TTL starts once updates finish.
     if should_drop {
-        let drops = plan.collect_drops();
+        let drops = counts_to_drops(&removed_counts);
         if !drops.is_empty() {
             let world_id = world.get_id();
             let now = Instant::now();
@@ -427,18 +450,6 @@ pub(crate) async fn try_fell_tree(
                 .expect("tree feller pending drops lock")
                 .record(world_id, origin_pos, drops, now);
         }
-    }
-
-    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-    for block in plan.extra_blocks() {
-        let replacement = if block.waterlogged {
-            table.water_state_id
-        } else {
-            table.air_state_id
-        };
-        world
-            .set_block_state(block.pos.to_block_pos(), replacement, flags)
-            .await;
     }
 }
 
@@ -594,21 +605,26 @@ impl TreeFellPlan {
         &self.blocks[1..]
     }
 
+    #[cfg(test)]
     fn collect_drops(&self) -> Vec<(WoodKind, u16)> {
         let mut counts = [0u16; WOOD_KIND_COUNT];
         for block in self.extra_blocks() {
             counts[block.kind as usize] = counts[block.kind as usize].saturating_add(1);
         }
-        let mut drops = Vec::new();
-        for (index, &count) in counts.iter().enumerate() {
-            if count > 0
-                && let Some(kind) = WoodKind::from_index(index as u8)
-            {
-                drops.push((kind, count));
-            }
-        }
-        drops
+        counts_to_drops(&counts)
     }
+}
+
+fn counts_to_drops(counts: &[u16; WOOD_KIND_COUNT]) -> Vec<(WoodKind, u16)> {
+    let mut drops = Vec::new();
+    for (index, &count) in counts.iter().enumerate() {
+        if count > 0
+            && let Some(kind) = WoodKind::from_index(index as u8)
+        {
+            drops.push((kind, count));
+        }
+    }
+    drops
 }
 
 fn collect_tree_blocks(

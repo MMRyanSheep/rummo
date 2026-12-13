@@ -1,5 +1,4 @@
 use pumpkin_plugin_api::Player;
-use pumpkin_plugin_api::common::Hand;
 
 const MIN_LEVEL: u32 = 100;
 const DISARM_CHANCE: f64 = 0.33;
@@ -12,19 +11,30 @@ pub(crate) async fn try_disarm(target: &Player, level: u32) {
         return;
     }
     let inventory = target.get_inventory();
-    let Some(stack) = inventory.get_item_in_hand(Hand::Right) else {
+    let hand_slot = u32::from(inventory.get_selected_slot());
+    let storage = inventory.as_inventory();
+    if storage.get_item(hand_slot).is_none()
+        || !STORAGE_SLOTS
+            .into_iter()
+            .any(|slot| storage.get_item(slot).is_none())
+    {
+        return;
+    }
+    // Remove from the pinned hotbar slot first so concurrent hotbar changes cannot duplicate the item
+    // or clear a replacement stack, then place into a currently empty storage slot with rollback.
+    let Some(stack) = storage.remove_item(hand_slot).await else {
         return;
     };
-    let storage = inventory.as_inventory();
-    let Some(slot) = STORAGE_SLOTS
+    if let Some(slot) = STORAGE_SLOTS
         .into_iter()
         .find(|&slot| storage.get_item(slot).is_none())
-    else {
-        return;
-    };
-    // Moving the whole stack keeps its count and components.
-    storage.set_item(slot, Some(stack)).await;
-    inventory.set_item_in_hand(Hand::Right, None).await;
+    {
+        storage.set_item(slot, Some(stack)).await;
+    } else if storage.get_item(hand_slot).is_none() {
+        storage.set_item(hand_slot, Some(stack)).await;
+    } else {
+        inventory.give_item(stack, true).await;
+    }
 }
 
 fn should_disarm(level: u32, roll: f64) -> bool {

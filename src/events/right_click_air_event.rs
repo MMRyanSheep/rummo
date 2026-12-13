@@ -21,7 +21,7 @@ struct RightClickAir {
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickAir {
-    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerInteractEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerInteractEvent>) {
         let Ok(data) = event.get() else {
             return;
         };
@@ -29,6 +29,12 @@ impl EventHandler<PlayerInteractEvent> for RightClickAir {
             return;
         }
         let held_item = get_held_item(&data.player).await;
+        if !server
+            .get_player_by_uuid(data.player.get_id())
+            .is_some_and(|online| online.as_entity().get_id() == data.player.as_entity().get_id())
+        {
+            return;
+        }
         // No stack means an empty main hand.
         if let Some(ability_id) =
             held_item.map_or(Some(AbilityId::Berserk), |item| item.ability_id())

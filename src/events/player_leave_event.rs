@@ -34,7 +34,7 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
             return;
         };
         active_ability_manager::on_player_leave(&data.player);
-        self.forging_sessions.close_for_player(&data.player).await;
+        self.forging_sessions.on_player_leave(&data.player).await;
         self.boss_bars.remove_player(&data.player).await;
         SkillManager::on_player_leave(&data.player);
     }

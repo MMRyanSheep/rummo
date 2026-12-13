@@ -15,22 +15,30 @@ pub(crate) async fn wear_player_armor(player: &Player, level: u32) {
 
     let inventory = player.get_inventory();
     if let Some(stack) = inventory.get_helmet()
-        && let Some(update) = wear_stack(stack, durability_loss).await
+        && let Some(update) = wear_stack(&stack, durability_loss).await
+        && let Some(current) = inventory.get_helmet()
+        && stack.is_similar(current).await
     {
         inventory.set_helmet(update).await;
     }
     if let Some(stack) = inventory.get_chestplate()
-        && let Some(update) = wear_stack(stack, durability_loss).await
+        && let Some(update) = wear_stack(&stack, durability_loss).await
+        && let Some(current) = inventory.get_chestplate()
+        && stack.is_similar(current).await
     {
         inventory.set_chestplate(update).await;
     }
     if let Some(stack) = inventory.get_leggings()
-        && let Some(update) = wear_stack(stack, durability_loss).await
+        && let Some(update) = wear_stack(&stack, durability_loss).await
+        && let Some(current) = inventory.get_leggings()
+        && stack.is_similar(current).await
     {
         inventory.set_leggings(update).await;
     }
     if let Some(stack) = inventory.get_boots()
-        && let Some(update) = wear_stack(stack, durability_loss).await
+        && let Some(update) = wear_stack(&stack, durability_loss).await
+        && let Some(current) = inventory.get_boots()
+        && stack.is_similar(current).await
     {
         inventory.set_boots(update).await;
     }
@@ -48,8 +56,8 @@ fn is_crit(level: u32) -> bool {
 fn durability_loss_for_level(level: u32) -> i32 {
     (level.min(MAX_LEVEL) as f32 * DAMAGE_PER_LEVEL) as i32
 }
-/// Returns the slot update, with an empty slot for broken armor.
-async fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
+/// Returns the slot update, with an empty slot for broken armor, leaving `stack` unchanged for revalidation.
+async fn wear_stack(stack: &ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
     let mut damage = 0;
     let mut max_damage = None;
     for component in stack.get_components().await {
@@ -71,10 +79,11 @@ async fn wear_stack(stack: ItemStack, durability_loss: i32) -> Option<Option<Ite
     let Some(new_damage) = damage_armor(damage, max_damage, durability_loss) else {
         return Some(None);
     };
-    stack
+    let updated = stack.clone().await;
+    updated
         .set_component(DataComponent::Damage, encode_durability(new_damage))
         .await;
-    Some(Some(stack))
+    Some(Some(updated))
 }
 
 fn damage_armor(damage: i32, max_damage: i32, durability_loss: i32) -> Option<i32> {

@@ -41,7 +41,7 @@ struct RightClickBlock {
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
-    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerInteractEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerInteractEvent>) {
         let Ok(mut data) = event.get() else {
             return;
         };
@@ -50,7 +50,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
         }
         if vanilla_key(&data.block) == Some("iron_block") {
             self.forging_window
-                .open(&data.player, &self.forging_sessions)
+                .open(&server, &data.player, &self.forging_sessions)
                 .await;
             data.cancelled = true;
             if let Err(error) = event.set(data) {

@@ -9,7 +9,7 @@ use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
-use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen};
+use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server};
 
 use super::repair::{self, RepairPlan};
 use super::{ForgingOperation, classify_operation};
@@ -75,18 +75,261 @@ impl ButtonTemplates {
     }
 }
 
-struct ForgingSession {
-    inventory: Arc<Inventory>,
-    buttons: Arc<ButtonTemplates>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SessionClickState {
+    None,
+    Interactive,
+    Busy,
+}
+
+enum BeginOpen<I> {
+    Busy,
+    Started(Option<I>),
+}
+
+enum SessionEntry<I, B> {
+    Opening { leave_requested: bool },
+    Open(ForgingSession<I, B>),
+}
+
+struct ForgingSession<I, B> {
+    id: u64,
+    inventory: I,
+    buttons: B,
     button_ready: bool,
     refresh_scheduled: bool,
+    forging: bool,
+    pending_close: bool,
+}
+
+struct SessionTable<I, B> {
+    next_id: u64,
+    entries: HashMap<u128, SessionEntry<I, B>>,
+}
+
+impl<I, B> Default for SessionTable<I, B> {
+    fn default() -> Self {
+        Self {
+            next_id: 0,
+            entries: HashMap::new(),
+        }
+    }
+}
+
+impl<I: Clone, B: Clone> SessionTable<I, B> {
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn click_state(&self, uuid: u128) -> SessionClickState {
+        match self.entries.get(&uuid) {
+            None => SessionClickState::None,
+            Some(SessionEntry::Opening { .. }) => SessionClickState::Busy,
+            Some(SessionEntry::Open(session)) if session.forging || session.pending_close => {
+                SessionClickState::Busy
+            }
+            Some(SessionEntry::Open(_)) => SessionClickState::Interactive,
+        }
+    }
+
+    fn begin_open(&mut self, uuid: u128) -> BeginOpen<I> {
+        match self.entries.get(&uuid) {
+            Some(SessionEntry::Opening { .. }) => return BeginOpen::Busy,
+            Some(SessionEntry::Open(session)) if session.forging || session.pending_close => {
+                return BeginOpen::Busy;
+            }
+            _ => {}
+        }
+        let previous = match self.entries.insert(
+            uuid,
+            SessionEntry::Opening {
+                leave_requested: false,
+            },
+        ) {
+            Some(SessionEntry::Open(session)) => Some(session.inventory),
+            _ => None,
+        };
+        BeginOpen::Started(previous)
+    }
+
+    fn is_opening_active(&self, uuid: u128) -> bool {
+        matches!(
+            self.entries.get(&uuid),
+            Some(SessionEntry::Opening {
+                leave_requested: false
+            })
+        )
+    }
+
+    fn cancel_open(&mut self, uuid: u128) {
+        if matches!(self.entries.get(&uuid), Some(SessionEntry::Opening { .. })) {
+            self.entries.remove(&uuid);
+        }
+    }
+
+    fn finish_open(&mut self, uuid: u128, inventory: I, buttons: B) -> Result<u64, I> {
+        let can_open = matches!(
+            self.entries.get(&uuid),
+            Some(SessionEntry::Opening {
+                leave_requested: false
+            })
+        );
+        if !can_open {
+            self.cancel_open(uuid);
+            return Err(inventory);
+        }
+        self.next_id = self.next_id.wrapping_add(1);
+        let id = self.next_id;
+        self.entries.insert(
+            uuid,
+            SessionEntry::Open(ForgingSession {
+                id,
+                inventory,
+                buttons,
+                button_ready: false,
+                refresh_scheduled: false,
+                forging: false,
+                pending_close: false,
+            }),
+        );
+        Ok(id)
+    }
+
+    fn close_window(&mut self, uuid: u128) -> Option<I> {
+        match self.entries.get_mut(&uuid) {
+            Some(SessionEntry::Open(session)) if session.forging => {
+                session.pending_close = true;
+                None
+            }
+            Some(SessionEntry::Open(_)) => match self.entries.remove(&uuid) {
+                Some(SessionEntry::Open(session)) => Some(session.inventory),
+                _ => None,
+            },
+            // Ignore close events for an earlier screen fired while a new forging window is opening.
+            Some(SessionEntry::Opening { .. }) | None => None,
+        }
+    }
+
+    fn leave_player(&mut self, uuid: u128) -> Option<I> {
+        match self.entries.get_mut(&uuid) {
+            Some(SessionEntry::Opening { leave_requested }) => {
+                *leave_requested = true;
+                None
+            }
+            Some(SessionEntry::Open(session)) if session.forging => {
+                session.pending_close = true;
+                None
+            }
+            Some(SessionEntry::Open(_)) => match self.entries.remove(&uuid) {
+                Some(SessionEntry::Open(session)) => Some(session.inventory),
+                _ => None,
+            },
+            None => None,
+        }
+    }
+
+    fn interactive_inventory(&self, uuid: u128) -> Option<I> {
+        match self.entries.get(&uuid) {
+            Some(SessionEntry::Open(session)) if !session.forging && !session.pending_close => {
+                Some(session.inventory.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn schedule_refresh(&mut self, uuid: u128) -> bool {
+        if let Some(SessionEntry::Open(session)) = self.entries.get_mut(&uuid)
+            && !session.forging
+            && !session.pending_close
+            && !session.refresh_scheduled
+        {
+            session.refresh_scheduled = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn take_refresh(&mut self, uuid: u128) -> Option<(u64, I, B)> {
+        let Some(SessionEntry::Open(session)) = self.entries.get_mut(&uuid) else {
+            return None;
+        };
+        session.refresh_scheduled = false;
+        if session.forging || session.pending_close {
+            return None;
+        }
+        Some((
+            session.id,
+            session.inventory.clone(),
+            session.buttons.clone(),
+        ))
+    }
+
+    fn update_button_ready(&mut self, uuid: u128, session_id: u64, ready: bool) -> bool {
+        if let Some(SessionEntry::Open(session)) = self.entries.get_mut(&uuid)
+            && session.id == session_id
+            && !session.forging
+            && !session.pending_close
+            && session.button_ready != ready
+        {
+            session.button_ready = ready;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn begin_forge(&mut self, uuid: u128) -> Option<(u64, I, B)> {
+        let Some(SessionEntry::Open(session)) = self.entries.get_mut(&uuid) else {
+            return None;
+        };
+        if session.forging || session.pending_close {
+            return None;
+        }
+        session.forging = true;
+        Some((
+            session.id,
+            session.inventory.clone(),
+            session.buttons.clone(),
+        ))
+    }
+
+    fn can_commit_forge(&self, uuid: u128, session_id: u64) -> bool {
+        matches!(
+            self.entries.get(&uuid),
+            Some(SessionEntry::Open(session))
+                if session.id == session_id && session.forging && !session.pending_close
+        )
+    }
+
+    fn finish_forge(&mut self, uuid: u128, session_id: u64) -> Option<I> {
+        let should_close = match self.entries.get_mut(&uuid) {
+            Some(SessionEntry::Open(session)) if session.id == session_id => {
+                if session.pending_close {
+                    true
+                } else {
+                    session.forging = false;
+                    false
+                }
+            }
+            _ => return None,
+        };
+        if should_close {
+            match self.entries.remove(&uuid) {
+                Some(SessionEntry::Open(session)) => Some(session.inventory),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    }
 }
 
 /// Tracks players who currently have a forging window open.
 #[derive(Default)]
 pub(crate) struct ForgingSessions {
     active_count: AtomicUsize,
-    open: Mutex<HashMap<u128, ForgingSession>>,
+    open: Mutex<SessionTable<Arc<Inventory>, Arc<ButtonTemplates>>>,
 }
 
 impl ForgingSessions {
@@ -95,63 +338,52 @@ impl ForgingSessions {
         self.active_count.load(Ordering::Relaxed) > 0
     }
 
-    pub(crate) fn is_open(&self, uuid: u128) -> bool {
+    pub(crate) fn click_state(&self, uuid: u128) -> SessionClickState {
         self.open
             .lock()
             .expect("forging sessions lock")
-            .contains_key(&uuid)
+            .click_state(uuid)
     }
 
-    fn track(
+    fn begin_open(&self, uuid: u128) -> BeginOpen<Arc<Inventory>> {
+        let mut open = self.open.lock().expect("forging sessions lock");
+        let result = open.begin_open(uuid);
+        self.active_count.store(open.len(), Ordering::Relaxed);
+        result
+    }
+
+    fn is_opening_active(&self, uuid: u128) -> bool {
+        self.open
+            .lock()
+            .expect("forging sessions lock")
+            .is_opening_active(uuid)
+    }
+
+    fn cancel_open(&self, uuid: u128) {
+        let mut open = self.open.lock().expect("forging sessions lock");
+        open.cancel_open(uuid);
+        self.active_count.store(open.len(), Ordering::Relaxed);
+    }
+
+    fn finish_open(
         &self,
         uuid: u128,
         inventory: Arc<Inventory>,
         buttons: Arc<ButtonTemplates>,
-    ) -> Option<Arc<Inventory>> {
+    ) -> Result<u64, Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
-        let previous = open
-            .insert(
-                uuid,
-                ForgingSession {
-                    inventory,
-                    buttons,
-                    button_ready: false,
-                    refresh_scheduled: false,
-                },
-            )
-            .map(|session| session.inventory);
+        let result = open.finish_open(uuid, inventory, buttons);
         self.active_count.store(open.len(), Ordering::Relaxed);
-        previous
-    }
-
-    fn take(&self, uuid: u128) -> Option<Arc<Inventory>> {
-        let mut open = self.open.lock().expect("forging sessions lock");
-        let removed = open.remove(&uuid).map(|session| session.inventory);
-        self.active_count.store(open.len(), Ordering::Relaxed);
-        removed
-    }
-
-    fn session_handles(&self, uuid: u128) -> Option<(Arc<Inventory>, Arc<ButtonTemplates>)> {
-        self.open
-            .lock()
-            .expect("forging sessions lock")
-            .get(&uuid)
-            .map(|session| (Arc::clone(&session.inventory), Arc::clone(&session.buttons)))
+        result
     }
 
     /// Schedules a deduplicated next-tick update of the green/red forge button.
     pub(crate) fn schedule_refresh(self: &Arc<Self>, uuid: u128) {
-        let should_schedule = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            if let Some(session) = open.get_mut(&uuid)
-                && !session.refresh_scheduled
-            {
-                session.refresh_scheduled = true;
-                true
-            } else {
-                false
-            }
-        };
+        let should_schedule = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .schedule_refresh(uuid);
         if !should_schedule {
             return;
         }
@@ -162,13 +394,13 @@ impl ForgingSessions {
     }
 
     async fn refresh_button(&self, uuid: u128) {
-        let (inventory, buttons) = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            let Some(session) = open.get_mut(&uuid) else {
-                return;
-            };
-            session.refresh_scheduled = false;
-            (Arc::clone(&session.inventory), Arc::clone(&session.buttons))
+        let Some((session_id, inventory, buttons)) = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .take_refresh(uuid)
+        else {
+            return;
         };
         let can_output = if inventory.get_item(OUTPUT_SLOT as u32).is_none()
             && let (Some(first), Some(second)) = (
@@ -180,28 +412,23 @@ impl ForgingSessions {
         } else {
             false
         };
-        self.set_button_state(uuid, &inventory, &buttons, can_output)
+        self.set_button_state(uuid, session_id, &inventory, &buttons, can_output)
             .await;
     }
 
     async fn set_button_state(
         &self,
         uuid: u128,
+        session_id: u64,
         inventory: &Inventory,
         buttons: &ButtonTemplates,
         ready: bool,
     ) {
-        let changed = {
-            let mut open = self.open.lock().expect("forging sessions lock");
-            if let Some(session) = open.get_mut(&uuid)
-                && session.button_ready != ready
-            {
-                session.button_ready = ready;
-                true
-            } else {
-                false
-            }
-        };
+        let changed = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .update_button_ready(uuid, session_id, ready);
         if changed {
             inventory
                 .set_item(
@@ -214,48 +441,135 @@ impl ForgingSessions {
 
     /// Classifies the live input slots and outputs the forged item into `OUTPUT_SLOT`.
     pub(crate) async fn trigger_forge(&self, player: &Player, uuid: u128) {
-        let Some((inventory, buttons)) = self.session_handles(uuid) else {
+        let Some((session_id, inventory, buttons)) = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .begin_forge(uuid)
+        else {
             return;
         };
-        if inventory.get_item(OUTPUT_SLOT as u32).is_some() {
-            self.set_button_state(uuid, &inventory, &buttons, false)
-                .await;
+
+        if inventory.get_item(OUTPUT_SLOT as u32).is_none()
+            && let (Some(first), Some(second)) = (
+                inventory.get_item(FIRST_INPUT_SLOT as u32),
+                inventory.get_item(SECOND_INPUT_SLOT as u32),
+            )
+        {
+            match SkillManager::get_skill(player, SkillType::Forging) {
+                Ok(skill) => {
+                    if let Some(operation) = classify_operation(&first, &second, skill.level).await
+                    {
+                        match operation {
+                            ForgingOperation::ItemRepair(plan) => {
+                                self.execute_item_repair(
+                                    player,
+                                    uuid,
+                                    session_id,
+                                    &inventory,
+                                    &first,
+                                    second,
+                                    plan,
+                                    skill.level,
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(%error, "Failed to read forging level for repair");
+                }
+            }
+        }
+
+        let closed_inventory = {
+            let mut open = self.open.lock().expect("forging sessions lock");
+            let removed = open.finish_forge(uuid, session_id);
+            self.active_count.store(open.len(), Ordering::Relaxed);
+            removed
+        };
+        if let Some(closed_inventory) = closed_inventory {
+            return_reserved_items(player, &closed_inventory).await;
             return;
         }
-        let (Some(first), Some(second)) = (
-            inventory.get_item(FIRST_INPUT_SLOT as u32),
-            inventory.get_item(SECOND_INPUT_SLOT as u32),
-        ) else {
-            self.set_button_state(uuid, &inventory, &buttons, false)
-                .await;
-            return;
-        };
-        let level = match SkillManager::get_skill(player, SkillType::Forging) {
-            Ok(skill) => skill.level,
-            Err(error) => {
-                tracing::error!(%error, "Failed to read forging level for repair");
-                self.set_button_state(uuid, &inventory, &buttons, false)
-                    .await;
-                return;
-            }
-        };
-        let Some(operation) = classify_operation(&first, &second, level).await else {
-            self.set_button_state(uuid, &inventory, &buttons, false)
-                .await;
-            return;
-        };
-        match operation {
-            ForgingOperation::ItemRepair(plan) => {
-                execute_item_repair(player, &inventory, &first, second, plan, level).await;
-            }
-        }
-        self.set_button_state(uuid, &inventory, &buttons, false)
+        self.set_button_state(uuid, session_id, &inventory, &buttons, false)
             .await;
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Repair commit needs session ownership checks alongside the prepared inputs."
+    )]
+    async fn execute_item_repair(
+        &self,
+        player: &Player,
+        uuid: u128,
+        session_id: u64,
+        inventory: &Inventory,
+        first: &ItemStack,
+        second: ItemStack,
+        plan: RepairPlan,
+        level: u32,
+    ) {
+        let first_key = first.get_registry_key().await;
+        let experience = repair::tool_spec(&first_key).map_or(0, |spec| {
+            repair::repair_experience(spec.material, plan.restored)
+        });
+        let repaired = repair::build_repaired_stack(first, plan.new_damage).await;
+        repair::try_upgrade_random_enchantment(&repaired, level).await;
+        let remaining = second.get_count().await.saturating_sub(plan.consumed);
+        if remaining > 0 {
+            second.set_count(remaining).await;
+        }
+
+        let can_commit = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .can_commit_forge(uuid, session_id);
+        if !can_commit
+            || inventory.get_item(OUTPUT_SLOT as u32).is_some()
+            || inventory.get_item(FIRST_INPUT_SLOT as u32).is_none()
+            || inventory.get_item(SECOND_INPUT_SLOT as u32).is_none()
+        {
+            return;
+        }
+
+        // Consume inputs before writing the output so a re-entrant click cannot duplicate items.
+        inventory.set_item(FIRST_INPUT_SLOT as u32, None).await;
+        if remaining == 0 {
+            inventory.set_item(SECOND_INPUT_SLOT as u32, None).await;
+        } else {
+            inventory
+                .set_item(SECOND_INPUT_SLOT as u32, Some(second))
+                .await;
+        }
+        inventory.set_item(OUTPUT_SLOT as u32, Some(repaired)).await;
+
+        if experience > 0
+            && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
+        {
+            tracing::error!(%error, "Failed to add forging experience");
+        }
+
+        player.get_world().play_custom_sound(
+            ANVIL_USE_SOUND,
+            SoundCategory::Blocks,
+            player.get_position(),
+            ANVIL_SOUND_VOLUME,
+            ANVIL_SOUND_PITCH,
+        );
     }
 
     /// Returns whether at least one forging input slot is empty.
     pub(crate) fn has_empty_input_slot(&self, uuid: u128) -> bool {
-        let Some((inventory, _)) = self.session_handles(uuid) else {
+        let Some(inventory) = self
+            .open
+            .lock()
+            .expect("forging sessions lock")
+            .interactive_inventory(uuid)
+        else {
             return false;
         };
         INPUT_SLOTS
@@ -263,59 +577,37 @@ impl ForgingSessions {
             .any(|&slot| inventory.get_item(slot as u32).is_none())
     }
 
-    /// Closes a tracked forging session and returns any items left in the input or output slots.
+    /// Closes a tracked forging session from an inventory close event and returns reserved items.
     pub(crate) async fn close_for_player(&self, player: &Player) {
         if !self.has_active() {
             return;
         }
-        let Some(inventory) = self.take(player_uuid(player)) else {
-            return;
+        let inventory = {
+            let mut open = self.open.lock().expect("forging sessions lock");
+            let removed = open.close_window(player_uuid(player));
+            self.active_count.store(open.len(), Ordering::Relaxed);
+            removed
         };
-        return_reserved_items(player, &inventory).await;
-    }
-}
-
-async fn execute_item_repair(
-    player: &Player,
-    inventory: &Inventory,
-    first: &ItemStack,
-    second: ItemStack,
-    plan: RepairPlan,
-    level: u32,
-) {
-    let first_key = first.get_registry_key().await;
-    let experience = repair::tool_spec(&first_key).map_or(0, |spec| {
-        repair::repair_experience(spec.material, plan.restored)
-    });
-    let repaired = repair::build_repaired_stack(first, plan.new_damage).await;
-    repair::try_upgrade_random_enchantment(&repaired, level).await;
-    let remaining = second.get_count().await.saturating_sub(plan.consumed);
-
-    // Consume inputs before writing the output so a re-entrant click cannot duplicate items.
-    inventory.set_item(FIRST_INPUT_SLOT as u32, None).await;
-    if remaining == 0 {
-        inventory.set_item(SECOND_INPUT_SLOT as u32, None).await;
-    } else {
-        second.set_count(remaining).await;
-        inventory
-            .set_item(SECOND_INPUT_SLOT as u32, Some(second))
-            .await;
-    }
-    inventory.set_item(OUTPUT_SLOT as u32, Some(repaired)).await;
-
-    if experience > 0
-        && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
-    {
-        tracing::error!(%error, "Failed to add forging experience");
+        if let Some(inventory) = inventory {
+            return_reserved_items(player, &inventory).await;
+        }
     }
 
-    player.get_world().play_custom_sound(
-        ANVIL_USE_SOUND,
-        SoundCategory::Blocks,
-        player.get_position(),
-        ANVIL_SOUND_VOLUME,
-        ANVIL_SOUND_PITCH,
-    );
+    /// Cleans up a tracked or opening forging session when the player disconnects.
+    pub(crate) async fn on_player_leave(&self, player: &Player) {
+        if !self.has_active() {
+            return;
+        }
+        let inventory = {
+            let mut open = self.open.lock().expect("forging sessions lock");
+            let removed = open.leave_player(player_uuid(player));
+            self.active_count.store(open.len(), Ordering::Relaxed);
+            removed
+        };
+        if let Some(inventory) = inventory {
+            return_reserved_items(player, &inventory).await;
+        }
+    }
 }
 
 /// Classifies a click in an open forging window in O(1) without host calls.
@@ -463,7 +755,15 @@ impl ChestWindowTemplate {
         Arc::clone(cache.entry(key).or_insert(built))
     }
 
-    pub(crate) async fn open(&self, player: &Player, sessions: &ForgingSessions) {
+    pub(crate) async fn open(&self, server: &Server, player: &Player, sessions: &ForgingSessions) {
+        let uuid = player_uuid(player);
+        let previous = match sessions.begin_open(uuid) {
+            BeginOpen::Busy => return,
+            BeginOpen::Started(previous) => previous,
+        };
+        if let Some(previous) = previous {
+            return_reserved_items(player, &previous).await;
+        }
         let messages = i18n::for_player(player);
         let buttons = self.buttons_for(&messages).await;
         let title = TextComponent::text(messages.text(self.title_key));
@@ -478,9 +778,26 @@ impl ChestWindowTemplate {
         gui.set_item(FORGE_BUTTON_SLOT as u32, buttons.instantiate(false).await)
             .await;
         let inventory = Arc::new(gui.get_inventory().await);
+        if !sessions.is_opening_active(uuid)
+            || !server
+                .get_player_by_uuid(player.get_id())
+                .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
+        {
+            sessions.cancel_open(uuid);
+            return;
+        }
         player.open_gui(gui).await;
-        if let Some(previous) = sessions.track(player_uuid(player), inventory, buttons) {
-            return_reserved_items(player, &previous).await;
+        if !server
+            .get_player_by_uuid(player.get_id())
+            .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
+            || !player.has_open_inventory()
+        {
+            sessions.cancel_open(uuid);
+            return_reserved_items(player, &inventory).await;
+            return;
+        }
+        if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, buttons) {
+            return_reserved_items(player, &closed_inventory).await;
         }
     }
 }
@@ -635,5 +952,69 @@ mod tests {
             classify_click(27, ClickType::DoubleClick),
             ClickAction::Cancel
         );
+    }
+
+    #[test]
+    fn serializes_opening_forging_and_cleanup_ownership() {
+        let mut table = SessionTable::<u32, ()>::default();
+        let uuid = 42;
+
+        // Opening blocks clicks and concurrent opens, ignores old-window closes, and transitions to open.
+        assert!(matches!(table.begin_open(uuid), BeginOpen::Started(None)));
+        assert_eq!(table.click_state(uuid), SessionClickState::Busy);
+        assert!(matches!(table.begin_open(uuid), BeginOpen::Busy));
+        assert_eq!(table.close_window(uuid), None);
+        assert!(table.is_opening_active(uuid));
+
+        let first_id = table.finish_open(uuid, 1, ()).unwrap();
+        assert_eq!(table.click_state(uuid), SessionClickState::Interactive);
+
+        // Active forge claims exclusive ownership and defers close until finish_forge.
+        let (forge_id, forge_inv, ()) = table.begin_forge(uuid).unwrap();
+        assert_eq!(forge_id, first_id);
+        assert_eq!(forge_inv, 1);
+        assert_eq!(table.click_state(uuid), SessionClickState::Busy);
+        assert!(table.begin_forge(uuid).is_none());
+        assert!(matches!(table.begin_open(uuid), BeginOpen::Busy));
+        assert!(table.can_commit_forge(uuid, first_id));
+
+        assert_eq!(table.close_window(uuid), None);
+        assert!(!table.can_commit_forge(uuid, first_id));
+        assert_eq!(table.finish_forge(uuid, first_id), Some(1));
+        assert_eq!(table.click_state(uuid), SessionClickState::None);
+        assert_eq!(table.len(), 0);
+    }
+
+    #[test]
+    fn aborts_opening_session_when_player_leaves_mid_open() {
+        let mut table = SessionTable::<u32, ()>::default();
+        let uuid = 7;
+
+        assert!(matches!(table.begin_open(uuid), BeginOpen::Started(None)));
+        assert_eq!(table.leave_player(uuid), None);
+        assert!(!table.is_opening_active(uuid));
+        assert_eq!(table.finish_open(uuid, 99, ()), Err(99));
+        assert_eq!(table.click_state(uuid), SessionClickState::None);
+        assert_eq!(table.len(), 0);
+    }
+
+    #[test]
+    fn replaces_idle_session_and_rejects_stale_button_updates() {
+        let mut table = SessionTable::<u32, ()>::default();
+        let uuid = 9;
+
+        assert!(matches!(table.begin_open(uuid), BeginOpen::Started(None)));
+        let old_id = table.finish_open(uuid, 10, ()).unwrap();
+
+        assert!(matches!(
+            table.begin_open(uuid),
+            BeginOpen::Started(Some(10))
+        ));
+        let new_id = table.finish_open(uuid, 20, ()).unwrap();
+        assert_ne!(old_id, new_id);
+        assert!(!table.update_button_ready(uuid, old_id, true));
+        assert!(table.update_button_ready(uuid, new_id, true));
+        assert_eq!(table.close_window(uuid), Some(20));
+        assert_eq!(table.len(), 0);
     }
 }

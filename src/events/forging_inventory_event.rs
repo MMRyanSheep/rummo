@@ -6,7 +6,7 @@ use pumpkin_plugin_api::events::{
 use pumpkin_plugin_api::{Context, Screen, Server};
 
 use crate::skills::forging::ForgingSessions;
-use crate::skills::forging::window::{ClickAction, classify_click};
+use crate::skills::forging::window::{ClickAction, SessionClickState, classify_click};
 use crate::skills::skill_manager::player_uuid;
 use crate::vanilla_key;
 
@@ -41,8 +41,16 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
             return;
         }
         let uuid = player_uuid(&data.player);
-        if !self.sessions.is_open(uuid) {
-            return;
+        match self.sessions.click_state(uuid) {
+            SessionClickState::None => return,
+            SessionClickState::Busy => {
+                data.cancelled = true;
+                if let Err(error) = event.set(data) {
+                    tracing::error!(%error, "Failed to cancel forging inventory click");
+                }
+                return;
+            }
+            SessionClickState::Interactive => {}
         }
         match classify_click(data.raw_slot, data.click_type) {
             ClickAction::Allow => {}
@@ -52,22 +60,26 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
                     return;
                 };
                 let key = clicked.get_registry_key().await;
-                let item = vanilla_key(&key);
-                if item == Some("air") {
-                    return;
-                }
-                if matches!(
-                    item,
-                    Some(
-                        "gray_stained_glass_pane"
-                            | "green_stained_glass_pane"
-                            | "red_stained_glass_pane"
-                    )
-                ) || !self.sessions.has_empty_input_slot(uuid)
-                {
+                if self.sessions.click_state(uuid) != SessionClickState::Interactive {
                     data.cancelled = true;
                 } else {
-                    self.sessions.schedule_refresh(uuid);
+                    let item = vanilla_key(&key);
+                    if item == Some("air") {
+                        return;
+                    }
+                    if matches!(
+                        item,
+                        Some(
+                            "gray_stained_glass_pane"
+                                | "green_stained_glass_pane"
+                                | "red_stained_glass_pane"
+                        )
+                    ) || !self.sessions.has_empty_input_slot(uuid)
+                    {
+                        data.cancelled = true;
+                    } else {
+                        self.sessions.schedule_refresh(uuid);
+                    }
                 }
             }
             ClickAction::TriggerForge => {
@@ -79,7 +91,8 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
                     Some(stack) => vanilla_key(&stack.get_registry_key().await) == Some("air"),
                     None => true,
                 };
-                if empty_cursor {
+                if empty_cursor && self.sessions.click_state(uuid) == SessionClickState::Interactive
+                {
                     self.sessions.schedule_refresh(uuid);
                 } else {
                     data.cancelled = true;
