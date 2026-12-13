@@ -17,6 +17,7 @@ details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"
 window_title = "锻造"
 button_ready = "点击锻造"
 button_invalid = "无此配方"
+items_dropped = "背包已满，未能放入背包的锻造物品已掉落在脚下。"
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"

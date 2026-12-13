@@ -9,7 +9,7 @@ use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
-use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server};
+use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server, uuid};
 
 use super::repair::{self, RepairPlan};
 use super::{ForgingOperation, classify_operation};
@@ -31,6 +31,7 @@ pub(crate) const RESERVED_SLOTS: [usize; 3] = [FIRST_INPUT_SLOT, SECOND_INPUT_SL
 const WINDOW_TITLE_KEY: &str = "forging.window_title";
 const BUTTON_READY_KEY: &str = "forging.button_ready";
 const BUTTON_INVALID_KEY: &str = "forging.button_invalid";
+const ITEMS_DROPPED_KEY: &str = "forging.items_dropped";
 const GRAY_PANE_KEY: &str = "minecraft:gray_stained_glass_pane";
 const GREEN_PANE_KEY: &str = "minecraft:green_stained_glass_pane";
 const RED_PANE_KEY: &str = "minecraft:red_stained_glass_pane";
@@ -984,8 +985,7 @@ fn has_reserved_items(window_inventory: &Inventory) -> bool {
         .any(|&slot| window_inventory.get_item(slot as u32).is_some())
 }
 
-/// Transfers reserved forging slots to the player without removing a slot before handing it off.
-/// Returns `false` if the player went offline mid-transfer so remaining slots stay pending.
+/// Returns items to storage or drops overflow at the player's feet, leaving undelivered slots pending.
 async fn return_reserved_items(
     server: Option<&Server>,
     player: &Player,
@@ -994,6 +994,7 @@ async fn return_reserved_items(
     let storage = player.get_inventory().as_inventory();
     let storage_size = storage.get_size();
     let mut next_slot = 0;
+    let mut notified = false;
 
     for &slot in &RESERVED_SLOTS {
         let Some(stack) = window_inventory.get_item(slot as u32) else {
@@ -1005,18 +1006,29 @@ async fn return_reserved_items(
         let empty_slot = (next_slot..storage_size).find(|&index| storage.get_item(index).is_none());
         if let Some(target_slot) = empty_slot {
             storage.set_item(target_slot, Some(stack)).await;
-            window_inventory.set_item(slot as u32, None).await;
             next_slot = target_slot + 1;
         } else {
-            let item = stack.get_registry_key().await;
-            let count = stack.get_count().await;
-            window_inventory.set_item(slot as u32, None).await;
-            tracing::warn!(
-                slot,
-                %item,
-                count,
-                "Player inventory full while returning forging item"
-            );
+            // Leave callbacks can still return items to storage, but must not drop them offline.
+            if server.is_none() {
+                return false;
+            }
+            let world = player.get_world();
+            let position = player.get_position();
+            if world
+                .spawn_item_with_uuid(position, stack, uuid::generate(), 0.0, 0.0)
+                .await
+                .is_none()
+            {
+                tracing::error!(slot, "Failed to spawn returned forging item");
+                return false;
+            }
+        }
+        window_inventory.set_item(slot as u32, None).await;
+        if empty_slot.is_none() && !notified {
+            let messages = i18n::for_player(player);
+            player
+                .send_system_message(TextComponent::text(messages.text(ITEMS_DROPPED_KEY)), false);
+            notified = true;
         }
     }
     true

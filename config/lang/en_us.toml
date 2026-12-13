@@ -17,6 +17,7 @@ details_max = "{skill} Lv.{level} — max level, {experience} XP"
 window_title = "Forging"
 button_ready = "Forge"
 button_invalid = "No Recipe"
+items_dropped = "Your inventory is full. Forging items dropped at your feet."
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
