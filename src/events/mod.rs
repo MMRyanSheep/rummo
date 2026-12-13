@@ -5,6 +5,7 @@ pub(crate) mod block_place_event;
 pub(crate) mod entity_damage_event;
 pub(crate) mod forging_inventory_event;
 pub(crate) mod interact_event;
+pub(crate) mod player_index;
 pub(crate) mod player_join_event;
 pub(crate) mod player_leave_event;
 pub(crate) mod right_click_air_event;

@@ -39,6 +39,7 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         }
 
         let player = &data.player;
+        super::player_index::track(player);
         if let Err(error) = SkillManager::on_player_join(player) {
             tracing::error!(%error, "Failed to load player skills on join");
         }

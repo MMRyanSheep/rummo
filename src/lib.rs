@@ -20,8 +20,8 @@ use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
     attact_event, block_break_event::BlockBreak, block_drop_item_event, block_place_event,
-    entity_damage_event, forging_inventory_event, player_join_event, player_leave_event,
-    right_click_air_event, right_click_block_event,
+    entity_damage_event, forging_inventory_event, player_index, player_join_event,
+    player_leave_event, right_click_air_event, right_click_block_event,
 };
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::mining::{self, MiningEffects, placed_ore_tracker};
@@ -68,6 +68,7 @@ impl Plugin for Rummo {
         SkillManager::initialize(&context, boss_bars.clone())?;
         commands::register(&context, SkillManager::max_level()?).await?;
         mining::register(mining_effects.clone())?;
+        player_index::initialize(&context);
         player_join_event::register(&context, mining_effects, boss_bars.clone());
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone());
         block_break.register(&context);
@@ -88,6 +89,7 @@ impl Plugin for Rummo {
 
     async fn on_unload(&self, _context: Context) -> Result<()> {
         active_ability_manager::clear();
+        player_index::clear();
         tree_feller::clear();
         placed_ore_tracker::clear();
         SkillManager::shutdown().await?;

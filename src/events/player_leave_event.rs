@@ -33,6 +33,7 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         let Ok(data) = event.get() else {
             return;
         };
+        super::player_index::untrack(&data.player);
         active_ability_manager::on_player_leave(&data.player);
         self.forging_sessions.on_player_leave(&data.player).await;
         self.boss_bars.remove_player(&data.player).await;

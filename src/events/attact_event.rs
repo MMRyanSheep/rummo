@@ -4,6 +4,7 @@ use pumpkin_plugin_api::events::{
 };
 use pumpkin_plugin_api::{Context, DamageType, ItemStack, Player, Server};
 
+use super::player_index;
 use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
@@ -35,12 +36,9 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         }
 
-        let players = server.get_all_players();
-        let defender = players
-            .iter()
-            .find(|player| player.as_entity().get_id() as i32 == data.entity_id);
+        let defender = player_index::get_player(&server, data.entity_id);
         // A countered hit never lands, so it trains and triggers nothing for the attacker.
-        if let Some(defender) = defender
+        if let Some(defender) = defender.as_ref()
             && data.damager_id != data.entity_id
             && let Some(counter) = roll_counter(&self.swords.counter, defender).await
         {
@@ -59,10 +57,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         if !is_player_attack(&data.cause) {
             return;
         }
-        let Some(attacker) = players
-            .iter()
-            .find(|player| player.as_entity().get_id() as i32 == data.damager_id)
-        else {
+        let Some(attacker) = player_index::get_player(&server, data.damager_id) else {
             return;
         };
 
@@ -73,7 +68,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
 
         let experience = experience_for_damage(data.damage);
         if experience > 0
-            && let Err(error) = SkillManager::add_exp(attacker, skill, experience)
+            && let Err(error) = SkillManager::add_exp(&attacker, skill, experience)
         {
             tracing::error!(attacker_id = data.damager_id, skill = skill.id(), %error, "Failed to add combat experience");
         }
@@ -81,13 +76,13 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         let original_damage = data.damage;
         match skill {
             SkillType::Axes => {
-                data.damage = apply_axe_effects(attacker, defender, data.damage).await;
+                data.damage = apply_axe_effects(&attacker, defender.as_ref(), data.damage).await;
             }
             SkillType::Unarmed => {
-                match SkillManager::get_skill(attacker, SkillType::Unarmed) {
+                match SkillManager::get_skill(&attacker, SkillType::Unarmed) {
                     Ok(skill) => {
                         data.damage = unarmed::effects::add_bonus_damage(data.damage, skill.level);
-                        if let Some(target) = defender {
+                        if let Some(target) = defender.as_ref() {
                             unarmed::disarm::try_disarm(target, skill.level).await;
                         }
                     }
@@ -95,12 +90,12 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                         tracing::error!(attacker_id = data.damager_id, %error, "Failed to read unarmed level");
                     }
                 }
-                data.damage = berserk::boost_damage(attacker, data.damage);
+                data.damage = berserk::boost_damage(&attacker, data.damage);
             }
-            SkillType::Swords => match SkillManager::get_skill(attacker, SkillType::Swords) {
+            SkillType::Swords => match SkillManager::get_skill(&attacker, SkillType::Swords) {
                 Ok(skill) => {
                     data.damage = swords::effects::add_bonus_damage(data.damage, skill.level);
-                    if let Some(target) = defender {
+                    if let Some(target) = defender.as_ref() {
                         swords::rupture_manager::try_rupture(
                             &self.swords.rupture,
                             target,
@@ -158,12 +153,9 @@ async fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Count
 
 /// Deals a countered hit back to the living entity that made it.
 async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
-    // The attacker may be a mob, so search every entity rather than only players.
     if let Some(attacker) = defender
         .get_world()
-        .get_entities()
-        .into_iter()
-        .find(|entity| entity.get_id() as i32 == attacker_id)
+        .get_entity_by_id(attacker_id)
         .and_then(|entity| entity.as_living())
     {
         // Damage dealt by a plugin has no attacker, so it cannot be countered again.
