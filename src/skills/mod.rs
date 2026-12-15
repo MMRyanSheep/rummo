@@ -1,8 +1,10 @@
 pub(crate) mod acrobatics;
 mod announcement;
 pub(crate) mod axes;
+pub(crate) mod block_experience;
 mod experience;
 pub(crate) mod forging;
+pub(crate) mod herbalism;
 pub(crate) mod maces;
 pub(crate) mod mining;
 pub mod skill_manager;

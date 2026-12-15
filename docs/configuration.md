@@ -13,7 +13,7 @@ file, follow [guides/add-config.md](guides/add-config.md).
 | `experience.toml` | `src/skills/experience.rs` |
 | `language.toml`, `lang/*.toml` | `src/i18n.rs` |
 | `mining.toml` | `src/skills/mining/effects.rs` |
-| `mining_experience.toml`, `woodcutting_experience.toml` | `src/events/block_break_event.rs` |
+| `mining_experience.toml`, `woodcutting_experience.toml`, `herbalism_experience.toml` | `src/skills/block_experience.rs` |
 | `swords.toml` | `src/skills/swords/config.rs` |
 
 Each file's comments document its keys.
@@ -31,7 +31,7 @@ Each file's comments document its keys.
 A new required key makes every existing file invalid, and the owner's settings are then replaced. Give new keys a default,
 with `#[serde(default)]` or by merging the bundled values as `AbilityRegistry` does.
 
-The two experience tables are also checked against each other: a block listed in both resets both files.
+The block experience tables are also checked against each other: a block listed in more than one resets all three files.
 
 ## Translations
 

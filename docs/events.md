@@ -9,12 +9,13 @@ Handlers live in `src/events/` and are registered from `on_load`. To add one, fo
 | --- | --- | --- | --- | --- |
 | `attact_event.rs` | `EntityDamageByEntityEvent` | Normal | yes | Sword counters, combat experience, damage bonuses and on-hit effects |
 | `entity_damage_event.rs` | `EntityDamageEvent` | Normal | yes | Acrobatics: fall experience, rolls and dodges |
-| `block_break_event.rs` | `BlockBreakEvent` | Normal | no | Mining and woodcutting experience; Tree Feller when drops are off |
+| `block_break_event.rs` | `BlockBreakEvent` | Normal | no | Mining, woodcutting, and herbalism experience; Tree Feller when drops are off |
 | `block_drop_item_event.rs` | `BlockDropItemEvent` | Highest | yes | Tree Feller with its drops; mining drop multiplier |
 | `block_place_event.rs` | `BlockPlaceEvent` | Normal | no | Records placed ores |
 | `right_click_air_event.rs` | `PlayerInteractEvent` | Normal | yes | Activates the ability that matches the held item |
 | `right_click_block_event.rs` | `PlayerInteractEvent` | Normal | yes | Opens forging on an iron block; cracks bricks during Berserk |
 | `forging_inventory_event.rs` | `InventoryClickEvent`, `InventoryCloseEvent` | Normal | yes | Drives the forging window |
+| `player_harvest_block_event.rs` | `PlayerHarvestBlockEvent` | Normal | no | Herbalism experience for right-click harvests (sweet berry bushes, bee nests) |
 | `player_join_event.rs` | `PlayerJoinEvent` | Highest | yes | Loads skills, reapplies the mining bonus, removes stale modifiers, returns forging items |
 | `player_leave_event.rs` | `PlayerLeaveEvent` | Highest | yes | Cleans up everything tracked for the player |
 

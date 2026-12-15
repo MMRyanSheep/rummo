@@ -68,10 +68,7 @@ warped_hyphae = 50
 stripped_warped_hyphae = 50
 
 # Fungi and roots
-shroomlight = 100
 mushroom_stem = 80
 red_mushroom_block = 70
 brown_mushroom_block = 70
 mangrove_roots = 10
-nether_wart_block = 1
-warped_wart_block = 1

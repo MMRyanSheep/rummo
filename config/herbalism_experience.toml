@@ -1,0 +1,127 @@
+# Herbalism experience awarded per block. Unlisted blocks and zero values give no experience.
+# Vanilla block IDs may omit the minecraft: namespace.
+
+# Crops
+torchflower = 90
+beetroots = 50
+carrots = 50
+nether_wart = 50
+potatoes = 50
+sweet_berry_bush = 50
+wheat = 50
+cocoa = 30
+sugar_cane = 30
+melon = 20
+pumpkin = 20
+
+# Flowers and tall plants
+wither_rose = 500
+allium = 300
+azure_bluet = 150
+blue_orchid = 150
+cornflower = 150
+golden_dandelion = 150
+lily_of_the_valley = 150
+orange_tulip = 150
+oxeye_daisy = 150
+pink_tulip = 150
+red_tulip = 150
+white_tulip = 150
+dandelion = 100
+poppy = 100
+open_eyeblossom = 66
+closed_eyeblossom = 66
+cactus_flower = 60
+lilac = 50
+peony = 50
+rose_bush = 50
+sunflower = 50
+large_fern = 50
+tall_grass = 50
+cactus = 30
+dead_bush = 30
+firefly_bush = 15
+wildflowers = 15
+bush = 11
+pink_petals = 10
+
+# Grass, ferns, vines, and ground cover
+tall_dry_grass = 12
+fern = 10
+short_grass = 10
+vine = 10
+bamboo = 10
+weeping_vines_plant = 10
+twisting_vines_plant = 10
+short_dry_grass = 6
+leaf_litter = 2
+glow_lichen = 1
+
+# Cave and lush plants
+pitcher_plant = 160
+moss_block = 150
+pale_hanging_moss = 150
+big_dripleaf = 140
+small_dripleaf = 140
+cave_vines = 90
+cave_vines_plant = 90
+pale_moss_block = 10
+pale_moss_carpet = 10
+
+# Mushrooms and fungi
+brown_mushroom = 150
+red_mushroom = 150
+crimson_fungus = 50
+warped_fungus = 50
+
+# Nether vegetation
+shroomlight = 250
+nether_sprouts = 10
+crimson_roots = 6
+warped_roots = 6
+nether_wart_block = 3
+warped_wart_block = 3
+
+# Coral
+horn_coral = 175
+horn_coral_fan = 175
+horn_coral_wall_fan = 175
+fire_coral = 120
+fire_coral_fan = 120
+fire_coral_wall_fan = 120
+brain_coral = 90
+brain_coral_fan = 90
+brain_coral_wall_fan = 90
+tube_coral = 80
+tube_coral_fan = 80
+tube_coral_wall_fan = 80
+bubble_coral = 75
+bubble_coral_fan = 75
+bubble_coral_wall_fan = 75
+dead_horn_coral = 10
+dead_horn_coral_fan = 10
+dead_horn_coral_wall_fan = 10
+dead_fire_coral = 10
+dead_fire_coral_fan = 10
+dead_fire_coral_wall_fan = 10
+dead_brain_coral = 10
+dead_brain_coral_fan = 10
+dead_brain_coral_wall_fan = 10
+dead_tube_coral = 10
+dead_tube_coral_fan = 10
+dead_tube_coral_wall_fan = 10
+dead_bubble_coral = 10
+dead_bubble_coral_fan = 10
+dead_bubble_coral_wall_fan = 10
+
+# Aquatic
+lily_pad = 100
+seagrass = 10
+tall_seagrass = 10
+kelp = 3
+kelp_plant = 3
+
+# Other Herbalism blocks
+bee_nest = 200
+chorus_flower = 25
+chorus_plant = 1

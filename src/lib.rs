@@ -19,10 +19,11 @@ use abilities::active_ability_manager;
 use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
-    attact_event, block_break_event::BlockBreak, block_drop_item_event, block_place_event,
-    entity_damage_event, forging_inventory_event, player_index, player_join_event,
+    attact_event, block_break_event, block_drop_item_event, block_place_event, entity_damage_event,
+    forging_inventory_event, player_harvest_block_event, player_index, player_join_event,
     player_leave_event, right_click_air_event, right_click_block_event,
 };
+use skills::block_experience::BlockExperienceConfig;
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::mining::{self, MiningEffects, placed_ore_tracker};
 use skills::skill_manager::SkillManager;
@@ -56,7 +57,7 @@ impl Plugin for Rummo {
     async fn on_load(&self, context: Context) -> Result<()> {
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
-        let block_break = BlockBreak::load(directory)?;
+        let block_experience_config = Arc::new(BlockExperienceConfig::load(directory)?);
         i18n::load(directory)?;
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
@@ -77,7 +78,8 @@ impl Plugin for Rummo {
             forging_sessions.clone(),
         );
         player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone());
-        block_break.register(&context);
+        block_break_event::register(&context, block_experience_config.clone());
+        player_harvest_block_event::register(&context, block_experience_config);
         block_place_event::register(&context);
         attact_event::register(&context, swords_config);
         entity_damage_event::register(&context);

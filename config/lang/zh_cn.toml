@@ -10,6 +10,7 @@ maces = "重锤"
 forging = "锻造"
 acrobatics = "杂技"
 woodcutting = "伐木"
+herbalism = "草药学"
 # Shown by the skill commands.
 details = "{skill} Lv.{level} — 本级经验 {experience} / {required} XP"
 details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"

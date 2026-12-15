@@ -45,6 +45,7 @@ may lag behind.
 | --- | --- | --- | --- |
 | Mining | Breaking blocks in `mining_experience.toml` | Mining efficiency (`mining.toml`); double or triple ore drops | `mining/effects.rs`, `mining/drop_multiplier_service.rs` |
 | Woodcutting | Breaking blocks in `woodcutting_experience.toml` | None; parent skill of Tree Feller | [abilities.md](abilities.md) |
+| Herbalism | Breaking or harvesting plants and mature crops in `herbalism_experience.toml` | None | `herbalism/mod.rs` |
 | Axes | Melee damage with an axe | Critical hits; wear on a player's armor | `axes/effects.rs`, `axes/armor.rs` |
 | Swords | Melee damage with a sword | Bonus damage; counter and rupture (`swords.toml`) | `swords/` |
 | Maces | Melee and smash damage with a mace (capped at 100 damage; excludes self-hits and armor stands) | None | `maces/mod.rs` |
