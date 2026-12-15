@@ -35,7 +35,7 @@ reviews:
         Do not suggest `Inventory::add_item` or `PlayerInventory::give_item` as the primary placement path for disarmed items; vanilla insertion fills hotbar slots first and would return the item to the target's hotbar instead of storage slots `9..36`.
     - path: "config/**/*.toml"
       instructions: |
-        Keep `config/lang/en_us.toml` and `config/lang/zh_cn.toml` aligned on keys and placeholders. Existing installed configs are never overwritten, so flag new required fields that lack backward-compatible handling.
+        Keep `config/lang/en_us.toml` and `config/lang/zh_cn.toml` aligned on keys and placeholders. Installed configs that fail to parse or validate are backed up as `.bak` and replaced with the bundled defaults (`src/config.rs`), so flag new required fields that lack backward-compatible handling: they would reset server owners' settings.
 
 knowledge_base:
   learnings:
@@ -44,3 +44,4 @@ knowledge_base:
     enabled: true
     filePatterns:
       - "AGENTS.md"
+      - "docs/**/*.md"
