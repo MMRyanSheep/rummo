@@ -1,19 +1,22 @@
+use std::time::Instant;
+
 use pumpkin_plugin_api::Server;
-use pumpkin_plugin_api::text::TextComponent;
 
 use super::bossbar_manager::BossBarManager;
 use crate::i18n::{self, Messages};
 use crate::skills::skill_manager::{SkillInfo, SkillType, to_pumpkin_uuid};
 
-pub(super) async fn render_dirty(manager: &BossBarManager, server: &Server) {
-    for (bar, skill, info) in manager.dirty() {
+pub(super) async fn render_dirty(manager: &BossBarManager, server: &Server, now: Instant) {
+    for (skill, info) in manager.take_due_dirty(now) {
         let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(info.player_uuid)) else {
             continue;
         };
         let (title, progress) = presentation(&i18n::for_player(&player), skill, info);
-        bar.bar.set_title(TextComponent::text(&title)).await;
-        bar.bar.set_health(progress).await;
-        if !bar.is_visible() {
+        let Some(bar) = manager.get_or_create_bar(info.player_uuid, &title) else {
+            continue;
+        };
+        bar.sync_presentation(&title, progress).await;
+        if !bar.is_visible() && manager.is_current_bar(info.player_uuid, &bar) {
             bar.show(player).await;
         }
         manager.clear_rendered(&bar, skill, info);
