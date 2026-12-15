@@ -1,17 +1,22 @@
-const BONUS_LEVEL: u32 = 75;
+pub(crate) const BONUS_LEVEL: u32 = 75;
 const BONUS_DAMAGE: f32 = 2.5;
-const HIGH_BONUS_LEVEL: u32 = 100;
+pub(crate) const HIGH_BONUS_LEVEL: u32 = 100;
 const HIGH_BONUS_DAMAGE: f32 = 4.0;
+
+/// Flat sword bonus damage for `level`: +2.5 from level 75, +4.0 from level 100.
+pub(crate) fn bonus_damage(level: u32) -> f32 {
+    if level >= HIGH_BONUS_LEVEL {
+        HIGH_BONUS_DAMAGE
+    } else if level >= BONUS_LEVEL {
+        BONUS_DAMAGE
+    } else {
+        0.0
+    }
+}
 
 /// Adds the sword bonus for levels 75 through 99, and the higher one from level 100.
 pub(crate) fn add_bonus_damage(damage: f32, level: u32) -> f32 {
-    if level >= HIGH_BONUS_LEVEL {
-        damage + HIGH_BONUS_DAMAGE
-    } else if level >= BONUS_LEVEL {
-        damage + BONUS_DAMAGE
-    } else {
-        damage
-    }
+    damage + bonus_damage(level)
 }
 
 #[cfg(test)]

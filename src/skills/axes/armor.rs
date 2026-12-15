@@ -44,7 +44,7 @@ pub(crate) async fn wear_player_armor(player: &Player, level: u32) {
     }
 }
 
-fn crit_chance(level: u32) -> f64 {
+pub(crate) fn crit_chance(level: u32) -> f64 {
     let level = level.clamp(1, MAX_LEVEL);
     (level - 1) as f64 / (MAX_LEVEL - 1) as f64 * MAX_CRIT_CHANCE
 }
@@ -53,7 +53,7 @@ fn is_crit(level: u32) -> bool {
     fastrand::f64() < crit_chance(level)
 }
 
-fn durability_loss_for_level(level: u32) -> i32 {
+pub(crate) fn durability_loss_for_level(level: u32) -> i32 {
     (level.min(MAX_LEVEL) as f32 * DAMAGE_PER_LEVEL) as i32
 }
 /// Returns the slot update, with an empty slot for broken armor, leaving `stack` unchanged for revalidation.

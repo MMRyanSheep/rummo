@@ -3,10 +3,15 @@ const BONUS_DAMAGE_PER_STEP: f32 = 0.5;
 const LEVELS_PER_STEP: u32 = 5;
 const MAX_BONUS_LEVEL: u32 = 100;
 
+/// Flat unarmed bonus damage, growing every 5 levels up to level 100.
+pub(crate) fn bonus_damage(level: u32) -> f32 {
+    let steps = level.min(MAX_BONUS_LEVEL) / LEVELS_PER_STEP;
+    BASE_BONUS_DAMAGE + steps as f32 * BONUS_DAMAGE_PER_STEP
+}
+
 /// Adds the unarmed bonus, which grows every 5 levels up to level 100.
 pub(crate) fn add_bonus_damage(damage: f32, level: u32) -> f32 {
-    let steps = level.min(MAX_BONUS_LEVEL) / LEVELS_PER_STEP;
-    damage + BASE_BONUS_DAMAGE + steps as f32 * BONUS_DAMAGE_PER_STEP
+    damage + bonus_damage(level)
 }
 
 #[cfg(test)]

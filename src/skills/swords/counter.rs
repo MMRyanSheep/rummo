@@ -36,7 +36,7 @@ fn outcome(
 }
 
 /// Grows linearly from 0 at level 0 up to the configured level, then stays.
-fn chance(config: &CounterConfig, level: u32) -> f64 {
+pub(crate) fn chance(config: &CounterConfig, level: u32) -> f64 {
     config.max_chance * f64::from(level.min(config.max_level)) / f64::from(config.max_level)
 }
 

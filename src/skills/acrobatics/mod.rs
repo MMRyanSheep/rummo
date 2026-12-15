@@ -3,9 +3,19 @@ use pumpkin_plugin_api::DamageType;
 const MAX_FALL_DAMAGE: f32 = 20.0;
 const FALL_EXPERIENCE_PER_DAMAGE: f32 = 600.0;
 const ROLL_MAX_LEVEL: u32 = 100;
-const ROLL_DAMAGE_REDUCTION: f32 = 7.0;
+pub(crate) const ROLL_DAMAGE_REDUCTION: f32 = 7.0;
 const DODGE_MAX_LEVEL: u32 = 100;
 const DODGE_ROLL_OUTCOMES: u32 = 500;
+
+/// Chance to trigger Roll on fall damage, from 0.0 to 1.0.
+pub(crate) fn roll_chance(level: u32) -> f64 {
+    f64::from(level.min(ROLL_MAX_LEVEL)) / f64::from(ROLL_MAX_LEVEL)
+}
+
+/// Chance to dodge a dodgeable attack, from 0.0 to 0.2.
+pub(crate) fn dodge_chance(level: u32) -> f64 {
+    f64::from(level.min(DODGE_MAX_LEVEL)) / f64::from(DODGE_ROLL_OUTCOMES)
+}
 
 /// Experience gained from taking fall damage, capped at 20 HP.
 pub(crate) fn fall_damage_experience(damage: f32) -> u32 {

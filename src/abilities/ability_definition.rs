@@ -66,7 +66,6 @@ impl AbilityDefinition {
             .max(self.min_cooldown)
     }
 
-    #[cfg(test)]
     pub(crate) fn toggle_level(&self) -> Option<u32> {
         self.toggle_level
     }

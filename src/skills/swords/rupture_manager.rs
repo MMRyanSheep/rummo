@@ -109,11 +109,11 @@ fn growth(config: &RuptureConfig, level: u32) -> f64 {
     f64::from(level.clamp(1, config.max_level) - 1) / f64::from(config.max_level - 1)
 }
 
-fn chance(config: &RuptureConfig, level: u32) -> f64 {
+pub(crate) fn chance(config: &RuptureConfig, level: u32) -> f64 {
     MIN_CHANCE + (config.max_chance - MIN_CHANCE) * growth(config, level)
 }
 
-fn damage_per_tick(config: &RuptureConfig, level: u32) -> f32 {
+pub(crate) fn damage_per_tick(config: &RuptureConfig, level: u32) -> f32 {
     MIN_DAMAGE_PER_TICK
         + (config.max_damage_per_tick - MIN_DAMAGE_PER_TICK) * growth(config, level) as f32
 }

@@ -11,16 +11,16 @@ pub(crate) enum DropMultiplier {
 
 /// Mutually exclusive drop chances as percentages.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct DropProbabilities {
+pub(crate) struct DropProbabilities {
     normal: u8,
-    double: u8,
-    triple: u8,
+    pub(crate) double: u8,
+    pub(crate) triple: u8,
 }
 
 impl DropProbabilities {
     const TOTAL: u8 = 100;
 
-    fn for_mining_level(level: u32) -> Self {
+    pub(crate) fn for_mining_level(level: u32) -> Self {
         let total = u32::from(Self::TOTAL);
         let triple = level.min(total);
         let double = level.saturating_mul(3).min(total - triple);

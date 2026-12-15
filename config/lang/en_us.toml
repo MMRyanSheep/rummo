@@ -11,9 +11,133 @@ forging = "Forging"
 acrobatics = "Acrobatics"
 woodcutting = "Woodcutting"
 herbalism = "Herbalism"
-# Shown by the skill commands.
+# Shown by staff skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
+
+[skill_panel]
+xp_gain_label = "XP GAIN: "
+level_label = "LVL: "
+xp_label = "XP"
+xp_max = "MAX"
+child_xp_gain = "Gains levels from Parent Skills"
+child_level_prefix = "Child Lv. "
+child_level_separator = ": "
+child_parent_level_prefix = "Lv."
+section_sub_skills = "Sub-Skills"
+section_stats = "Stats"
+locked_name = "???"
+locked_banner = "-=[LOCKED]=-"
+level_requirement = "Level Requirement: {level}"
+type_passive = "Passive"
+type_active = "Active"
+type_super_ability = "Super Ability"
+rank_label = "Rank:"
+next_upgrade = "Next upgrade at level {level}"
+description_label = "Description:"
+ability_toggle = "Toggle"
+
+[skill_panel.xp_gain]
+mining = "Mining Stone & Ore"
+woodcutting = "Chopping Trees"
+herbalism = "Harvesting Plants & Crops"
+axes = "Attacking with Axes"
+swords = "Attacking with Swords"
+maces = "Attacking with Maces"
+unarmed = "Attacking Empty-Handed"
+acrobatics = "Taking Fall Damage"
+forging = "Repairing Tools at an Iron Block"
+
+[skill_panel.sub_skill.super_breaker]
+description = "Greatly boosts mining efficiency when right-clicking air with a pickaxe."
+
+[skill_panel.sub_skill.mining_efficiency]
+name = "Mining Efficiency"
+description = "Increases mining speed when using a suitable tool."
+
+[skill_panel.sub_skill.double_drops]
+name = "Double Drops"
+description = "Chance to receive double drops when mining ores."
+
+[skill_panel.sub_skill.triple_drops]
+name = "Triple Drops"
+description = "Chance to receive triple drops when mining ores."
+
+[skill_panel.sub_skill.tree_feller]
+description = "Fells an entire natural tree at once when right-clicking air with an axe."
+
+[skill_panel.sub_skill.critical_hits]
+name = "Critical Hits"
+description = "Chance to deal bonus critical damage with an axe."
+
+[skill_panel.sub_skill.armor_impact]
+name = "Armor Impact"
+description = "Chance to deal extra durability damage to a player's armor."
+
+[skill_panel.sub_skill.swords_bonus_damage]
+name = "Bonus Damage"
+description = "Adds flat bonus melee damage when attacking with a sword."
+
+[skill_panel.sub_skill.counter_attack]
+name = "Counter Attack"
+description = "Chance to negate incoming melee hits while holding a sword and reflect damage back."
+
+[skill_panel.sub_skill.rupture]
+name = "Rupture"
+description = "Chance to inflict bleeding on players hit with a sword."
+
+[skill_panel.sub_skill.berserk]
+description = "Increases unarmed damage by 1.5x, doubles block break speed, and cracks bricks while sneaking."
+
+[skill_panel.sub_skill.unarmed_bonus_damage]
+name = "Bonus Damage"
+description = "Adds bonus melee damage to empty-handed attacks."
+
+[skill_panel.sub_skill.disarm]
+name = "Disarm"
+description = "Chance to move a target player's held item into their inventory."
+
+[skill_panel.sub_skill.roll]
+name = "Roll"
+description = "Chance to reduce incoming fall damage by 7 HP."
+
+[skill_panel.sub_skill.dodge]
+name = "Dodge"
+description = "Chance to completely negate incoming attacks and projectiles."
+
+[skill_panel.sub_skill.repair_mastery]
+name = "Repair Mastery"
+description = "Increases durability restored per material and unlocks double repairs at level 40."
+
+[skill_panel.sub_skill.arcane_forging]
+name = "Arcane Forging"
+description = "Chance to upgrade one random enchantment on a repaired item by 1 level."
+
+[skill_panel.stat]
+double_drop_chance = "Double Drop Chance"
+triple_drop_chance = "Triple Drop Chance"
+mining_efficiency = "Mining Efficiency"
+ability_length = "{ability} Length"
+critical_hit_chance = "Critical Hit Chance"
+critical_hit_multiplier = "Critical Hit Multiplier"
+critical_hit_multiplier_value = "{pvp}x (PvP) / {pve}x (PvE)"
+armor_impact_chance = "Armor Impact Chance"
+armor_impact_durability = "Armor Impact Durability"
+armor_impact_durability_value = "-{durability}"
+swords_bonus_damage = "Bonus Damage"
+counter_attack_chance = "Counter Attack Chance"
+counter_reflect_chance = "Counter Reflect Chance"
+rupture_chance = "Rupture Chance"
+rupture_effect = "Rupture Effect"
+rupture_effect_value = "{damage} DMG / {duration}"
+unarmed_bonus_damage = "Bonus Damage"
+disarm_chance = "Disarm Chance"
+roll_reduction = "Fall Damage Reduction"
+roll_reduction_value = "{chance}% (-{damage} HP)"
+dodge_chance = "Dodge Chance"
+repair_bonus = "Repair Bonus"
+double_repair_chance = "Double Repair Chance"
+enchant_upgrade_chance = "Enchantment Upgrade Chance"
 
 [forging]
 window_title = "Forging"

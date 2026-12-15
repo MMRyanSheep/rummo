@@ -37,6 +37,11 @@ impl MiningEffects {
         })
     }
 
+    pub(crate) fn speed_bonus(&self, level: u32) -> f64 {
+        // The built-in attribute has a maximum value of 1024.
+        (f64::from(level) * self.config.speed_bonus_per_level).min(1023.0)
+    }
+
     pub(crate) fn apply_speed(&self, player: &Player) {
         let Some(living) = player.as_entity().as_living() else {
             return;
@@ -48,8 +53,7 @@ impl MiningEffects {
                 return;
             }
         };
-        // The built-in attribute has a maximum value of 1024.
-        let bonus = (f64::from(level) * self.config.speed_bonus_per_level).min(1023.0);
+        let bonus = self.speed_bonus(level);
         if bonus == 0.0 {
             living.remove_attribute_modifier(Attribute::MiningEfficiency, SPEED_MODIFIER_ID);
         } else {

@@ -7,12 +7,12 @@ How the plugin is put together. Read this first when a change crosses modules.
 | Path | Responsibility | Details |
 | --- | --- | --- |
 | `src/lib.rs` | `Plugin` implementation: loads, registers and unloads everything. Also holds `vanilla_key`. | below |
-| `src/commands.rs` | `/rummo`, its staff subcommands, and `/mining` | [commands.md](commands.md) |
+| `src/commands.rs` | `/rummo`, its staff subcommands, and `/<skill>` commands | [commands.md](commands.md) |
 | `src/events/` | Pumpkin event handlers and the entity-ID-to-player index | [events.md](events.md) |
 | `src/skills/` | Skill types, levelling, announcements, passive effects | [skills.md](skills.md), [forging.md](forging.md) |
 | `src/abilities/` | Active abilities, cooldowns, expiration | [abilities.md](abilities.md) |
 | `src/storage/` | Progress cache and redb persistence | [storage.md](storage.md) |
-| `src/ui/` | Per-player experience boss bars | [bossbar.md](bossbar.md) |
+| `src/ui/` | Per-player experience boss bars and `/<skill>` chat panels | [bossbar.md](bossbar.md), [commands.md](commands.md) |
 | `src/config.rs`, `src/i18n.rs` | TOML loading and translations | [configuration.md](configuration.md) |
 | `config/` | Default configs and language files, embedded with `include_str!` | [configuration.md](configuration.md) |
 | `tools/run-server/` | Native development launcher | [development.md](development.md) |

@@ -8,9 +8,9 @@ const REPAIR_DIVISOR: i32 = 4;
 const MAX_BONUS_LEVEL: u32 = 100;
 const MIN_REPAIR_BONUS: f64 = 0.001;
 const MAX_REPAIR_BONUS: f64 = 2.0;
-const DOUBLE_REPAIR_MIN_LEVEL: u32 = 40;
+pub(crate) const DOUBLE_REPAIR_MIN_LEVEL: u32 = 40;
 const DOUBLE_REPAIR_MIN_CHANCE: f64 = 0.4;
-const ENCHANT_UPGRADE_MIN_LEVEL: u32 = 100;
+pub(crate) const ENCHANT_UPGRADE_MIN_LEVEL: u32 = 100;
 const ENCHANT_UPGRADE_CHANCE: f64 = 0.01;
 const VANILLA_COMPONENT_MAX_LEVEL: u32 = 255;
 
@@ -105,7 +105,7 @@ pub(crate) fn tool_spec(key: &str) -> Option<ToolSpec> {
 }
 
 /// Forging repair bonus, rising linearly from +0.1% at level 1 to +200% at level 100.
-fn repair_bonus(level: u32) -> f64 {
+pub(crate) fn repair_bonus(level: u32) -> f64 {
     let level = level.clamp(1, MAX_BONUS_LEVEL);
     MIN_REPAIR_BONUS
         + (MAX_REPAIR_BONUS - MIN_REPAIR_BONUS) * f64::from(level - 1)
@@ -113,7 +113,7 @@ fn repair_bonus(level: u32) -> f64 {
 }
 
 /// Chance to double the restored durability: 0 below level 40, then 40% rising linearly to 100% at level 100.
-fn double_repair_chance(level: u32) -> f64 {
+pub(crate) fn double_repair_chance(level: u32) -> f64 {
     if level < DOUBLE_REPAIR_MIN_LEVEL {
         return 0.0;
     }
@@ -121,6 +121,15 @@ fn double_repair_chance(level: u32) -> f64 {
     DOUBLE_REPAIR_MIN_CHANCE
         + (1.0 - DOUBLE_REPAIR_MIN_CHANCE) * f64::from(level - DOUBLE_REPAIR_MIN_LEVEL)
             / f64::from(MAX_BONUS_LEVEL - DOUBLE_REPAIR_MIN_LEVEL)
+}
+
+/// Chance to upgrade one random enchantment on repair: 1% from level 100.
+pub(crate) fn enchant_upgrade_chance(level: u32) -> f64 {
+    if level >= ENCHANT_UPGRADE_MIN_LEVEL {
+        ENCHANT_UPGRADE_CHANCE
+    } else {
+        0.0
+    }
 }
 
 /// Computes anvil material repair: each unit restores `floor(max_damage / 4)` durability plus the level bonus,

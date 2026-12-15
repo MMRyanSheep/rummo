@@ -11,9 +11,133 @@ forging = "锻造"
 acrobatics = "杂技"
 woodcutting = "伐木"
 herbalism = "草药学"
-# Shown by the skill commands.
+# Shown by staff skill commands.
 details = "{skill} Lv.{level} — 本级经验 {experience} / {required} XP"
 details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"
+
+[skill_panel]
+xp_gain_label = "经验来源: "
+level_label = "等级: "
+xp_label = "XP "
+xp_max = "满级"
+child_xp_gain = "从主技能获取等级"
+child_level_prefix = "子等级 Lv."
+child_level_separator = " : "
+child_parent_level_prefix = "Lv."
+section_sub_skills = "子技能"
+section_stats = "统计"
+locked_name = "???"
+locked_banner = "-=[锁定]=-"
+level_requirement = "等级需求: {level}"
+type_passive = "被动"
+type_active = "主动"
+type_super_ability = "超能力"
+rank_label = "等级:"
+next_upgrade = "下一阶段在等级 {level}"
+description_label = "描述:"
+ability_toggle = "切换模式"
+
+[skill_panel.xp_gain]
+mining = "挖掘石头和矿物"
+woodcutting = "砍伐树木"
+herbalism = "采集植物与成熟作物"
+axes = "使用斧头攻击"
+swords = "使用剑攻击"
+maces = "使用重锤攻击"
+unarmed = "空手攻击"
+acrobatics = "承受摔落伤害"
+forging = "在铁块处修复工具与武器"
+
+[skill_panel.sub_skill.super_breaker]
+description = "手持镐右键空气激活，大幅提升挖掘效率。"
+
+[skill_panel.sub_skill.mining_efficiency]
+name = "挖掘效率"
+description = "使用合适工具挖掘时提升挖掘效率。"
+
+[skill_panel.sub_skill.double_drops]
+name = "双倍掉落"
+description = "挖掘矿石时有概率获得双倍掉落。"
+
+[skill_panel.sub_skill.triple_drops]
+name = "三倍掉落"
+description = "挖掘矿石时有概率获得三倍掉落。"
+
+[skill_panel.sub_skill.tree_feller]
+description = "手持斧右键空气激活，砍断原木时自动伐倒整棵天然树木。"
+
+[skill_panel.sub_skill.critical_hits]
+name = "暴击"
+description = "使用斧头攻击时有概率触发暴击，造成额外伤害。"
+
+[skill_panel.sub_skill.armor_impact]
+name = "破甲"
+description = "攻击玩家时有概率对其全身护甲造成额外耐久磨损。"
+
+[skill_panel.sub_skill.swords_bonus_damage]
+name = "刺击"
+description = "使用剑攻击时附加固定额外伤害。"
+
+[skill_panel.sub_skill.counter_attack]
+name = "反击"
+description = "手持剑受到近战攻击时有概率完全抵消伤害，并有机会反弹给攻击者。"
+
+[skill_panel.sub_skill.rupture]
+name = "流血"
+description = "使用剑攻击玩家时有概率使其进入流血状态，持续损失生命值。"
+
+[skill_panel.sub_skill.berserk]
+description = "空手右键空气激活，空手伤害提升至 1.5 倍、破坏速度翻倍，潜行右键可使砖块开裂。"
+
+[skill_panel.sub_skill.unarmed_bonus_damage]
+name = "额外伤害"
+description = "空手近战攻击时附加额外伤害。"
+
+[skill_panel.sub_skill.disarm]
+name = "缴械"
+description = "空手攻击玩家时有概率将其主手物品移入背包。"
+
+[skill_panel.sub_skill.roll]
+name = "翻滚"
+description = "摔落时有概率减少 7 点摔落伤害。"
+
+[skill_panel.sub_skill.dodge]
+name = "闪避"
+description = "受到直接攻击或投射物攻击时有概率完全闪避伤害。"
+
+[skill_panel.sub_skill.repair_mastery]
+name = "修复精通"
+description = "提升每份材料恢复的耐久度，40 级起有概率触发双倍修复。"
+
+[skill_panel.sub_skill.arcane_forging]
+name = "奥术锻造"
+description = "修复附魔装备时有概率使一项随机附魔提升 1 级。"
+
+[skill_panel.stat]
+double_drop_chance = "双倍掉落概率"
+triple_drop_chance = "三倍掉落概率"
+mining_efficiency = "挖掘效率加成"
+ability_length = "{ability}持续时间"
+critical_hit_chance = "暴击概率"
+critical_hit_multiplier = "暴击伤害倍率"
+critical_hit_multiplier_value = "{pvp}倍 (PvP) / {pve}倍 (PvE)"
+armor_impact_chance = "破甲概率"
+armor_impact_durability = "护甲额外磨损"
+armor_impact_durability_value = "-{durability} 耐久"
+swords_bonus_damage = "剑术伤害加成"
+counter_attack_chance = "反击概率"
+counter_reflect_chance = "反击反弹概率"
+rupture_chance = "流血触发概率"
+rupture_effect = "流血效果"
+rupture_effect_value = "{damage} 伤害 / {duration}"
+unarmed_bonus_damage = "空手伤害加成"
+disarm_chance = "缴械概率"
+roll_reduction = "摔落减伤"
+roll_reduction_value = "{chance}% (-{damage} 伤害)"
+dodge_chance = "闪避概率"
+repair_bonus = "修复耐久加成"
+double_repair_chance = "双倍修复概率"
+enchant_upgrade_chance = "附魔升级概率"
 
 [forging]
 window_title = "锻造"

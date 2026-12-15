@@ -29,7 +29,7 @@ use skills::mining::{self, MiningEffects, placed_ore_tracker};
 use skills::skill_manager::SkillManager;
 use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
-use ui::{bossbar_manager::BossBarManager, bossbar_scheduler};
+use ui::{bossbar_manager::BossBarManager, bossbar_scheduler, skill_panel::SkillPanelContext};
 
 pub use skills::skill_manager;
 
@@ -61,14 +61,19 @@ impl Plugin for Rummo {
         i18n::load(directory)?;
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
-        let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
+        let ability_registry = Arc::new(AbilityRegistry::load(&directory.join("abilities.toml"))?);
         tree_feller::initialize()?;
         placed_ore_tracker::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
+        let panel_context = SkillPanelContext {
+            mining_effects: mining_effects.clone(),
+            swords_config,
+            ability_registry: ability_registry.clone(),
+        };
         SkillManager::initialize(&context, boss_bars.clone())?;
-        commands::register(&context, SkillManager::max_level()?).await?;
+        commands::register(&context, SkillManager::max_level()?, panel_context).await?;
         mining::register(mining_effects.clone())?;
         player_index::initialize(&context);
         player_join_event::register(

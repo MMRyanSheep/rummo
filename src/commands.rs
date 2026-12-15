@@ -10,6 +10,7 @@ use pumpkin_plugin_api::{Context, Player, Result, Server};
 
 use crate::i18n::{self, Messages};
 use crate::skills::skill_manager::{SkillInfo, SkillManager, SkillType};
+use crate::ui::skill_panel::{self, SkillPanelContext};
 
 use super::{AUTHORS, VERSION};
 
@@ -19,6 +20,14 @@ const SET_LEVEL_PERMISSION: &str = "rummo:commands.setlevel";
 const ADD_EXP_PERMISSION: &str = "rummo:commands.addexp";
 const ADD_LEVEL_PERMISSION: &str = "rummo:commands.addlevel";
 const MINING_PERMISSION: &str = "rummo:commands.mining";
+const WOODCUTTING_PERMISSION: &str = "rummo:commands.woodcutting";
+const HERBALISM_PERMISSION: &str = "rummo:commands.herbalism";
+const AXES_PERMISSION: &str = "rummo:commands.axes";
+const SWORDS_PERMISSION: &str = "rummo:commands.swords";
+const MACES_PERMISSION: &str = "rummo:commands.maces";
+const UNARMED_PERMISSION: &str = "rummo:commands.unarmed";
+const ACROBATICS_PERMISSION: &str = "rummo:commands.acrobatics";
+const FORGING_PERMISSION: &str = "rummo:commands.forging";
 
 fn admin_commands(max_level: u32) -> [EditSkill; 4] {
     [
@@ -60,7 +69,17 @@ fn admin_commands(max_level: u32) -> [EditSkill; 4] {
         },
     ]
 }
-const SKILL_COMMANDS: &[(SkillType, &str)] = &[(SkillType::Mining, MINING_PERMISSION)];
+const SKILL_COMMANDS: &[(SkillType, &str)] = &[
+    (SkillType::Mining, MINING_PERMISSION),
+    (SkillType::Woodcutting, WOODCUTTING_PERMISSION),
+    (SkillType::Herbalism, HERBALISM_PERMISSION),
+    (SkillType::Axes, AXES_PERMISSION),
+    (SkillType::Swords, SWORDS_PERMISSION),
+    (SkillType::Maces, MACES_PERMISSION),
+    (SkillType::Unarmed, UNARMED_PERMISSION),
+    (SkillType::Acrobatics, ACROBATICS_PERMISSION),
+    (SkillType::Forging, FORGING_PERMISSION),
+];
 
 const BANNER: &str = r"
 ██████╗ ██╗   ██╗███╗   ███╗███╗   ███╗ ██████╗ 
@@ -71,7 +90,11 @@ const BANNER: &str = r"
 ╚═╝  ╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝     ╚═╝ ╚═════╝ 
 ░░░░░░   ░░░░░   ░░      ░░ ░░      ░░  ░░░░░";
 
-pub(super) async fn register(context: &Context, max_level: u32) -> Result<()> {
+pub(super) async fn register(
+    context: &Context,
+    max_level: u32,
+    panel_context: SkillPanelContext,
+) -> Result<()> {
     let messages = i18n::server_default();
     let description = messages.text("command.description.rummo");
     let mut rummo = Command::new(&["rummo".into()], description)
@@ -100,7 +123,10 @@ pub(super) async fn register(context: &Context, max_level: u32) -> Result<()> {
     for &(skill, permission) in SKILL_COMMANDS {
         let description = skill_description(&messages, skill);
         register_permission(context, permission, &description, PermissionDefault::Allow)?;
-        let command = Command::new(&[skill.id().into()], &description).execute(ShowSkill(skill));
+        let command = Command::new(&[skill.id().into()], &description).execute(ShowSkill {
+            skill,
+            panel_context: panel_context.clone(),
+        });
         context
             .register_command(command, permission.to_owned())
             .await;
@@ -206,7 +232,10 @@ impl CommandHandler for EditSkill {
     }
 }
 
-struct ShowSkill(SkillType);
+struct ShowSkill {
+    skill: SkillType,
+    panel_context: SkillPanelContext,
+}
 
 impl CommandHandler for ShowSkill {
     async fn handle(
@@ -219,9 +248,11 @@ impl CommandHandler for ShowSkill {
         let player = sender
             .as_player()
             .ok_or_else(|| command_failure(messages.text("command.error.player_only")))?;
-        let info = SkillManager::get_skill(&player, self.0)
+        let info = SkillManager::get_skill(&player, self.skill)
             .map_err(|error| skill_error(&messages, error))?;
-        sender.send_message(TextComponent::text(&skill_details(&messages, self.0, info)));
+        let panel =
+            skill_panel::build_skill_panel(&messages, self.skill, info, &self.panel_context);
+        skill_panel::send_skill_panel(&sender, &panel);
         Ok(0)
     }
 }
@@ -334,5 +365,45 @@ impl CommandHandler for ShowHelp {
             }
         }
         Ok(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registers_every_skill_with_matching_permission_node() {
+        let all_skills = [
+            SkillType::Mining,
+            SkillType::Woodcutting,
+            SkillType::Herbalism,
+            SkillType::Axes,
+            SkillType::Swords,
+            SkillType::Maces,
+            SkillType::Unarmed,
+            SkillType::Acrobatics,
+            SkillType::Forging,
+        ];
+        // Compile-time check so adding a SkillType reminds us to register its command.
+        for skill in all_skills {
+            match skill {
+                SkillType::Mining
+                | SkillType::Woodcutting
+                | SkillType::Herbalism
+                | SkillType::Axes
+                | SkillType::Swords
+                | SkillType::Maces
+                | SkillType::Unarmed
+                | SkillType::Acrobatics
+                | SkillType::Forging => {}
+            }
+            let permission = SKILL_COMMANDS
+                .iter()
+                .find_map(|&(registered, node)| (registered == skill).then_some(node))
+                .unwrap();
+            assert_eq!(permission, format!("rummo:commands.{}", skill.id()));
+        }
+        assert_eq!(SKILL_COMMANDS.len(), all_skills.len());
     }
 }

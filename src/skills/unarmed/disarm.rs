@@ -1,9 +1,17 @@
 use pumpkin_plugin_api::Player;
 
-const MIN_LEVEL: u32 = 100;
+pub(crate) const MIN_LEVEL: u32 = 100;
 const DISARM_CHANCE: f64 = 0.33;
 /// Inventory slots outside the hotbar.
 const STORAGE_SLOTS: std::ops::Range<u32> = 9..36;
+
+pub(crate) fn disarm_chance(level: u32) -> f64 {
+    if level >= MIN_LEVEL {
+        DISARM_CHANCE
+    } else {
+        0.0
+    }
+}
 
 /// Rolls to move the target's main-hand item into their storage; a full storage keeps it in hand.
 pub(crate) async fn try_disarm(target: &Player, level: u32) {

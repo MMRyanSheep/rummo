@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerInteractEvent};
 use pumpkin_plugin_api::events_wit::InteractAction;
@@ -9,7 +11,7 @@ use crate::abilities::active_ability_manager;
 use crate::skills::axes::is_axe;
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, ability_registry: AbilityRegistry) {
+pub(crate) fn register(context: &Context, ability_registry: Arc<AbilityRegistry>) {
     context.register_event_handler(
         RightClickAir { ability_registry },
         EventPriority::Normal,
@@ -17,7 +19,7 @@ pub(crate) fn register(context: &Context, ability_registry: AbilityRegistry) {
     );
 }
 struct RightClickAir {
-    ability_registry: AbilityRegistry,
+    ability_registry: Arc<AbilityRegistry>,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickAir {

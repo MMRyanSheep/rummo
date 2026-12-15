@@ -1,8 +1,13 @@
-const PVP_CRITICAL_MULTIPLIER: f32 = 1.5;
-const PVE_CRITICAL_MULTIPLIER: f32 = 2.0;
+pub(crate) const PVP_CRITICAL_MULTIPLIER: f32 = 1.5;
+pub(crate) const PVE_CRITICAL_MULTIPLIER: f32 = 2.0;
 const MAX_CRITICAL_LEVEL: u32 = 100;
 const CRITICAL_ROLL_OUTCOMES: u32 = 800;
 const CRITICAL_OUTCOMES_PER_LEVEL: u32 = 3;
+
+pub(crate) fn critical_chance(level: u32) -> f64 {
+    f64::from(level.min(MAX_CRITICAL_LEVEL) * CRITICAL_OUTCOMES_PER_LEVEL)
+        / f64::from(CRITICAL_ROLL_OUTCOMES)
+}
 
 pub(crate) fn multiply_damage(damage: f32, target_is_player: bool, level: u32) -> f32 {
     let critical = roll_with(level, fastrand::u32(..CRITICAL_ROLL_OUTCOMES));

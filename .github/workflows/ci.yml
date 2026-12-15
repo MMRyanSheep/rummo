@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml uses the minimal profile, so install fmt and clippy explicitly.
+      - name: Install Rust toolchain
+        run: |
+          rustc --version
+          rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (plugin)
+        run: cargo clippy -p rummo --target wasm32-wasip3 --locked -- -D warnings
+
+      - name: Clippy (run-server)
+        run: cargo clippy -p run-server --locked -- -D warnings
+
+      - name: Test
+        run: cargo test -p rummo --locked
+
+      - name: Build plugin
+        run: cargo build-plugin --locked

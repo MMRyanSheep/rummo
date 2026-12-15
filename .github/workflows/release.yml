@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test -p rummo --locked
+
+      - name: Build plugin (release)
+        run: cargo build-plugin --release --locked
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: target/wasm32-wasip3/release/rummo.wasm
+          generate_release_notes: true
