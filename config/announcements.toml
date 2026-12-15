@@ -1,0 +1,15 @@
+# Enable server-wide announcements when a player reaches a milestone skill level.
+enabled = true
+
+# Skill levels that trigger a server-wide announcement.
+levels = [10, 25, 50, 75, 100]
+
+# Base text color: a Minecraft color name (black, dark_blue, dark_green, dark_aqua, dark_red,
+# dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white)
+# or a #RRGGBB hex color.
+color = "gold"
+
+# Optional message template override. Leave empty to use `announcement.level_milestone`
+# from `lang/*.toml` in each recipient's client language.
+# Supported placeholders: {player}, {skill}, {level}. Supports '&' color codes.
+message = ""

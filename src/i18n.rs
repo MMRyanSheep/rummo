@@ -50,27 +50,39 @@ impl Messages {
 
     /// Replaces each `{name}` placeholder in the message with the matching argument.
     pub(crate) fn format(&self, key: &str, args: &[(&str, &dyn Display)]) -> String {
-        let mut text = String::new();
-        let mut rest = self.text(key);
-        while let Some(start) = rest.find('{') {
-            text.push_str(&rest[..start]);
-            rest = &rest[start + 1..];
-            let argument = rest.find('}').and_then(|end| {
-                let name = &rest[..end];
-                let (_, value) = args.iter().find(|(arg, _)| *arg == name)?;
-                Some((end, value))
-            });
-            match argument {
-                Some((end, value)) => {
-                    text.push_str(&value.to_string());
-                    rest = &rest[end + 1..];
-                }
-                None => text.push('{'),
-            }
-        }
-        text.push_str(rest);
-        text
+        format_template(self.text(key), args)
     }
+}
+
+/// Replaces each `{name}` placeholder in `template` with the matching argument in a single pass.
+pub(crate) fn format_template(template: &str, args: &[(&str, &dyn Display)]) -> String {
+    let mut text = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        text.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        let argument = rest.find('}').and_then(|end| {
+            let name = &rest[..end];
+            let (_, value) = args.iter().find(|(arg, _)| *arg == name)?;
+            Some((end, value))
+        });
+        match argument {
+            Some((end, value)) => {
+                text.push_str(&value.to_string());
+                rest = &rest[end + 1..];
+            }
+            None => text.push('{'),
+        }
+    }
+    text.push_str(rest);
+    text
+}
+
+/// Returns the first `{name}` placeholder in `text` that is not in `allowed`.
+pub(crate) fn unknown_placeholder<'a>(text: &'a str, allowed: &[&str]) -> Option<&'a str> {
+    placeholders(text)
+        .into_iter()
+        .find(|name| !allowed.contains(name))
 }
 
 #[cfg(test)]
@@ -311,6 +323,7 @@ mod tests {
             "forging.window_title",
             "forging.button_ready",
             "forging.button_invalid",
+            "announcement.level_milestone",
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),
         ] {

@@ -22,7 +22,7 @@ pub(crate) fn activate_super_breaker(player: &Player) -> bool {
         },
     );
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.super_breaker.activated"),
     ));
     player.show_title(TextComponent::text(""));
@@ -34,7 +34,7 @@ pub(crate) fn deactivate_super_breaker(player: &Player) {
         return;
     }
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.super_breaker.expired"),
     ));
     player.show_title(TextComponent::text(""));

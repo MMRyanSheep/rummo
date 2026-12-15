@@ -1,4 +1,5 @@
 pub(crate) mod acrobatics;
+mod announcement;
 pub(crate) mod axes;
 mod experience;
 pub(crate) mod forging;
