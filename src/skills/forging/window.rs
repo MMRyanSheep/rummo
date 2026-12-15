@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pumpkin_plugin_api::common::ClickType;
+use pumpkin_plugin_api::common::{ClickType, NbtTree};
 use pumpkin_plugin_api::gui::Gui;
 use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
@@ -1034,11 +1034,16 @@ async fn return_reserved_items(
     true
 }
 
-/// Reusable item template that captures the resolved item key and serialized data components once.
+enum ItemTemplateBacking {
+    Nbt(NbtTree),
+    Components(Vec<DataComponentValue>),
+}
+
+/// Reusable item template that captures the pre-serialized item NBT once for synchronous instantiation.
 pub(crate) struct ItemTemplate {
     registry_key: &'static str,
     count: u8,
-    components: Vec<DataComponentValue>,
+    backing: ItemTemplateBacking,
 }
 
 impl ItemTemplate {
@@ -1047,22 +1052,53 @@ impl ItemTemplate {
         prototype
             .set_custom_name(Some(TextComponent::text(name)))
             .await;
-        let components = prototype.get_components().await;
+        let backing = match prototype.to_nbt().await {
+            Ok(Some(nbt)) => ItemTemplateBacking::Nbt(nbt),
+            Ok(None) => {
+                tracing::warn!(
+                    item = registry_key,
+                    "Item template NBT serialization returned empty; falling back to components"
+                );
+                ItemTemplateBacking::Components(prototype.get_components().await)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    item = registry_key,
+                    %error,
+                    "Failed to serialize item template to NBT; falling back to components"
+                );
+                ItemTemplateBacking::Components(prototype.get_components().await)
+            }
+        };
         Self {
             registry_key,
             count,
-            components,
+            backing,
         }
     }
 
     async fn instantiate(&self) -> ItemStack {
-        let stack = ItemStack::new(self.registry_key, self.count);
-        for component in &self.components {
-            stack
-                .set_component(component.component, component.value.clone())
-                .await;
+        match &self.backing {
+            ItemTemplateBacking::Nbt(nbt) => {
+                if let Some(stack) = ItemStack::from_nbt(nbt) {
+                    return stack;
+                }
+                tracing::error!(
+                    item = self.registry_key,
+                    "Failed to instantiate item template from cached NBT"
+                );
+                ItemStack::new(self.registry_key, self.count)
+            }
+            ItemTemplateBacking::Components(components) => {
+                let stack = ItemStack::new(self.registry_key, self.count);
+                for component in components {
+                    stack
+                        .set_component(component.component, component.value.clone())
+                        .await;
+                }
+                stack
+            }
         }
-        stack
     }
 }
 
@@ -1124,17 +1160,21 @@ impl ChestWindowTemplate {
         let messages = i18n::for_player(player);
         let buttons = self.buttons_for(&messages).await;
         let title = TextComponent::text(messages.text(self.title_key));
+        // `Gui::new` enables grabbing and putting items by default in Pumpkin.
         let gui = Gui::new(self.screen, title);
-        gui.set_allow_grab_items(true).await;
-        gui.set_allow_put_items(true).await;
-        for (slot, item) in self.slots.iter().enumerate() {
-            if let Some(item) = item {
-                gui.set_item(slot as u32, item.instantiate().await).await;
-            }
-        }
-        gui.set_item(FORGE_BUTTON_SLOT as u32, buttons.instantiate(false).await)
-            .await;
         let inventory = Arc::new(gui.get_inventory().await);
+        let mut items = Vec::with_capacity(CHEST_SIZE);
+        for (slot, item) in self.slots.iter().enumerate() {
+            let stack = if slot == FORGE_BUTTON_SLOT {
+                Some(buttons.instantiate(false).await)
+            } else if let Some(item) = item {
+                Some(item.instantiate().await)
+            } else {
+                None
+            };
+            items.push(stack);
+        }
+        inventory.set_all_items(items).await;
         if !sessions.is_opening_active(uuid) || !is_same_online_player(server, player) {
             return;
         }
@@ -1176,7 +1216,7 @@ mod tests {
         let filler = Arc::new(ItemTemplate {
             registry_key: GRAY_PANE_KEY,
             count: FILLER_COUNT,
-            components: Vec::new(),
+            backing: ItemTemplateBacking::Components(Vec::new()),
         });
         let window = ChestWindowTemplate::from_filler(Arc::clone(&filler));
         (filler, window)

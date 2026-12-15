@@ -1,17 +1,80 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use pumpkin_plugin_api::Player;
 use pumpkin_plugin_api::common::BlockPos;
 use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::{Block, BlockTypeExt, Player, Result as PluginResult, World};
 
 const PLACED_ORE_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60;
 const MAX_CLEANUP_PER_RUN: usize = 2_048;
 
+const TRACKED_ORES: &[&str] = &[
+    "ancient_debris",
+    "deepslate_diamond_ore",
+    "diamond_ore",
+    "deepslate_copper_ore",
+    "deepslate_gold_ore",
+    "deepslate_emerald_ore",
+    "copper_ore",
+    "deepslate_lapis_ore",
+    "deepslate_iron_ore",
+    "gold_ore",
+    "nether_gold_ore",
+    "emerald_ore",
+    "iron_ore",
+    "deepslate_redstone_ore",
+    "lapis_ore",
+    "deepslate_coal_ore",
+    "redstone_ore",
+    "coal_ore",
+    "nether_quartz_ore",
+    "gilded_blackstone",
+];
+
+static ORE_STATE_TABLE: OnceLock<OreStateTable> = OnceLock::new();
 static PLACED_ORES: LazyLock<Mutex<PlacedOreTracker>> =
     LazyLock::new(|| Mutex::new(PlacedOreTracker::default()));
+
+struct OreStateTable {
+    words: Box<[u64]>,
+}
+
+impl OreStateTable {
+    fn from_state_ids(state_count: usize, state_ids: impl IntoIterator<Item = u16>) -> Self {
+        let mut words = vec![0u64; state_count.div_ceil(u64::BITS as usize)];
+        for state_id in state_ids {
+            let index = usize::from(state_id);
+            if index < state_count {
+                words[index >> 6] |= 1u64 << (index & 63);
+            }
+        }
+        Self {
+            words: words.into_boxed_slice(),
+        }
+    }
+
+    fn build() -> PluginResult<Self> {
+        let state_count = Block::total_state_count() as usize;
+        let mut state_ids = Vec::new();
+        for &ore in TRACKED_ORES {
+            let key = format!("minecraft:{ore}");
+            let block =
+                Block::of(&key).ok_or_else(|| format!("Missing vanilla block definition {key}"))?;
+            state_ids.extend(block.state_ids);
+        }
+        Ok(Self::from_state_ids(state_count, state_ids))
+    }
+
+    #[inline]
+    fn contains(&self, state_id: u16) -> bool {
+        let index = usize::from(state_id);
+        self.words
+            .get(index >> 6)
+            .is_some_and(|word| (word & (1u64 << (index & 63))) != 0)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct BlockKey {
@@ -108,35 +171,37 @@ impl PlacedOreTracker {
     }
 }
 
+/// Precomputes the flat block-state bitset for tracked ores.
+pub(crate) fn initialize() -> PluginResult<()> {
+    let table = OreStateTable::build()?;
+    let _ = ORE_STATE_TABLE.set(table);
+    Ok(())
+}
+
 pub(crate) fn block_id(block: &str) -> &str {
     block.strip_prefix("minecraft:").unwrap_or(block)
 }
 
 /// Returns whether a block belongs to the tracked `# Ores` list.
 pub(crate) fn is_tracked_ore(block: &str) -> bool {
-    matches!(
-        block_id(block),
-        "ancient_debris"
-            | "deepslate_diamond_ore"
-            | "diamond_ore"
-            | "deepslate_copper_ore"
-            | "deepslate_gold_ore"
-            | "deepslate_emerald_ore"
-            | "copper_ore"
-            | "deepslate_lapis_ore"
-            | "deepslate_iron_ore"
-            | "gold_ore"
-            | "nether_gold_ore"
-            | "emerald_ore"
-            | "iron_ore"
-            | "deepslate_redstone_ore"
-            | "lapis_ore"
-            | "deepslate_coal_ore"
-            | "redstone_ore"
-            | "coal_ore"
-            | "nether_quartz_ore"
-            | "gilded_blackstone"
-    )
+    TRACKED_ORES.contains(&block_id(block))
+}
+
+/// Returns whether a block state ID belongs to a tracked `# Ores` block.
+pub(crate) fn is_tracked_ore_state_id(state_id: u16) -> bool {
+    let Some(table) = ORE_STATE_TABLE.get() else {
+        tracing::error!("Placed ore state table is not initialized");
+        return false;
+    };
+    table.contains(state_id)
+}
+
+fn has_tracked_placements() -> bool {
+    !PLACED_ORES
+        .lock()
+        .expect("placed ore tracker lock")
+        .placed
+        .is_empty()
 }
 
 pub(crate) fn schedule_cleanup() {
@@ -164,9 +229,9 @@ pub(crate) fn record_placement(player: &Player, block: &str, pos: BlockPos) {
 /// Reports whether breaking `block` at `pos` may award mining experience.
 ///
 /// This does not consume the placement: the block break event fires before the drop event,
-/// and `can_multiply_drops` still needs to see it.
+/// and `can_multiply_drops_by_state_id` still needs to see it.
 pub(crate) fn can_gain_experience(player: &Player, block: &str, pos: BlockPos) -> bool {
-    if !is_tracked_ore(block) {
+    if !is_tracked_ore(block) || !has_tracked_placements() {
         return true;
     }
     let world = player.get_world().get_id();
@@ -177,19 +242,22 @@ pub(crate) fn can_gain_experience(player: &Player, block: &str, pos: BlockPos) -
         .is_recently_placed_at(&world, pos, now)
 }
 
-/// Reports whether the drops of `block` broken at `pos` may be multiplied.
+/// Reports whether the drops of `state_id` broken at `pos` may be multiplied.
 ///
 /// Only tracked ores that were not recently placed by a player qualify. Consumes the placement.
-pub(crate) fn can_multiply_drops(player: &Player, block: &str, pos: BlockPos) -> bool {
-    if !is_tracked_ore(block) {
+pub(crate) fn can_multiply_drops_by_state_id(world: &World, state_id: u16, pos: BlockPos) -> bool {
+    if !is_tracked_ore_state_id(state_id) {
         return false;
     }
-    let world = player.get_world().get_id();
+    if !has_tracked_placements() {
+        return true;
+    }
+    let world_id = world.get_id();
     let now = Instant::now();
     !PLACED_ORES
         .lock()
         .expect("placed ore tracker lock")
-        .take_recent_placement_at(&world, pos, now)
+        .take_recent_placement_at(&world_id, pos, now)
 }
 
 pub(crate) fn clear() {
@@ -329,5 +397,17 @@ mod tests {
         tracker.cleanup(after_expiry, 10);
         assert!(tracker.placed.is_empty());
         assert!(tracker.expirations.is_empty());
+    }
+
+    #[test]
+    fn ore_state_table_matches_only_recorded_in_bounds_states() {
+        let table = OreStateTable::from_state_ids(130, [0, 63, 64, 129, 130, 500]);
+
+        for expected in [0, 63, 64, 129] {
+            assert!(table.contains(expected), "{expected}");
+        }
+        for unexpected in [1, 62, 65, 128, 130, 191, 500, u16::MAX] {
+            assert!(!table.contains(unexpected), "{unexpected}");
+        }
     }
 }

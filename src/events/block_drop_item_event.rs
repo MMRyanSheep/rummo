@@ -1,9 +1,13 @@
+use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{BlockDropItemEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, ItemStack, Server};
 
+use crate::abilities::ability_manager::AbilityId;
+use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
 use crate::skills::mining::placed_ore_tracker;
+use crate::skills::skill_manager::player_uuid;
 use crate::vanilla_key;
 
 pub(crate) fn register(context: &Context) {
@@ -23,26 +27,43 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         let Some(player) = data.player.as_ref() else {
             return;
         };
-        // Drops fire before replacement. Check the loot too in case the position was reused.
-        let block = data.target_world.get_block(data.block_pos);
-        let id = placed_ore_tracker::block_id(&block.name);
-        let mut drops_origin = false;
-        for stack in &data.items {
-            let key = stack.get_registry_key().await;
-            if is_container_item(&key) {
+        // Drops fire before replacement, so the world still holds the broken block state.
+        let state_id = data.target_world.get_block_state_id(data.block_pos);
+        if let Some(kind) = tree_feller::wood_kind_from_state_id(state_id) {
+            if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller)
+                || player.get_item_in_hand(Hand::Right).is_none()
+            {
                 return;
             }
-            drops_origin |= vanilla_key(&key) == Some(id);
-        }
-        if drops_origin && let Some(kind) = tree_feller::wood_kind_from_block_id(id) {
-            tree_feller::try_fell_tree(player, &data.target_world, kind, data.block_pos, |drops| {
-                apply_tree_drops(&event, drops);
-            })
-            .await;
+            let expected = vanilla_key(kind.item_key());
+            let mut drops_origin = false;
+            for stack in &data.items {
+                let key = stack.get_registry_key().await;
+                if is_container_item(&key) {
+                    return;
+                }
+                drops_origin |= vanilla_key(&key) == expected;
+            }
+            if drops_origin {
+                tree_feller::try_fell_tree(
+                    player,
+                    &data.target_world,
+                    kind,
+                    data.block_pos,
+                    |drops| {
+                        apply_tree_drops(&event, drops);
+                    },
+                )
+                .await;
+            }
             return;
         }
         // Only natural ores qualify: ores a player recently placed are refused.
-        if !placed_ore_tracker::can_multiply_drops(player, &block.name, data.block_pos) {
+        if !placed_ore_tracker::can_multiply_drops_by_state_id(
+            &data.target_world,
+            state_id,
+            data.block_pos,
+        ) {
             return;
         }
         let multiplier = match drop_multiplier_service::roll(player) {
@@ -52,11 +73,17 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                 return;
             }
         };
-        if multiplier != DropMultiplier::Normal {
-            multiply_stacks(&mut data.items, multiplier).await;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to apply multiplied block drops");
+        if multiplier == DropMultiplier::Normal {
+            return;
+        }
+        for stack in &data.items {
+            if is_container_item(&stack.get_registry_key().await) {
+                return;
             }
+        }
+        multiply_stacks(&mut data.items, multiplier).await;
+        if let Err(error) = event.set(data) {
+            tracing::error!(%error, "Failed to apply multiplied block drops");
         }
     }
 }
@@ -91,18 +118,10 @@ async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier)
         let first = total.min(limit);
         stack.set_count(first as u8).await;
         if total > first {
-            let registry_key = stack.get_registry_key().await;
-            let components = stack.get_components().await;
             let mut remaining = total - first;
             while remaining > 0 {
                 let count = remaining.min(limit);
-                let extra = ItemStack::new(&registry_key, count as u8);
-                for component in &components {
-                    extra
-                        .set_component(component.component, component.value.clone())
-                        .await;
-                }
-                overflow.push(extra);
+                overflow.push(stack.with_count(count as u8).await);
                 remaining -= count;
             }
         }

@@ -62,6 +62,7 @@ impl Plugin for Rummo {
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
         tree_feller::initialize()?;
+        placed_ore_tracker::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
