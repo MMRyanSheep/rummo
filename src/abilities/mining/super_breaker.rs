@@ -25,7 +25,6 @@ pub(crate) fn activate_super_breaker(player: &Player) -> bool {
     player.show_actionbar(TextComponent::text(
         messages.text("ability.super_breaker.activated"),
     ));
-    player.show_title(TextComponent::text(""));
     true
 }
 
@@ -37,7 +36,6 @@ pub(crate) fn deactivate_super_breaker(player: &Player) {
     player.show_actionbar(TextComponent::text(
         messages.text("ability.super_breaker.expired"),
     ));
-    player.show_title(TextComponent::text(""));
     remove_speed_modifier(player);
 }
 

@@ -32,10 +32,10 @@ Before you say a change is done, `cargo fmt --all`, the Clippy command, `cargo t
 - `src/lib.rs` wires the plugin together in `on_load`. `on_unload` clears boss bar state and flushes skill data through `SkillManager::shutdown`.
 - `src/commands.rs` registers `/rummo`, the mining status command, and staff commands for editing experience and levels. Permission nodes are declared alongside the commands.
 - `src/events/` contains the Pumpkin event handlers. `right_click_air_event.rs` handles active ability input. `interact_event.rs` is an empty placeholder.
-- `src/skills/skill_manager.rs` defines `SkillType` and the global `SkillManager` (`add_exp`, `set_exp`, `get_skill`). `src/skills/experience.rs` defines `ExperienceConfig` and the levelling maths. Experience is progress within the current level.
+- `src/skills/skill_manager.rs` defines `SkillType` and the global `SkillManager` (`add_exp`, `set_exp`, `get_skill`). `src/skills/experience.rs` defines `ExperienceConfig` and the levelling maths. Experience is progress within the current level. `src/skills/announcement.rs` loads `announcements.toml` and broadcasts milestone levels.
 - `src/abilities/` contains ability definitions, the registry, runtime cooldown and expiration state, and active ability effects such as `mining/super_breaker.rs`.
 - `src/storage/cache.rs` keeps progress and pending writes in memory. `src/storage/sqlite.rs` implements **redb** persistence in `skills.redb`. Autosave runs every `20 * 30` ticks, with a final save on unload.
-- `src/ui/` manages per-player skill progress bars. `bossbar_scheduler.rs` updates them every 4 ticks and hides them after 5 seconds without an experience update. `bossbar_render.rs` formats the text.
+- `src/ui/` manages per-player skill progress bars. `bossbar_scheduler.rs` schedules a wakeup only when one is needed: experience updates are batched for 4 ticks before rendering, and bars are hidden after 5 seconds without an update. `bossbar_render.rs` formats the text.
 - `src/i18n.rs` loads `language.toml` (server default language) and every `lang/*.toml`. Players get their client language, falling back to `en_us` when no file matches; the console and command descriptions use the server default.
 - `src/config.rs` loads and validates TOML from the plugin data folder, writing embedded defaults from `config/` when files are missing, and logging an error and overwriting with defaults when existing files fail to parse or validate.
 - `tools/run-server/` is the native development launcher.

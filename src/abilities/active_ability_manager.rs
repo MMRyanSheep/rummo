@@ -307,7 +307,6 @@ fn show_cooldown(player: &Player, ability_id: AbilityId, remaining: Duration) {
             ("ability", &messages.text(ability_id.name_key())),
         ],
     )));
-    player.show_title(TextComponent::text(""));
 }
 
 #[cfg(test)]

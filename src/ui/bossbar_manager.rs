@@ -321,7 +321,24 @@ impl BossBarManager {
                 .collect::<Vec<_>>()
         };
         for (uuid, bar) in expired {
-            bar.hide(server, uuid).await;
+            if let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
+                bar.hide(player).await;
+            } else {
+                // `remove_all` cleans up the host bar, so drop it instead of reusing it.
+                self.forget_bar(uuid, &bar);
+                bar.remove_all().await;
+            }
+        }
+    }
+
+    fn forget_bar(&self, uuid: u128, bar: &Arc<PlayerBossBar>) {
+        let mut state = self.state.lock().expect("boss bar state lock");
+        if state
+            .bars
+            .get(&uuid)
+            .is_some_and(|current| Arc::ptr_eq(current, bar))
+        {
+            state.bars.remove(&uuid);
         }
     }
 
@@ -415,18 +432,13 @@ impl PlayerBossBar {
             .visible = true;
     }
 
-    async fn hide(&self, server: &Server, uuid: u128) {
+    async fn hide(&self, player: Player) {
         let was_visible = {
             let mut rendered = self.rendered.lock().expect("boss bar rendered lock");
             mem::replace(&mut rendered.visible, false)
         };
-        if !was_visible {
-            return;
-        }
-        if let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
+        if was_visible {
             self.bar.remove_player(player).await;
-        } else {
-            self.bar.remove_all().await;
         }
     }
 

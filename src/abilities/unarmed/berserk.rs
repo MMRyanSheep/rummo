@@ -28,7 +28,6 @@ pub(crate) fn activate_berserk(player: &Player) -> bool {
     player.show_actionbar(TextComponent::text(
         messages.text("ability.berserk.activated"),
     ));
-    player.show_title(TextComponent::text(""));
     true
 }
 
@@ -37,7 +36,6 @@ pub(crate) fn deactivate_berserk(player: &Player) {
     player.show_actionbar(TextComponent::text(
         messages.text("ability.berserk.expired"),
     ));
-    player.show_title(TextComponent::text(""));
     remove_speed_modifier(player);
 }
 

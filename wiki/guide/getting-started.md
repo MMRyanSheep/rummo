@@ -70,6 +70,17 @@ Rummo 给游戏加入了四项技能。照常挖矿和战斗就能获得经验�
 | --- | --- | --- |
 | `color` | `"green"` | 可选 `pink`、`blue`、`red`、`green`、`yellow`、`purple`、`white` |
 
+### 等级通报（`announcements.toml`）
+
+玩家的技能达到指定等级时，向全服玩家发送通报。一次跨过多个指定等级时，只通报其中最高的一个。
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否开启通报 |
+| `levels` | `[10, 25, 50, 75, 100]` | 触发通报的等级。玩家从 1 级开始，因此 1 级以及高于 `max_level` 的等级不会触发 |
+| `color` | `"gold"` | 文字颜色，可填 Minecraft 颜色名称（如 `gold`、`aqua`）或 `#RRGGBB` |
+| `message` | `""` | 自定义通报内容，支持 `{player}`、`{skill}`、`{level}` 占位符和 `&` 颜色代码。留空时按每位玩家的客户端语言显示 `lang/` 中的 `announcement.level_milestone` |
+
 ### 语言（`language.toml` 与 `lang/`）
 
 | 配置项 | 默认值 | 说明 |

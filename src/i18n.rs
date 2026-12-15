@@ -239,11 +239,8 @@ fn merge(
         let expected = reference
             .get(&key)
             .ok_or_else(|| format!("unknown key `{key}`"))?;
-        let allowed = placeholders(expected);
-        if let Some(name) = placeholders(&text)
-            .into_iter()
-            .find(|name| !allowed.contains(name))
-        {
+        let allowed: Vec<_> = placeholders(expected).into_iter().collect();
+        if let Some(name) = unknown_placeholder(&text, &allowed) {
             return Err(format!("`{key}` uses unknown placeholder {{{name}}}"));
         }
         messages.insert(key, text);
