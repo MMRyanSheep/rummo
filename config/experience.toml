@@ -1,6 +1,8 @@
-# Base experience added to every level-up requirement.
-base_experience = 1020
-# Additional experience required per current skill level (total = base_experience + experience_per_level * level).
-experience_per_level = 20
 # Maximum skill level.
 max_level = 100
+
+# Experience required for the next level: round(multiplier * level^exponent + base).
+[Exponential_Values]
+multiplier = 0.1
+exponent = 1.80
+base = 2000

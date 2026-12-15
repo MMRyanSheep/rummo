@@ -11,17 +11,34 @@ const DEFAULT_EXPERIENCE: &str = include_str!("../../config/experience.toml");
 #[derive(Clone, Copy, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ExperienceConfig {
-    base_experience: u32,
-    experience_per_level: u32,
     max_level: u32,
+    #[serde(rename = "Exponential_Values")]
+    exponential_values: ExponentialValues,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ExponentialValues {
+    multiplier: f64,
+    exponent: f64,
+    base: f64,
+}
+
+impl Default for ExponentialValues {
+    fn default() -> Self {
+        Self {
+            multiplier: 0.1,
+            exponent: 1.80,
+            base: 2000.0,
+        }
+    }
 }
 
 impl Default for ExperienceConfig {
     fn default() -> Self {
         Self {
-            base_experience: 1020,
-            experience_per_level: 20,
             max_level: 100,
+            exponential_values: ExponentialValues::default(),
         }
     }
 }
@@ -34,16 +51,39 @@ impl ExperienceConfig {
         })
     }
 
+    fn raw_required_experience(&self, level: u32) -> f64 {
+        let ExponentialValues {
+            multiplier,
+            exponent,
+            base,
+        } = self.exponential_values;
+        (multiplier * f64::from(level).powf(exponent) + base).round()
+    }
+
     fn validate(&self) -> std::result::Result<(), &'static str> {
-        if self.base_experience == 0 {
-            return Err("a positive base_experience");
-        }
+        let ExponentialValues {
+            multiplier,
+            exponent,
+            base,
+        } = self.exponential_values;
         if self.max_level == 0 {
             return Err("max_level of at least 1");
         }
-        let max_required = u64::from(self.base_experience)
-            + u64::from(self.experience_per_level) * u64::from(self.max_level - 1);
-        if max_required > u64::from(u32::MAX) {
+        if !multiplier.is_finite() || multiplier <= 0.0 {
+            return Err("a finite, positive Exponential_Values.multiplier");
+        }
+        if !exponent.is_finite() || exponent <= 0.0 {
+            return Err("a finite, positive Exponential_Values.exponent");
+        }
+        if !base.is_finite() || base <= 0.0 {
+            return Err("a finite, positive Exponential_Values.base");
+        }
+        let min_required = self.raw_required_experience(1);
+        if !min_required.is_finite() || min_required < 1.0 {
+            return Err("level-up experience requirements of at least 1");
+        }
+        let max_required = self.raw_required_experience(self.max_level);
+        if !max_required.is_finite() || max_required > f64::from(u32::MAX) {
             return Err("level-up experience requirements that fit in u32");
         }
         Ok(())
@@ -54,9 +94,8 @@ impl ExperienceConfig {
     }
 
     pub(super) fn required_experience(&self, level: u32) -> u32 {
-        u64::from(self.base_experience)
-            .saturating_add(u64::from(self.experience_per_level).saturating_mul(u64::from(level)))
-            .min(u64::from(u32::MAX)) as u32
+        self.raw_required_experience(level)
+            .clamp(1.0, f64::from(u32::MAX)) as u32
     }
 
     pub(super) fn progress_at_level(&self, level: u32, experience: u32) -> Progress {
@@ -70,20 +109,13 @@ impl ExperienceConfig {
     }
 
     pub(super) fn advance(&self, mut level: u32, mut experience: u64) -> Progress {
-        if level < self.max_level && self.experience_per_level == 0 {
-            let required = u64::from(self.base_experience);
-            let affordable = (experience / required).min(u64::from(self.max_level - level)) as u32;
-            level += affordable;
-            experience -= u64::from(affordable) * required;
-        } else {
-            while level < self.max_level {
-                let required = u64::from(self.required_experience(level));
-                if experience < required {
-                    break;
-                }
-                experience -= required;
-                level += 1;
+        while level < self.max_level {
+            let required = u64::from(self.required_experience(level));
+            if experience < required {
+                break;
             }
+            experience -= required;
+            level += 1;
         }
         Progress {
             level,
@@ -97,30 +129,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn loads_the_default_linear_experience_config() {
+    fn loads_the_default_exponential_experience_config() {
         let config: ExperienceConfig = toml::from_str(DEFAULT_EXPERIENCE).unwrap();
         assert!(config.validate().is_ok());
-        assert_eq!(config.base_experience, 1020);
-        assert_eq!(config.experience_per_level, 20);
+        assert_eq!(config.exponential_values.multiplier, 0.1);
+        assert_eq!(config.exponential_values.exponent, 1.80);
+        assert_eq!(config.exponential_values.base, 2000.0);
         assert_eq!(config.max_level(), 100);
-        assert_eq!(config.required_experience(1), 1040);
-        assert_eq!(config.required_experience(50), 2020);
-        assert_eq!(config.required_experience(99), 3000);
+        assert_eq!(config.required_experience(1), 2000);
+        assert_eq!(config.required_experience(2), 2000);
+        assert_eq!(config.required_experience(3), 2001);
+        assert_eq!(config.required_experience(50), 2114);
+        assert_eq!(config.required_experience(99), 2391);
+        assert_eq!(config.required_experience(100), 2398);
     }
 
     #[test]
     fn rejects_invalid_and_legacy_experience_configs() {
         for contents in [
-            "base_experience = 0",
             "max_level = 0",
-            "base_experience = 4294967295\nexperience_per_level = 1\nmax_level = 2",
+            "[Exponential_Values]\nmultiplier = 0.0",
+            "[Exponential_Values]\nmultiplier = -0.1",
+            "[Exponential_Values]\nmultiplier = nan",
+            "[Exponential_Values]\nmultiplier = inf",
+            "[Exponential_Values]\nmultiplier = -inf",
+            "[Exponential_Values]\nexponent = 0.0",
+            "[Exponential_Values]\nexponent = -1.8",
+            "[Exponential_Values]\nexponent = nan",
+            "[Exponential_Values]\nexponent = inf",
+            "[Exponential_Values]\nbase = 0",
+            "[Exponential_Values]\nbase = -10",
+            "[Exponential_Values]\nbase = nan",
+            "[Exponential_Values]\nbase = inf",
+            "[Exponential_Values]\nmultiplier = 0.1\nbase = 0.2",
+            "max_level = 1\n[Exponential_Values]\nmultiplier = 0.6\nexponent = 1.0\nbase = 4294967295",
+            "max_level = 100\n[Exponential_Values]\nmultiplier = 1.0\nexponent = 1000.0\nbase = 1.0",
+            "max_level = 2\n[Exponential_Values]\nmultiplier = 2147483648.0\nexponent = 1.0\nbase = 1.0",
         ] {
             let config: ExperienceConfig = toml::from_str(contents).unwrap();
             assert!(config.validate().is_err(), "{contents}");
         }
 
-        let legacy = "base_experience = 100\nlevel_multiplier = 1.1\n";
-        assert!(toml::from_str::<ExperienceConfig>(legacy).is_err());
+        for legacy in [
+            "base_experience = 1020\nexperience_per_level = 20\nmax_level = 100\n",
+            "base_experience = 100\nlevel_multiplier = 1.1\n",
+            "[Exponential_Values]\nunknown = 1\n",
+        ] {
+            assert!(
+                toml::from_str::<ExperienceConfig>(legacy).is_err(),
+                "{legacy}"
+            );
+        }
     }
 
     #[test]
@@ -136,13 +195,16 @@ mod tests {
         ));
 
         for invalid in [
+            "base_experience = 1020\nexperience_per_level = 20\nmax_level = 100\n",
             "base_experience = 100\nlevel_multiplier = 1.1\n",
-            "base_experience = 0\n",
+            "[Exponential_Values]\nmultiplier = -0.1\n",
+            "[Exponential_Values]\nbase = 0\n",
         ] {
             fs::write(&path, invalid).unwrap();
             let config = ExperienceConfig::load(&path).unwrap();
-            assert_eq!(config.base_experience, 1020);
-            assert_eq!(config.experience_per_level, 20);
+            assert_eq!(config.exponential_values.multiplier, 0.1);
+            assert_eq!(config.exponential_values.exponent, 1.80);
+            assert_eq!(config.exponential_values.base, 2000.0);
             assert_eq!(config.max_level(), 100);
             assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_EXPERIENCE);
             let backup = path.with_added_extension("bak");
@@ -154,18 +216,18 @@ mod tests {
     }
 
     #[test]
-    fn advances_linearly_and_caps_at_max_level() {
+    fn advances_exponentially_and_caps_at_max_level() {
         let config = ExperienceConfig::default();
 
         assert_eq!(
-            config.advance(1, 1039),
+            config.advance(1, 1999),
             Progress {
                 level: 1,
-                experience: 1039
+                experience: 1999
             }
         );
         assert_eq!(
-            config.advance(1, 1040 + 1060 + 5),
+            config.advance(1, 2000 + 2000 + 5),
             Progress {
                 level: 3,
                 experience: 5
@@ -175,7 +237,6 @@ mod tests {
         let total_to_max: u64 = (1..100)
             .map(|level| u64::from(config.required_experience(level)))
             .sum();
-        assert_eq!(total_to_max, 199_980);
         assert_eq!(
             config.advance(1, total_to_max),
             Progress {
@@ -204,24 +265,31 @@ mod tests {
         let config = ExperienceConfig::default();
 
         assert_eq!(
-            config.progress_at_level(1, 1200),
+            config.progress_at_level(1, 2500),
             Progress {
                 level: 1,
-                experience: 1039
+                experience: 1999
             }
         );
         assert_eq!(
-            config.progress_at_level(1, 1040),
+            config.progress_at_level(1, 2000),
             Progress {
                 level: 1,
-                experience: 1039
+                experience: 1999
             }
         );
         assert_eq!(
-            config.progress_at_level(3, 1079),
+            config.progress_at_level(3, 2000),
             Progress {
                 level: 3,
-                experience: 1079
+                experience: 2000
+            }
+        );
+        assert_eq!(
+            config.progress_at_level(3, 2001),
+            Progress {
+                level: 3,
+                experience: 2000
             }
         );
         assert_eq!(

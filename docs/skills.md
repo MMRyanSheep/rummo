@@ -27,7 +27,7 @@ that needs it has to extend that dispatch.
 `experience.rs` holds the maths and `config/experience.toml` the settings.
 
 - Levels start at 1. `experience` is progress **within the current level**, not a lifetime total.
-- The next level costs `base_experience + experience_per_level * level`.
+- The next level costs `round(multiplier * level^exponent + base)` using the values in `[Exponential_Values]`.
 - At `max_level` experience keeps accumulating, and `required_experience` is `None`.
 
 ## Announcements

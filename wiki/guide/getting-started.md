@@ -59,13 +59,14 @@ Rummo 给游戏加入了七项技能。照常挖矿、伐木和战斗就能获�
 
 ### 升级经验（`experience.toml`）
 
-所有技能的升级经验均按 `base_experience + experience_per_level × 当前等级` 计算。旧字段 `level_multiplier` 已不再支持。配置无效时，插件会先在同一目录备份原文件（如 `experience.toml.bak`，重名时追加编号），再写入默认配置。
+所有技能的升级经验均按 `round(multiplier × 当前等级^exponent + base)` 计算。旧字段 `base_experience`、`experience_per_level` 与 `level_multiplier` 已不再支持。配置无效时，插件会先在同一目录备份原文件（如 `experience.toml.bak`，重名时追加编号），再写入默认配置。
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `base_experience` | `1020` | 升级经验的基础值，必须大于 0 |
-| `experience_per_level` | `20` | 每级增加的经验值，可以为 0 |
 | `max_level` | `100` | 等级上限，至少为 1 |
+| `Exponential_Values.multiplier` | `0.1` | 指数项系数，必须为大于 0 的有限浮点数 |
+| `Exponential_Values.exponent` | `1.80` | 指数幂次，必须为大于 0 的有限浮点数 |
+| `Exponential_Values.base` | `2000` | 基础经验偏移，必须为大于 0 的有限浮点数 |
 
 ### 经验条（`bossbar.toml`）
 

@@ -46,31 +46,32 @@ See the [Wiki](https://mmryansheep.github.io/rummo/) for gameplay guides, skill 
 
 ## Features
 
-- [x] Configuration (TOML)
-- [x] Persistence (embedded `redb` database with periodic autosave)
-- [x] Experience & Levelling (configurable linear XP curve and max level)
-- [x] Boss Bar Progress UI
-- [x] Internationalization (`en_us`, `zh_cn`, custom `lang/*.toml`)
-- Skills
-  - [x] Mining (mining speed bonus, double/triple ore drops, placed-ore anti-exploit)
-  - [x] Axes (PvP/PvE critical strikes, enemy armor wear)
-  - [x] Unarmed (scaling bonus damage, disarm)
-  - [x] Swords (high-level bonus damage, rupture bleeding, counter attack)
-  - [x] Woodcutting (log chopping experience)
-  - [x] Acrobatics (fall damage roll reduction, attack & projectile dodge)
-  - [x] Forging (iron-block chest GUI item repair, durability bonus, double repair, enchantment upgrade)
-- Active Abilities
-  - [x] Super Breaker (Mining)
-  - [x] Berserk (Unarmed — break speed boost, melee damage bonus, block cracking)
-  - [x] Tree Feller (Woodcutting)
-  - [x] Level-scaled cooldowns, duration scaling & toggle mode
-  - [ ] Ability unlock level gating
-- Commands & Permissions
-  - [x] `/rummo` & `/rummo help`
-  - [x] `/mining` (player skill status)
-  - [ ] Per-skill status commands for remaining skills
-  - [x] Staff commands (`/rummo setexp`, `addexp`, `setlevel`, `addlevel`)
-  - [x] Permission nodes (`rummo:command.rummo`, `rummo:commands.*`)
+Core systems (TOML configuration, embedded `redb` persistence, Boss Bar UI, `en_us`/`zh_cn` localization, staff commands) and 7 foundational skills (**Mining** + Super Breaker, **Woodcutting** + Tree Feller, **Axes**, **Swords**, **Unarmed** + Berserk/Block Cracker, **Acrobatics**, and **Forging**) are already implemented. The checklist below tracks the **before 0.1 release** roadmap:
+
+- Core & Progression
+  - [x] **Per-Skill Status Panels (`/<skill>`)**: Classic mcMMO-style chat panels with hover tooltips, live stats, and permission nodes
+  - [ ] **Exponential Levelling Curve**: Replace the linear XP formula with `multiplier × level^exponent + base`
+- Combat Skills
+  - [x] **Maces XP Gain**: Combat experience scaled by mace damage and target type
+  - [ ] **Maces Passives**: Cripple (Slowness) and Crush (level-scaled flat bonus damage)
+  - [ ] **Archery**: Charge-scaled bow XP with Skill Shot, Daze, and Arrow Retrieval passives
+  - [ ] **Crossbows**: Distance-scaled bolt XP with Powered Shot and Trick Shot ricochet passives
+  - [ ] **Tridents**: Melee and thrown XP with Impale (charge-scaled melee and flat thrown bonus damage)
+  - [ ] **Spears**: Melee XP with Spear Mastery (damage and PvP scaling) and on-hit Speed boost
+  - [ ] **Taming**: Taming and pet-combat XP, pet passives (Gore bleed, Fast Food healing, environmental damage reduction), and Call of the Wild summoning
+  - [ ] **Combat Limit Break Abilities**: High-tier burst abilities and cooldowns for Maces, Archery, Crossbows (armor penetration), Tridents (with Riptide synergy), and Spears
+- Gathering Skills
+  - [ ] **Excavation**: Shovel digging XP and Archaeology / Treasure Hunt hidden loot drops
+  - [x] **Herbalism XP Gain**: Experience from harvesting crops and plant blocks
+  - [ ] **Herbalism Passives**: Green Thumb, Double Drops, Farmer's Diet, and Hylian Luck
+  - [ ] **Fishing**: Catch XP, Treasure Hunter, Magic Hunter, Fisherman's Diet, Shake, and Ice Fishing
+  - [ ] **Gathering Active Abilities**: Giga Drill Breaker (Excavation rapid digging and bonus drops) and Green Terra (Herbalism triple drops and block conversion)
+- Utility & Child Skills
+  - [ ] **Alchemy**: Brewing XP, Catalysis level-scaled brewing speedup, and Concoctions custom potion recipes with tiered unlocks
+  - [ ] **Salvage**: Scrap Collector (durability-scaled material recovery) and Arcane Salvage (enchantment extraction into enchanted books with interactive UI)
+  - [ ] **Smelting**: Understanding the Art (XP bonus), Fuel Efficiency, and Second Smelt (double furnace output)
+  - [ ] **Child Skill Derivation**: Dynamic level calculation for derived skills — Salvage (`Forging + Fishing`) and Smelting (`Mining + Forging`)
+  - [ ] **New Skill Commands, Permissions & Configs**: `/<skill>` panels, permission nodes, and TOML configs (drop, loot, recipe, and salvage tables) across all 12 planned skills
 
 ## Contributions
 

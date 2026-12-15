@@ -367,9 +367,9 @@ mod tests {
         let manager = SkillManager::open(&directory, boss_bars, None).unwrap();
         let key = (1, SkillType::Mining);
 
-        let (skill, previous_level) = manager.update_experience(key, |_| 2105).unwrap();
+        let (skill, previous_level) = manager.update_experience(key, |_| 4005).unwrap();
         assert_eq!((skill.level, skill.experience), (3, 5));
-        assert_eq!(skill.required_experience, Some(1080));
+        assert_eq!(skill.required_experience, Some(2001));
         assert_eq!(previous_level, 1);
         assert_eq!(
             manager
@@ -411,14 +411,14 @@ mod tests {
         assert_eq!(SkillType::Herbalism.name_key(), "skill.herbalism");
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
-        manager.update_experience(axes_key, |_| 1045).unwrap();
-        manager.update_experience(key, |_| 1080 + 1050).unwrap();
+        manager.update_experience(axes_key, |_| 2005).unwrap();
+        manager.update_experience(key, |_| 2001 + 2000).unwrap();
         let (skill, previous_level) = manager.update_level(key, |_| 1).unwrap();
-        assert_eq!((skill.level, skill.experience), (1, 1039));
+        assert_eq!((skill.level, skill.experience), (1, 1999));
         assert_ne!(skill.level, previous_level);
 
         let (maxed, previous_level) = manager.update_level(key, |_| 150).unwrap();
-        assert_eq!((maxed.level, maxed.experience), (100, 1039));
+        assert_eq!((maxed.level, maxed.experience), (100, 1999));
         assert_eq!(maxed.required_experience, None);
         assert_eq!(previous_level, 1);
         assert_eq!(
@@ -428,7 +428,7 @@ mod tests {
             Some(100)
         );
         let (skill, previous_level) = manager.update_level(key, |_| 1).unwrap();
-        assert_eq!((skill.level, skill.experience), (1, 1039));
+        assert_eq!((skill.level, skill.experience), (1, 1999));
         assert_eq!(previous_level, 100);
         assert_eq!(
             manager
@@ -453,7 +453,7 @@ mod tests {
             storage.progress(key).unwrap(),
             Progress {
                 level: 1,
-                experience: 1039
+                experience: 1999
             }
         );
         assert_eq!(
