@@ -3,6 +3,7 @@ mod announcement;
 pub(crate) mod axes;
 mod experience;
 pub(crate) mod forging;
+pub(crate) mod maces;
 pub(crate) mod mining;
 pub mod skill_manager;
 pub(crate) mod swords;

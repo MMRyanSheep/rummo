@@ -28,7 +28,7 @@ kept current by the join and leave handlers.
 1. Ignore cancelled or harmless hits, and anything that is not a melee hit by a player or mob.
 2. Roll the defender's sword counter. A countered hit is cancelled and gives the attacker nothing.
 3. Stop here for mob attackers.
-4. Choose the skill from the attacker's main hand: empty for unarmed, otherwise axe or sword. Other items train nothing.
+4. Choose the skill from the attacker's main hand: empty for unarmed, otherwise axe, sword or mace. Other items train nothing.
 5. Award experience from the damage **before** bonuses.
 6. Apply the skill's bonuses and effects, then write the event back if the damage changed.
 

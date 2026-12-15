@@ -18,6 +18,7 @@ pub enum SkillType {
     Axes,
     Unarmed,
     Swords,
+    Maces,
     Forging,
     Acrobatics,
     Woodcutting,
@@ -30,6 +31,7 @@ impl SkillType {
             Self::Axes => "axes",
             Self::Unarmed => "unarmed",
             Self::Swords => "swords",
+            Self::Maces => "maces",
             Self::Forging => "forging",
             Self::Acrobatics => "acrobatics",
             Self::Woodcutting => "woodcutting",
@@ -42,6 +44,7 @@ impl SkillType {
             "axes" => Some(Self::Axes),
             "unarmed" => Some(Self::Unarmed),
             "swords" => Some(Self::Swords),
+            "maces" => Some(Self::Maces),
             "forging" => Some(Self::Forging),
             "acrobatics" => Some(Self::Acrobatics),
             "woodcutting" => Some(Self::Woodcutting),
@@ -55,6 +58,7 @@ impl SkillType {
             Self::Axes => "skill.axes",
             Self::Unarmed => "skill.unarmed",
             Self::Swords => "skill.swords",
+            Self::Maces => "skill.maces",
             Self::Forging => "skill.forging",
             Self::Acrobatics => "skill.acrobatics",
             Self::Woodcutting => "skill.woodcutting",
@@ -389,6 +393,12 @@ mod tests {
         );
 
         let axes_key = (1, SkillType::Axes);
+        assert_eq!(
+            SkillType::from_id(SkillType::Maces.id()),
+            Some(SkillType::Maces)
+        );
+        assert_eq!(SkillType::Maces.id(), "maces");
+        assert_eq!(SkillType::Maces.name_key(), "skill.maces");
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 1045).unwrap();

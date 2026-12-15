@@ -2,12 +2,13 @@ use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, DamageType, ItemStack, Player, Server};
+use pumpkin_plugin_api::{Context, DamageType, EntityType, ItemStack, Player, Server};
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
+use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
@@ -28,8 +29,9 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         let Ok(mut data) = event.get() else {
             return;
         };
+        let player_attack = is_player_attack(&data.cause) || is_mace_smash(&data.cause);
         if data.cancelled
-            || !(is_player_attack(&data.cause) || is_mob_attack(&data.cause))
+            || !(player_attack || is_mob_attack(&data.cause))
             || !data.damage.is_finite()
             || data.damage <= 0.0
         {
@@ -54,7 +56,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         }
         // Mob hits only matter for the counter above.
-        if !is_player_attack(&data.cause) {
+        if !player_attack {
             return;
         }
         let Some(attacker) = player_index::get_player(&server, data.damager_id) else {
@@ -62,11 +64,28 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         };
 
         let stack = attacker.get_item_in_hand(Hand::Right);
-        let Some(skill) = attack_skill(stack.as_ref()).await else {
+        let Some(skill) = attack_skill(stack.as_ref(), &data.cause).await else {
             return;
         };
 
-        let experience = experience_for_damage(data.damage);
+        let experience = match skill {
+            SkillType::Maces => {
+                if data.damager_id != data.entity_id
+                    && (defender.is_some()
+                        || data
+                            .target_world
+                            .get_entity_by_id(data.entity_id)
+                            .is_some_and(|entity| {
+                                entity.is_living() && entity.get_type() != EntityType::ArmorStand
+                            }))
+                {
+                    maces::experience_for_damage(data.damage)
+                } else {
+                    0
+                }
+            }
+            _ => experience_for_damage(data.damage),
+        };
         if experience > 0
             && let Err(error) = SkillManager::add_exp(&attacker, skill, experience)
         {
@@ -107,7 +126,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
                 }
             },
-            SkillType::Mining
+            SkillType::Maces
+            | SkillType::Mining
             | SkillType::Forging
             | SkillType::Acrobatics
             | SkillType::Woodcutting => {}
@@ -122,16 +142,20 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
 }
 
 /// The combat skill trained by the held stack, if any.
-async fn attack_skill(stack: Option<&ItemStack>) -> Option<SkillType> {
+async fn attack_skill(stack: Option<&ItemStack>, cause: &str) -> Option<SkillType> {
     let Some(stack) = stack else {
-        return Some(SkillType::Unarmed);
+        return (!is_mace_smash(cause)).then_some(SkillType::Unarmed);
     };
     let key = stack.get_registry_key().await;
+    if is_mace_smash(cause) {
+        return is_mace(&key).then_some(SkillType::Maces);
+    }
     // Custom items yield `None` here and train nothing.
     match vanilla_key(&key) {
         Some("air") => Some(SkillType::Unarmed),
         Some(id) if is_axe(id) => Some(SkillType::Axes),
         Some(id) if is_sword(id) => Some(SkillType::Swords),
+        Some(id) if is_mace(id) => Some(SkillType::Maces),
         _ => None,
     }
 }
@@ -181,8 +205,12 @@ async fn apply_axe_effects(attacker: &Player, target: Option<&Player>, damage: f
 }
 
 fn is_player_attack(cause: &str) -> bool {
-    // Pumpkin 0.2.1's host formats its native DamageType with Debug.
+    // Pumpkin's host formats its native DamageType with Debug.
     cause.starts_with("DamageType {") && cause.contains("message_id: \"player\",")
+}
+
+fn is_mace_smash(cause: &str) -> bool {
+    cause.starts_with("DamageType {") && cause.contains("message_id: \"mace_smash\",")
 }
 
 fn is_mob_attack(cause: &str) -> bool {
@@ -191,18 +219,28 @@ fn is_mob_attack(cause: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_mob_attack, is_player_attack};
+    use super::{is_mace_smash, is_mob_attack, is_player_attack};
 
     #[test]
-    fn recognizes_player_melee_damage_in_the_host_event() {
-        let cause = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
-        assert!(is_player_attack(cause));
-        assert!(!is_mob_attack(cause));
-        assert!(is_mob_attack(&cause.replace("\"player\"", "\"mob\"")));
+    fn recognizes_player_melee_and_mace_smash_damage_in_the_host_event() {
+        let player_cause = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
+        let mace_smash_cause = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "mace_smash", scaling: WhenCausedByLivingNonPlayer, id: 26 }"#;
+
+        assert!(is_player_attack(player_cause));
+        assert!(!is_mace_smash(player_cause));
+        assert!(!is_mob_attack(player_cause));
+
+        assert!(is_mace_smash(mace_smash_cause));
+        assert!(!is_player_attack(mace_smash_cause));
+        assert!(!is_mob_attack(mace_smash_cause));
+
+        assert!(is_mob_attack(
+            &player_cause.replace("\"player\"", "\"mob\"")
+        ));
         for message_id in ["mob", "arrow", "trident", "explosion.player", "thorns"] {
-            assert!(!is_player_attack(
-                &cause.replace("\"player\"", &format!("\"{message_id}\""))
-            ));
+            let cause = player_cause.replace("\"player\"", &format!("\"{message_id}\""));
+            assert!(!is_player_attack(&cause));
+            assert!(!is_mace_smash(&cause));
         }
     }
 }
