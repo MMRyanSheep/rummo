@@ -23,6 +23,9 @@ items_dropped = "Your inventory is full. Forging items dropped at your feet."
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
 max = "{skill} Lv.{level} — max level"
 
+[announcement]
+level_milestone = "{player} reached {skill} Lv.{level}!"
+
 [ability]
 cooldown = "{ability} is ready in {seconds}s"
 

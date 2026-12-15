@@ -2,8 +2,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pumpkin_plugin_api::uuid::Uuid;
-use pumpkin_plugin_api::{Context, Player, Result};
+use pumpkin_plugin_api::{Context, Player, Result, Server};
 
+use super::announcement::LevelAnnouncements;
 use super::experience::ExperienceConfig;
 use crate::storage::{Progress, SkillKey, SkillStorage};
 use crate::ui::bossbar_manager::BossBarManager;
@@ -75,7 +76,9 @@ pub struct SkillInfo {
 pub struct SkillManager {
     boss_bars: Arc<BossBarManager>,
     config: ExperienceConfig,
+    announcements: Arc<LevelAnnouncements>,
     storage: Arc<SkillStorage>,
+    server: Option<Arc<Server>>,
     level_change_handler: Option<LevelChangeHandler>,
 }
 
@@ -155,9 +158,10 @@ impl SkillManager {
     pub(crate) fn initialize(context: &Context, boss_bars: Arc<BossBarManager>) -> Result<()> {
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
-        let manager = Self::open(directory, boss_bars)?;
+        let server = Arc::new(context.get_server());
+        let manager = Self::open(directory, boss_bars, Some(Arc::clone(&server)))?;
         let storage = Arc::clone(&manager.storage);
-        for player in context.get_server().get_all_players() {
+        for player in server.get_all_players() {
             storage.player_joined(player_uuid(&player))?;
         }
         *MANAGER.lock().expect("skill manager lock") = Some(manager);
@@ -185,13 +189,22 @@ impl SkillManager {
         Ok(())
     }
 
-    fn open(directory: &Path, boss_bars: Arc<BossBarManager>) -> Result<Self> {
+    fn open(
+        directory: &Path,
+        boss_bars: Arc<BossBarManager>,
+        server: Option<Arc<Server>>,
+    ) -> Result<Self> {
         let config = ExperienceConfig::load(&directory.join("experience.toml"))?;
+        let announcements = Arc::new(LevelAnnouncements::load(
+            &directory.join("announcements.toml"),
+        )?);
         let storage = Arc::new(SkillStorage::open(directory)?);
         Ok(Self {
             boss_bars,
             config,
+            announcements,
             storage,
+            server,
             level_change_handler: None,
         })
     }
@@ -202,20 +215,34 @@ impl SkillManager {
         update: impl FnOnce(ExperienceConfig, Progress) -> Progress,
     ) -> Result<SkillInfo> {
         let key = skill_key(player, skill_type);
-        let (storage, config, boss_bars, handler) = with_manager(|manager| {
-            (
-                Arc::clone(&manager.storage),
-                manager.config,
-                Arc::clone(&manager.boss_bars),
-                manager.level_change_handler.clone(),
-            )
-        })?;
-        let (info, level_changed) =
+        let (storage, config, boss_bars, announcements, server, handler) =
+            with_manager(|manager| {
+                (
+                    Arc::clone(&manager.storage),
+                    manager.config,
+                    Arc::clone(&manager.boss_bars),
+                    Arc::clone(&manager.announcements),
+                    manager.server.clone(),
+                    manager.level_change_handler.clone(),
+                )
+            })?;
+        let (info, previous_level) =
             apply_progress_update(&storage, config, &boss_bars, key, |current| {
                 update(config, current)
             })?;
-        if level_changed && let Some(handler) = handler {
-            handler(player, skill_type);
+        if info.level != previous_level {
+            if let Some(handler) = handler {
+                handler(player, skill_type);
+            }
+            if let Some(server) = server.as_deref() {
+                announcements.announce_if_milestone(
+                    server,
+                    player,
+                    skill_type,
+                    previous_level,
+                    info.level,
+                );
+            }
         }
         Ok(info)
     }
@@ -225,7 +252,7 @@ impl SkillManager {
         &self,
         key: SkillKey,
         experience: impl FnOnce(u32) -> u64,
-    ) -> Result<(SkillInfo, bool)> {
+    ) -> Result<(SkillInfo, u32)> {
         apply_progress_update(
             &self.storage,
             self.config,
@@ -243,7 +270,7 @@ impl SkillManager {
         &self,
         key: SkillKey,
         level: impl FnOnce(u32) -> u32,
-    ) -> Result<(SkillInfo, bool)> {
+    ) -> Result<(SkillInfo, u32)> {
         apply_progress_update(
             &self.storage,
             self.config,
@@ -263,13 +290,13 @@ fn apply_progress_update(
     boss_bars: &BossBarManager,
     key: SkillKey,
     update: impl FnOnce(Progress) -> Progress,
-) -> Result<(SkillInfo, bool)> {
+) -> Result<(SkillInfo, u32)> {
     let (previous, progress) = storage.update(key, update)?;
     let info = skill_info(config, key, progress);
     if progress != previous {
         boss_bars.experience_updated(key.1, info);
     }
-    Ok((info, progress.level != previous.level))
+    Ok((info, previous.level))
 }
 
 fn skill_info(
@@ -329,13 +356,19 @@ mod tests {
         ));
         fs::create_dir(&directory).unwrap();
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml")).unwrap());
-        let manager = SkillManager::open(&directory, boss_bars).unwrap();
+        let manager = SkillManager::open(&directory, boss_bars, None).unwrap();
         let key = (1, SkillType::Mining);
 
-        let (skill, level_changed) = manager.update_experience(key, |_| 2105).unwrap();
+        let (skill, previous_level) = manager.update_experience(key, |_| 2105).unwrap();
         assert_eq!((skill.level, skill.experience), (3, 5));
         assert_eq!(skill.required_experience, Some(1080));
-        assert!(level_changed);
+        assert_eq!(previous_level, 1);
+        assert_eq!(
+            manager
+                .announcements
+                .milestone_reached(previous_level, skill.level),
+            None
+        );
         let saved = SkillStorage::open(&directory)
             .unwrap()
             .progress(key)
@@ -356,21 +389,33 @@ mod tests {
         );
 
         let axes_key = (1, SkillType::Axes);
-        let (_, level_changed) = manager.update_experience(axes_key, |_| 4).unwrap();
-        assert!(!level_changed);
+        let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
+        assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 1045).unwrap();
         manager.update_experience(key, |_| 1080 + 1050).unwrap();
-        let (skill, level_changed) = manager.update_level(key, |_| 1).unwrap();
+        let (skill, previous_level) = manager.update_level(key, |_| 1).unwrap();
         assert_eq!((skill.level, skill.experience), (1, 1039));
-        assert!(level_changed);
+        assert_ne!(skill.level, previous_level);
 
-        let (maxed, level_changed) = manager.update_level(key, |_| 150).unwrap();
+        let (maxed, previous_level) = manager.update_level(key, |_| 150).unwrap();
         assert_eq!((maxed.level, maxed.experience), (100, 1039));
         assert_eq!(maxed.required_experience, None);
-        assert!(level_changed);
-        let (skill, level_changed) = manager.update_level(key, |_| 1).unwrap();
+        assert_eq!(previous_level, 1);
+        assert_eq!(
+            manager
+                .announcements
+                .milestone_reached(previous_level, maxed.level),
+            Some(100)
+        );
+        let (skill, previous_level) = manager.update_level(key, |_| 1).unwrap();
         assert_eq!((skill.level, skill.experience), (1, 1039));
-        assert!(level_changed);
+        assert_eq!(previous_level, 100);
+        assert_eq!(
+            manager
+                .announcements
+                .milestone_reached(previous_level, skill.level),
+            None
+        );
 
         *MANAGER.lock().unwrap() = Some(manager);
         let shutdown_result = {
@@ -401,6 +446,7 @@ mod tests {
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
         fs::remove_file(directory.join("experience.toml")).unwrap();
+        fs::remove_file(directory.join("announcements.toml")).unwrap();
         fs::remove_file(directory.join("bossbar.toml")).unwrap();
         fs::remove_dir(directory).unwrap();
     }

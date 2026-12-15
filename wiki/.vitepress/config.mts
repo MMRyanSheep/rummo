@@ -26,9 +26,12 @@ export default defineConfig({
         items: [
           { text: '挖矿', link: '/skills/mining' },
           { text: '挖矿经验表', link: '/skills/mining-experience' },
+          { text: '伐木', link: '/skills/woodcutting' },
           { text: '斧技', link: '/skills/axes' },
           { text: '空手', link: '/skills/unarmed' },
           { text: '剑术', link: '/skills/swords' },
+          { text: '杂技', link: '/skills/acrobatics' },
+          { text: '锻造', link: '/skills/forging' },
         ],
       },
     ],

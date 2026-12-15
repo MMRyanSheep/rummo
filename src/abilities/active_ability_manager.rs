@@ -300,14 +300,13 @@ fn show_cooldown(player: &Player, ability_id: AbilityId, remaining: Duration) {
         .as_nanos()
         .div_ceil(Duration::from_secs(1).as_nanos());
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(&messages.format(
+    player.show_actionbar(TextComponent::text(&messages.format(
         "ability.cooldown",
         &[
             ("seconds", &seconds),
             ("ability", &messages.text(ability_id.name_key())),
         ],
     )));
-    player.show_title(TextComponent::text(""));
 }
 
 #[cfg(test)]

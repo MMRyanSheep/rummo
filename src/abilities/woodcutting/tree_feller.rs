@@ -339,19 +339,17 @@ pub(crate) fn clear() {
 
 pub(crate) fn activate_tree_feller(player: &Player) -> bool {
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.tree_feller.activated"),
     ));
-    player.show_title(TextComponent::text(""));
     true
 }
 
 pub(crate) fn deactivate_tree_feller(player: &Player) {
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.tree_feller.expired"),
     ));
-    player.show_title(TextComponent::text(""));
 }
 
 /// Matches unstripped natural tree trunk, wood, root, and nether stem block state IDs.

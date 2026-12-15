@@ -23,6 +23,9 @@ items_dropped = "背包已满，未能放入背包的锻造物品已掉落在脚
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
 max = "{skill} Lv.{level} — 已满级"
 
+[announcement]
+level_milestone = "恭喜 {player} 的{skill}技能达到 Lv.{level}！"
+
 [ability]
 cooldown = "还剩{seconds}秒才可以激活{ability}"
 

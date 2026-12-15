@@ -4,29 +4,29 @@
 
 [![Wiki](https://github.com/MMRyanSheep/rummo/actions/workflows/wiki.yml/badge.svg)](https://github.com/MMRyanSheep/rummo/actions/workflows/wiki.yml)
 [![Pumpkin Plugin](https://img.shields.io/badge/Pumpkin-Plugin-orange.svg)](https://github.com/Pumpkin-MC/Pumpkin)
-[![Target: wasm32-wasip2](https://img.shields.io/badge/Target-wasm32--wasip2-654FF0.svg)](https://webassembly.org/)
+[![Target: wasm32-wasip3](https://img.shields.io/badge/Target-wasm32--wasip3-654FF0.svg)](https://webassembly.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [Wiki](https://mmryansheep.github.io/rummo/) • [Releases](https://github.com/MMRyanSheep/rummo/releases) • [Issues](https://github.com/MMRyanSheep/rummo/issues) • [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin)
 
 </div>
 
-[Rummo](https://github.com/MMRyanSheep/rummo) is an MMO-style skills and abilities plugin built in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. Compiled as a WebAssembly component (`wasm32-wasip2`), it brings skill progression, passive bonuses, timed active abilities, and persistent player data to Pumpkin servers.
+[Rummo](https://github.com/MMRyanSheep/rummo) is an MMO-style skills and abilities plugin built in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. Compiled as a WebAssembly component (`wasm32-wasip3`), it brings skill progression, passive bonuses, timed active abilities, and persistent player data to Pumpkin servers.
 
 > [!IMPORTANT]
 > Rummo is currently under active development.
 >
-> Targets Pumpkin's WebAssembly plugin runtime (`pumpkin-plugin-api` `0.2.1+26.3-26.51`).
+> Targets Pumpkin's WebAssembly plugin runtime (`pumpkin-plugin-api` `0.3.0+26.4-26.70`).
 
 ## Quick Start
 
-Build the plugin from source (`rust-toolchain.toml` pins Rust `1.100.0` with the `wasm32-wasip2` target):
+Build the plugin from source (`rust-toolchain.toml` pins Rust `1.100.0` with the `wasm32-wasip3` target):
 
 ```sh
 cargo build-plugin --release
 ```
 
-Copy `target/wasm32-wasip2/release/rummo.wasm` into your Pumpkin server's `plugins/` directory and start the server. Default TOML configuration files are generated automatically in the plugin's data folder on first load.
+Copy `target/wasm32-wasip3/release/rummo.wasm` into your Pumpkin server's `plugins/` directory and start the server. Default TOML configuration files are generated automatically in the plugin's data folder on first load.
 
 For local development, place a Pumpkin executable at `server/pumpkin` (`server/pumpkin.exe` on Windows) or set `PUMPKIN_EXE`, then build, install, and launch the server in one step:
 
@@ -38,7 +38,7 @@ See the [Wiki](https://mmryansheep.github.io/rummo/) for gameplay guides, skill 
 
 ## Goals
 
-- **Performance**: Native Rust compiled to WebAssembly (`wasm32-wasip2`), backed by an in-memory progress cache and periodic persistence flushes.
+- **Performance**: Native Rust compiled to WebAssembly (`wasm32-wasip3`), backed by an in-memory progress cache and periodic persistence flushes.
 - **Gameplay Depth**: Classic MMO-style skill progression, passive effects, and active abilities designed to fit vanilla Minecraft survival.
 - **Configurability**: Tune experience curves, skill effects, ability cooldowns and durations, boss bar styling, and translations through TOML files.
 - **Localization**: Automatic per-player client language selection with bundled `en_us` and `zh_cn` translations and extensible `lang/*.toml` files.
@@ -78,7 +78,7 @@ Contributions are welcome! Feel free to open an [issue](https://github.com/MMRya
 
 ```sh
 cargo fmt --all
-cargo clippy -p rummo --target wasm32-wasip2
+cargo clippy -p rummo --target wasm32-wasip3
 cargo test -p rummo
 cargo build-plugin
 ```

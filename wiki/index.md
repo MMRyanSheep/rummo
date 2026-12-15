@@ -17,6 +17,9 @@ features:
   - title: 挖矿
     details: 挖得更快，掉落更多，还能发动超级挖掘机。
     link: /skills/mining
+  - title: 伐木
+    details: 砍树获得经验，发动伐木者一次放倒整棵树。
+    link: /skills/woodcutting
   - title: 斧技
     details: 暴击，以及磨损对手的护甲。
     link: /skills/axes
@@ -26,4 +29,10 @@ features:
   - title: 剑术
     details: 刺击、流血与反击。
     link: /skills/swords
+  - title: 杂技
+    details: 减轻摔落伤害，闪避攻击。
+    link: /skills/acrobatics
+  - title: 锻造
+    details: 用材料修复工具和武器。
+    link: /skills/forging
 ---

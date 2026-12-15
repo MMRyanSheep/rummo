@@ -25,19 +25,17 @@ pub(crate) fn activate_berserk(player: &Player) -> bool {
         },
     );
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.berserk.activated"),
     ));
-    player.show_title(TextComponent::text(""));
     true
 }
 
 pub(crate) fn deactivate_berserk(player: &Player) {
     let messages = i18n::for_player(player);
-    player.show_subtitle(TextComponent::text(
+    player.show_actionbar(TextComponent::text(
         messages.text("ability.berserk.expired"),
     ));
-    player.show_title(TextComponent::text(""));
     remove_speed_modifier(player);
 }
 
