@@ -19,6 +19,7 @@ pub enum SkillType {
     Unarmed,
     Swords,
     Maces,
+    Spears,
     Forging,
     Acrobatics,
     Woodcutting,
@@ -34,6 +35,7 @@ impl SkillType {
             Self::Unarmed => "unarmed",
             Self::Swords => "swords",
             Self::Maces => "maces",
+            Self::Spears => "spears",
             Self::Forging => "forging",
             Self::Acrobatics => "acrobatics",
             Self::Woodcutting => "woodcutting",
@@ -49,6 +51,7 @@ impl SkillType {
             "unarmed" => Some(Self::Unarmed),
             "swords" => Some(Self::Swords),
             "maces" => Some(Self::Maces),
+            "spears" => Some(Self::Spears),
             "forging" => Some(Self::Forging),
             "acrobatics" => Some(Self::Acrobatics),
             "woodcutting" => Some(Self::Woodcutting),
@@ -65,6 +68,7 @@ impl SkillType {
             Self::Unarmed => "skill.unarmed",
             Self::Swords => "skill.swords",
             Self::Maces => "skill.maces",
+            Self::Spears => "skill.spears",
             Self::Forging => "skill.forging",
             Self::Acrobatics => "skill.acrobatics",
             Self::Woodcutting => "skill.woodcutting",
@@ -407,6 +411,12 @@ mod tests {
         );
         assert_eq!(SkillType::Maces.id(), "maces");
         assert_eq!(SkillType::Maces.name_key(), "skill.maces");
+        assert_eq!(
+            SkillType::from_id(SkillType::Spears.id()),
+            Some(SkillType::Spears)
+        );
+        assert_eq!(SkillType::Spears.id(), "spears");
+        assert_eq!(SkillType::Spears.name_key(), "skill.spears");
         assert_eq!(
             SkillType::from_id(SkillType::Herbalism.id()),
             Some(SkillType::Herbalism)

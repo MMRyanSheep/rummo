@@ -49,6 +49,7 @@ may lag behind.
 | Axes | Melee damage with an axe | Critical hits; wear on a player's armor | `axes/effects.rs`, `axes/armor.rs` |
 | Swords | Melee damage with a sword | Bonus damage; counter and rupture (`swords.toml`) | `swords/` |
 | Maces | Melee and smash damage with a mace (capped at 100 damage; excludes self-hits and armor stands) | None | `maces/mod.rs` |
+| Spears | Melee and spear damage with a spear (capped at 100 damage; excludes self-hits and armor stands) | None | `spears/mod.rs` |
 | Unarmed | Melee damage with an empty hand | Bonus damage; disarming players | `unarmed/effects.rs`, `unarmed/disarm.rs` |
 | Acrobatics | Taking fall damage | Less fall damage; dodging attacks and projectiles | `acrobatics/mod.rs` |
 | Forging | Repairing tools in the forging window | Stronger repairs; rare enchantment upgrades | [forging.md](forging.md) |

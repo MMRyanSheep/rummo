@@ -59,4 +59,4 @@ touching shared state.
 | `placed_ore_tracker::block_id` | Strip `minecraft:` but keep other namespaces intact |
 | `skill_manager::player_uuid`, `to_pumpkin_uuid` | Convert between the host UUID and the `u128` used as a key |
 | `player_index::get_player` | Find an online player from an entity ID without scanning everyone |
-| `axes::is_axe`, `swords::is_sword`, `maces::is_mace` | Recognise vanilla tools |
+| `axes::is_axe`, `swords::is_sword`, `maces::is_mace`, `spears::is_spear` | Recognise vanilla tools |

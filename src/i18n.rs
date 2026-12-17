@@ -315,6 +315,7 @@ mod tests {
             SkillType::Unarmed.name_key(),
             SkillType::Swords.name_key(),
             SkillType::Maces.name_key(),
+            SkillType::Spears.name_key(),
             SkillType::Forging.name_key(),
             SkillType::Acrobatics.name_key(),
             SkillType::Woodcutting.name_key(),

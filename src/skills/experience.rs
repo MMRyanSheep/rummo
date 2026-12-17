@@ -29,7 +29,7 @@ impl Default for ExponentialValues {
         Self {
             multiplier: 0.1,
             exponent: 1.80,
-            base: 2000.0,
+            base: 1020.0,
         }
     }
 }

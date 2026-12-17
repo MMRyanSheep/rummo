@@ -459,7 +459,9 @@ fn skill_sections(
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
-        SkillType::Herbalism | SkillType::Maces | SkillType::Alchemy => (Vec::new(), Vec::new()),
+        SkillType::Herbalism | SkillType::Maces | SkillType::Spears | SkillType::Alchemy => {
+            (Vec::new(), Vec::new())
+        }
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
         SkillType::Unarmed => unarmed_sections(messages, level, &context.ability_registry),
@@ -898,6 +900,7 @@ const fn xp_gain_key(skill: SkillType) -> &'static str {
         SkillType::Axes => "skill_panel.xp_gain.axes",
         SkillType::Swords => "skill_panel.xp_gain.swords",
         SkillType::Maces => "skill_panel.xp_gain.maces",
+        SkillType::Spears => "skill_panel.xp_gain.spears",
         SkillType::Unarmed => "skill_panel.xp_gain.unarmed",
         SkillType::Acrobatics => "skill_panel.xp_gain.acrobatics",
         SkillType::Forging => "skill_panel.xp_gain.forging",
@@ -1246,6 +1249,7 @@ mod tests {
                 "Harvesting Plants & Crops",
             ),
             (SkillType::Maces, "Maces", "Attacking with Maces"),
+            (SkillType::Spears, "Spears", "Attacking with Spears"),
             (SkillType::Alchemy, "Alchemy", "Brewing Potions"),
         ] {
             let panel =

@@ -25,6 +25,7 @@ const HERBALISM_PERMISSION: &str = "rummo:commands.herbalism";
 const AXES_PERMISSION: &str = "rummo:commands.axes";
 const SWORDS_PERMISSION: &str = "rummo:commands.swords";
 const MACES_PERMISSION: &str = "rummo:commands.maces";
+const SPEARS_PERMISSION: &str = "rummo:commands.spears";
 const UNARMED_PERMISSION: &str = "rummo:commands.unarmed";
 const ACROBATICS_PERMISSION: &str = "rummo:commands.acrobatics";
 const FORGING_PERMISSION: &str = "rummo:commands.forging";
@@ -77,6 +78,7 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Axes, AXES_PERMISSION),
     (SkillType::Swords, SWORDS_PERMISSION),
     (SkillType::Maces, MACES_PERMISSION),
+    (SkillType::Spears, SPEARS_PERMISSION),
     (SkillType::Unarmed, UNARMED_PERMISSION),
     (SkillType::Acrobatics, ACROBATICS_PERMISSION),
     (SkillType::Forging, FORGING_PERMISSION),
@@ -383,6 +385,7 @@ mod tests {
             SkillType::Axes,
             SkillType::Swords,
             SkillType::Maces,
+            SkillType::Spears,
             SkillType::Unarmed,
             SkillType::Acrobatics,
             SkillType::Forging,
@@ -397,6 +400,7 @@ mod tests {
                 | SkillType::Axes
                 | SkillType::Swords
                 | SkillType::Maces
+                | SkillType::Spears
                 | SkillType::Unarmed
                 | SkillType::Acrobatics
                 | SkillType::Forging

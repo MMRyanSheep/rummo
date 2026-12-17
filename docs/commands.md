@@ -11,6 +11,7 @@ All commands are registered in `src/commands.rs`.
 | `/axes` | `rummo:commands.axes` | everyone |
 | `/swords` | `rummo:commands.swords` | everyone |
 | `/maces` | `rummo:commands.maces` | everyone |
+| `/spears` | `rummo:commands.spears` | everyone |
 | `/unarmed` | `rummo:commands.unarmed` | everyone |
 | `/acrobatics` | `rummo:commands.acrobatics` | everyone |
 | `/forging` | `rummo:commands.forging` | everyone |

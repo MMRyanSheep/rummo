@@ -2,7 +2,7 @@ use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, DamageType, EntityType, ItemStack, Player, Server};
+use pumpkin_plugin_api::{Context, DamageType, EntityType, Player, Server};
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
@@ -10,12 +10,14 @@ use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
 use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::spears::{self, is_spear};
 use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
 use crate::vanilla_key;
 
+const SPEAR_EXPRIENCE_MULTIPLIER: f64 = 5.4;
 pub(crate) fn register(context: &Context, swords: SwordsConfig) {
     context.register_event_handler(CombatAttack { swords }, EventPriority::Normal, true);
 }
@@ -29,7 +31,9 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         let Ok(mut data) = event.get() else {
             return;
         };
-        let player_attack = is_player_attack(&data.cause) || is_mace_smash(&data.cause);
+        let player_attack = is_player_attack(&data.cause)
+            || is_mace_smash(&data.cause)
+            || is_spear_attack(&data.cause);
         if data.cancelled
             || !(player_attack || is_mob_attack(&data.cause))
             || !data.damage.is_finite()
@@ -63,24 +67,22 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         };
 
-        let stack = attacker.get_item_in_hand(Hand::Right);
-        let Some(skill) = attack_skill(stack.as_ref(), &data.cause).await else {
+        let Some(skill) = attack_skill(&attacker, &data.cause).await else {
             return;
         };
 
         let target_is_player = defender.is_some();
         let experience = match skill {
             SkillType::Maces => {
-                if data.damager_id != data.entity_id
-                    && (target_is_player
-                        || data
-                            .target_world
-                            .get_entity_by_id(data.entity_id)
-                            .is_some_and(|entity| {
-                                entity.is_living() && entity.get_type() != EntityType::ArmorStand
-                            }))
-                {
+                if is_valid_living_target(&data, target_is_player) {
                     maces::experience_for_damage(data.damage, target_is_player)
+                } else {
+                    0
+                }
+            }
+            SkillType::Spears => {
+                if is_valid_living_target(&data, target_is_player) {
+                    spears::experience_for_damage(data.damage, target_is_player)
                 } else {
                     0
                 }
@@ -128,6 +130,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                 }
             },
             SkillType::Maces
+            | SkillType::Spears
             | SkillType::Mining
             | SkillType::Forging
             | SkillType::Acrobatics
@@ -144,23 +147,60 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
     }
 }
 
-/// The combat skill trained by the held stack, if any.
-async fn attack_skill(stack: Option<&ItemStack>, cause: &str) -> Option<SkillType> {
-    let Some(stack) = stack else {
+/// The combat skill trained by the attack, based on the damage cause and held weapon.
+async fn attack_skill(attacker: &Player, cause: &str) -> Option<SkillType> {
+    let main_key = match attacker.get_item_in_hand(Hand::Right) {
+        Some(stack) => Some(stack.get_registry_key().await),
+        None => None,
+    };
+    if is_spear_attack(cause) {
+        if main_key.as_deref().is_some_and(is_spear) {
+            return Some(SkillType::Spears);
+        }
+        let off_key = match attacker.get_item_in_hand(Hand::Left) {
+            Some(stack) => Some(stack.get_registry_key().await),
+            None => None,
+        };
+        return resolve_attack_skill(main_key.as_deref(), off_key.as_deref(), cause);
+    }
+    resolve_attack_skill(main_key.as_deref(), None, cause)
+}
+
+fn resolve_attack_skill(
+    main_key: Option<&str>,
+    off_key: Option<&str>,
+    cause: &str,
+) -> Option<SkillType> {
+    if is_spear_attack(cause) {
+        return (main_key.is_some_and(is_spear) || off_key.is_some_and(is_spear))
+            .then_some(SkillType::Spears);
+    }
+    let Some(key) = main_key else {
         return (!is_mace_smash(cause)).then_some(SkillType::Unarmed);
     };
-    let key = stack.get_registry_key().await;
     if is_mace_smash(cause) {
-        return is_mace(&key).then_some(SkillType::Maces);
+        return is_mace(key).then_some(SkillType::Maces);
     }
     // Custom items yield `None` here and train nothing.
-    match vanilla_key(&key) {
+    match vanilla_key(key) {
         Some("air") => Some(SkillType::Unarmed),
         Some(id) if is_axe(id) => Some(SkillType::Axes),
         Some(id) if is_sword(id) => Some(SkillType::Swords),
         Some(id) if is_mace(id) => Some(SkillType::Maces),
+        Some(id) if is_spear(id) => Some(SkillType::Spears),
         _ => None,
     }
+}
+
+fn is_valid_living_target(data: &EntityDamageByEntityEvent, target_is_player: bool) -> bool {
+    data.damager_id != data.entity_id
+        && (target_is_player
+            || data
+                .target_world
+                .get_entity_by_id(data.entity_id)
+                .is_some_and(|entity| {
+                    entity.is_living() && entity.get_type() != EntityType::ArmorStand
+                }))
 }
 
 /// Rolls the defender's counter attack, which needs a sword in the main hand.
@@ -216,34 +256,87 @@ fn is_mace_smash(cause: &str) -> bool {
     cause.starts_with("DamageType {") && cause.contains("message_id: \"mace_smash\",")
 }
 
+fn is_spear_attack(cause: &str) -> bool {
+    cause.starts_with("DamageType {") && cause.contains("message_id: \"spear\",")
+}
+
 fn is_mob_attack(cause: &str) -> bool {
     cause.starts_with("DamageType {") && cause.contains("message_id: \"mob\",")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_mace_smash, is_mob_attack, is_player_attack};
+    use super::{
+        SkillType, is_mace_smash, is_mob_attack, is_player_attack, is_spear_attack,
+        resolve_attack_skill,
+    };
+
+    const PLAYER_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
+    const MACE_SMASH_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "mace_smash", scaling: WhenCausedByLivingNonPlayer, id: 26 }"#;
+    const SPEAR_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "spear", scaling: WhenCausedByLivingNonPlayer, id: 37 }"#;
 
     #[test]
-    fn recognizes_player_melee_and_mace_smash_damage_in_the_host_event() {
-        let player_cause = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
-        let mace_smash_cause = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "mace_smash", scaling: WhenCausedByLivingNonPlayer, id: 26 }"#;
+    fn recognizes_player_melee_mace_smash_and_spear_damage_in_the_host_event() {
+        assert!(is_player_attack(PLAYER_CAUSE));
+        assert!(!is_mace_smash(PLAYER_CAUSE));
+        assert!(!is_spear_attack(PLAYER_CAUSE));
+        assert!(!is_mob_attack(PLAYER_CAUSE));
 
-        assert!(is_player_attack(player_cause));
-        assert!(!is_mace_smash(player_cause));
-        assert!(!is_mob_attack(player_cause));
+        assert!(is_mace_smash(MACE_SMASH_CAUSE));
+        assert!(!is_player_attack(MACE_SMASH_CAUSE));
+        assert!(!is_spear_attack(MACE_SMASH_CAUSE));
+        assert!(!is_mob_attack(MACE_SMASH_CAUSE));
 
-        assert!(is_mace_smash(mace_smash_cause));
-        assert!(!is_player_attack(mace_smash_cause));
-        assert!(!is_mob_attack(mace_smash_cause));
+        assert!(is_spear_attack(SPEAR_CAUSE));
+        assert!(!is_player_attack(SPEAR_CAUSE));
+        assert!(!is_mace_smash(SPEAR_CAUSE));
+        assert!(!is_mob_attack(SPEAR_CAUSE));
 
         assert!(is_mob_attack(
-            &player_cause.replace("\"player\"", "\"mob\"")
+            &PLAYER_CAUSE.replace("\"player\"", "\"mob\"")
         ));
         for message_id in ["mob", "arrow", "trident", "explosion.player", "thorns"] {
-            let cause = player_cause.replace("\"player\"", &format!("\"{message_id}\""));
+            let cause = PLAYER_CAUSE.replace("\"player\"", &format!("\"{message_id}\""));
             assert!(!is_player_attack(&cause));
             assert!(!is_mace_smash(&cause));
+            assert!(!is_spear_attack(&cause));
         }
+    }
+
+    #[test]
+    fn resolves_spear_attacks_from_damage_cause_and_hands() {
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:diamond_spear"), None, SPEAR_CAUSE),
+            Some(SkillType::Spears)
+        );
+        assert_eq!(
+            resolve_attack_skill(None, Some("minecraft:iron_spear"), SPEAR_CAUSE),
+            Some(SkillType::Spears)
+        );
+        assert_eq!(
+            resolve_attack_skill(
+                Some("minecraft:diamond_sword"),
+                Some("minecraft:wooden_spear"),
+                SPEAR_CAUSE,
+            ),
+            Some(SkillType::Spears)
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:copper_spear"), None, PLAYER_CAUSE),
+            Some(SkillType::Spears)
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("custom:diamond_spear"), None, SPEAR_CAUSE),
+            None
+        );
+        assert_eq!(resolve_attack_skill(None, None, SPEAR_CAUSE), None);
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:diamond_sword"), None, SPEAR_CAUSE),
+            None
+        );
+        assert_eq!(
+            resolve_attack_skill(None, None, PLAYER_CAUSE),
+            Some(SkillType::Unarmed)
+        );
     }
 }
