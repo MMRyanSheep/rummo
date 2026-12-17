@@ -1,47 +1,47 @@
-# 伐木
+# Woodcutting
 
-砍伐下表中的方块获得经验，使用什么工具都可以。
+Chop the blocks listed below to gain Woodcutting XP. Any tool (or empty hand) works.
 
-## 经验表
+## XP Table
 
-| 树种 | 原木 | 去皮原木 | 木 | 去皮木 |
+| Wood Type | Log | Stripped Log | Wood | Stripped Wood |
 | --- | ---: | ---: | ---: | ---: |
-| 橡木 | 70 | 70 | 70 | 70 |
-| 云杉 | 80 | 80 | 70 | 80 |
-| 白桦 | 90 | 90 | 70 | 90 |
-| 丛林 | 100 | 100 | 70 | 100 |
-| 金合欢 | 90 | 90 | 70 | 90 |
-| 深色橡木 | 90 | 90 | 70 | 90 |
-| 樱花 | 105 | 105 | 105 | 70 |
-| 红树 | 95 | 110 | 80 | 100 |
-| 苍白橡木 | 130 | 130 | 110 | 90 |
-| 绯红 | 35 | 50 | 50 | 50 |
-| 诡异 | 35 | 50 | 50 | 50 |
+| Oak | 70 | 70 | 70 | 70 |
+| Spruce | 80 | 80 | 70 | 80 |
+| Birch | 90 | 90 | 70 | 90 |
+| Jungle | 100 | 100 | 70 | 100 |
+| Acacia | 90 | 90 | 70 | 90 |
+| Dark Oak | 90 | 90 | 70 | 90 |
+| Cherry | 105 | 105 | 105 | 70 |
+| Mangrove | 95 | 110 | 80 | 100 |
+| Pale Oak | 130 | 130 | 110 | 90 |
+| Crimson | 35 | 50 | 50 | 50 |
+| Warped | 35 | 50 | 50 | 50 |
 
-绯红与诡异的四列分别对应菌柄、去皮菌柄、菌核和去皮菌核。
+For Crimson and Warped, the four columns correspond to Stem, Stripped Stem, Hyphae, and Stripped Hyphae.
 
-| 经验 | 其他方块 |
+| XP | Other Blocks |
 | ---: | --- |
-| 80 | 蘑菇柄 |
-| 70 | 红色蘑菇方块、棕色蘑菇方块 |
-| 10 | 红树根 |
+| 80 | Mushroom Stem |
+| 70 | Red Mushroom Block, Brown Mushroom Block |
+| 10 | Mangrove Roots |
 
-## 伐木者
+## Tree Feller
 
-[主动技能](/guide/abilities)。**手持斧，对着空气右键**发动。期间用斧砍断树的任意一块原木，相连的同种原木会一起倒下。
+[Active ability](/guide/abilities). **Right-click air while holding an axe** to activate. While active, breaking any log of a tree with an axe fells all connected logs of the same wood type at once.
 
-- 只对天然的树有效：必须连着同种的天然树叶，绯红和诡异巨型菌则需要连着对应的疣块或菌光体。
-- 去皮原木不会触发，也不会被一起砍下。
-- 一次最多 256 块，水平方向最远 12 格。
-- 只有亲手砍断的那一块给经验，其余的只有掉落物。
+- Only works on natural trees: the logs must connect to matching natural leaves, or to the matching Wart Block / Shroomlight for Crimson and Warped huge fungi.
+- Stripped logs do not trigger Tree Feller and are not felled with the tree.
+- Fells up to 256 logs at once within a 12-block horizontal radius.
+- Only the block you broke manually grants XP; the remaining felled logs still drop items normally.
 
-伐木等级越高，持续越久、冷却越短，47 级起变为开关模式，见[主动技能](/guide/abilities#持续时间)。
+Higher Woodcutting levels increase duration and shorten cooldown, entering Toggle Mode at level 47 — see [Active Abilities](/guide/abilities#duration).
 
-## 可配置项
+## Configurable Options
 
-| 文件 | 配置项 | 默认值 | 说明 |
+| File | Option | Default | Description |
 | --- | --- | --- | --- |
-| `woodcutting_experience.toml` | `方块 ID = 经验` | 见[经验表](#经验表) | 未列出或设为 0 的方块不给经验 |
-| `abilities.toml` | `[abilities.tree_feller]` | 见[主动技能](/guide/abilities#可配置项) | 伐木者的冷却与持续时间 |
+| `woodcutting_experience.toml` | `block_id = xp` | See [XP Table](#xp-table) | Unlisted or `0` blocks give no XP |
+| `abilities.toml` | `[abilities.tree_feller]` | See [Active Abilities](/guide/abilities#configurable-options) | Cooldown and duration settings for Tree Feller |
 
-同一个方块不能同时出现在多个采集技能的经验表中，否则这些经验文件都会在备份后恢复为默认值。伐木者的数量和范围不可配置。
+A block ID cannot appear in more than one gathering skill's experience file; otherwise all gathering experience files are backed up and reset to defaults. Tree Feller's block limit and radius are not configurable.

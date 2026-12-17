@@ -1,60 +1,60 @@
-# 主动技能
+# Active Abilities
 
-主动技能是需要手动发动的强力效果。所属技能等级越高，持续越久，冷却越短。
+Active abilities are manually triggered boosts. Higher skill levels increase their duration and shorten their cooldown.
 
-| 主动技能 | 所属技能 | 发动方式 |
+| Ability | Skill | How to Activate |
 | --- | --- | --- |
-| [超级挖掘机](/skills/mining#超级挖掘机) | 挖矿 | 手持镐，对着空气右键 |
-| [狂暴](/skills/unarmed#狂暴) | 空手 | 空手，对着空气右键 |
-| [伐木者](/skills/woodcutting#伐木者) | 伐木 | 手持斧，对着空气右键 |
+| [Super Breaker](/skills/mining#super-breaker) | Mining | Right-click air while holding a pickaxe |
+| [Berserk](/skills/unarmed#berserk) | Unarmed | Right-click air with an empty hand |
+| [Tree Feller](/skills/woodcutting#tree-feller) | Woodcutting | Right-click air while holding an axe |
 
-发动和结束时，屏幕上会显示提示。目前没有解锁等级限制，1 级即可使用。
+Notifications appear on screen when an ability activates and when it wears off. There is currently no unlock level requirement — all active abilities can be used from level 1.
 
-::: warning 狂暴目前可能无法发动
-空手对着空气右键的操作，目前服务端可能接收不到。
+::: warning Berserk may currently fail to trigger
+Right-clicking air with an empty hand may currently not be received by the server.
 :::
 
-## 持续时间
+## Duration
 
-**持续时间 = 基础持续时间 × 技能等级 ÷ 3**
+**Duration = Base Duration × Skill Level ÷ 3**
 
-超级挖掘机的基础持续时间为 4 秒，狂暴和伐木者为 5 秒。
+The base duration is 4 seconds for Super Breaker, and 5 seconds for Berserk and Tree Feller.
 
-## 冷却时间
+## Cooldown
 
-**冷却时间 = 120 秒 − 0.9 秒 × 技能等级**，最短 30 秒。
+**Cooldown = 120s − 0.9s × Skill Level**, with a minimum of 30 seconds.
 
-冷却从发动时开始计算。冷却中尝试发动时，屏幕会提示还需等待多少秒。
+The cooldown starts when the ability is activated. Trying to activate an ability on cooldown displays the remaining wait time.
 
-| 技能等级 | 超级挖掘机持续 | 狂暴、伐木者持续 | 冷却时间 |
+| Skill Level | Super Breaker Duration | Berserk & Tree Feller Duration | Cooldown |
 | ---: | ---: | ---: | ---: |
-| 1 | 约 1.3 秒 | 约 1.7 秒 | 119.1 秒 |
-| 10 | 约 13.3 秒 | 约 16.7 秒 | 111 秒 |
-| 20 | 约 26.7 秒 | 约 33.3 秒 | 102 秒 |
-| 30 | 40 秒 | 50 秒 | 93 秒 |
-| 40 | 约 53.3 秒 | 约 66.7 秒 | 84 秒 |
-| 46 | 约 61.3 秒 | 约 76.7 秒 | 78.6 秒 |
-| 53 | 约 70.7 秒 | 开关模式 | 72.3 秒 |
+| 1 | ~1.3s | ~1.7s | 119.1s |
+| 10 | ~13.3s | ~16.7s | 111s |
+| 20 | ~26.7s | ~33.3s | 102s |
+| 30 | 40s | 50s | 93s |
+| 40 | ~53.3s | ~66.7s | 84s |
+| 46 | ~61.3s | ~76.7s | 78.6s |
+| 53 | ~70.7s | Toggle Mode | 72.3s |
 
-## 开关模式
+## Toggle Mode
 
-当持续时间超过冷却时间后，技能会变为**开关模式**：发动一次开启，再次发动关闭，没有时间限制，也没有冷却。离开服务器时会自动关闭。
+Once an ability's duration exceeds its cooldown, it switches to **Toggle Mode**: activate once to turn it on, activate again to turn it off, with no duration limit and no cooldown. It turns off automatically when you leave the server.
 
-| 主动技能 | 进入开关模式的等级 |
+| Ability | Level for Toggle Mode |
 | --- | ---: |
-| 超级挖掘机 | 挖矿 54 级 |
-| 狂暴 | 空手 47 级 |
-| 伐木者 | 伐木 47 级 |
+| Super Breaker | Mining Lv. 54 |
+| Berserk | Unarmed Lv. 47 |
+| Tree Feller | Woodcutting Lv. 47 |
 
-## 可配置项
+## Configurable Options
 
-每个主动技能在 `abilities.toml` 中单独设置，分别位于 `[abilities.super_breaker]`、`[abilities.berserk]` 和 `[abilities.tree_feller]`。修改后重启服务器生效。
+Each active ability is configured under `[abilities.super_breaker]`, `[abilities.berserk]`, and `[abilities.tree_feller]` in `abilities.toml`. Restart the server for changes to take effect.
 
-| 配置项 | 超级挖掘机 | 狂暴 | 伐木者 | 说明 |
+| Option | Super Breaker | Berserk | Tree Feller | Description |
 | --- | --- | --- | --- | --- |
-| `parent_skill` | `"mining"` | `"unarmed"` | `"woodcutting"` | 按哪项技能的等级计算持续时间和冷却 |
-| `unlock_level` | `10` | `10` | `10` | 预留的解锁等级，**目前不生效** |
-| `base_cooldown` | `120.0` | `120.0` | `120.0` | 基础冷却（秒） |
-| `cooldown_per_level` | `0.9` | `0.9` | `0.9` | 每级减少的冷却（秒） |
-| `min_cooldown` | `30.0` | `30.0` | `30.0` | 最短冷却（秒），不能大于基础冷却 |
-| `base_duration` | `4.0` | `5.0` | `5.0` | 基础持续时间（秒），必须大于 0 |
+| `parent_skill` | `"mining"` | `"unarmed"` | `"woodcutting"` | Skill whose level scales duration and cooldown |
+| `unlock_level` | `10` | `10` | `10` | Reserved unlock level (**not enforced yet**) |
+| `base_cooldown` | `120.0` | `120.0` | `120.0` | Base cooldown (seconds) |
+| `cooldown_per_level` | `0.9` | `0.9` | `0.9` | Cooldown reduction per level (seconds) |
+| `min_cooldown` | `30.0` | `30.0` | `30.0` | Minimum cooldown (seconds), cannot exceed `base_cooldown` |
+| `base_duration` | `4.0` | `5.0` | `5.0` | Base duration (seconds), must be greater than 0 |

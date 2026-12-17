@@ -1,34 +1,34 @@
-# 斧技
+# Axes
 
-手持斧近战攻击获得经验（见[战斗经验](/guide/getting-started#战斗经验)）。任何原版斧都可以。
+Attacking in melee while holding an axe grants Axes XP (see [Combat XP](/guide/getting-started#combat-xp)). Any vanilla axe works.
 
-## 暴击
+## Critical Hits
 
-攻击有机会造成暴击：
+Attacks have a chance to deal critical damage:
 
-- 对玩家：伤害 × 1.5
-- 对其他生物：伤害 × 2
+- Against players (PvP): damage × 1.5
+- Against mobs (PvE): damage × 2
 
-| 斧技等级 | 暴击概率 |
+| Axes Level | Critical Hit Chance |
 | ---: | ---: |
 | 10 | 3.75% |
 | 50 | 18.75% |
-| 100 及以上 | 37.5% |
+| 100+ | 37.5% |
 
-每级增加 0.375%。
+Increases by 0.375% per level.
 
-## 破甲
+## Armor Impact
 
-攻击**玩家**时，有机会额外磨损对方身上的全部护甲。每件护甲损失的耐久为“斧技等级 × 3”，从 2 级起有机会触发。耐久不够扣的护甲会直接损坏。
+When attacking a **player**, you have a chance to deal extra durability damage to every piece of armor they are wearing. Each armor piece loses `Axes Level × 3` durability, starting from level 2. Armor pieces that run out of durability break immediately.
 
-| 斧技等级 | 触发概率 | 每件损失耐久 |
+| Axes Level | Trigger Chance | Durability Lost per Piece |
 | ---: | ---: | ---: |
-| 10 | 约 3% | 30 |
-| 50 | 约 16.1% | 150 |
-| 100 及以上 | 32.5% | 300 |
+| 10 | ~3% | 30 |
+| 50 | ~16.1% | 150 |
+| 100+ | 32.5% | 300 |
 
-概率和损失的耐久都在 100 级封顶。破甲与暴击分别判定。
+Both trigger chance and durability loss cap at level 100. Armor Impact and Critical Hits are rolled independently.
 
-## 可配置项
+## Configurable Options
 
-斧技没有专属配置。升级所需经验和经验条的设置见[新手入门](/guide/getting-started#可配置项)。
+Axes has no dedicated config file. See [Getting Started](/guide/getting-started#configurable-options) for experience curve and boss bar settings.

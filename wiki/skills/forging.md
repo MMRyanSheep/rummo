@@ -1,41 +1,41 @@
-# 锻造
+# Forging
 
-**右键铁块**打开锻造界面，用材料修复工具和武器，并获得经验。
+**Right-click an Iron Block** to open the Forging window, repair tools and weapons using materials, and earn Forging XP.
 
-## 如何修复
+## How to Repair
 
-1. 在左侧第一格放入一件受损的镐、斧或剑。
-2. 在第二格放入对应的材料。
-3. 按钮变为绿色后点击，从右侧取出修好的物品。
+1. Place a damaged pickaxe, axe, or sword in the first slot on the left.
+2. Place the matching repair material in the second slot.
+3. Once the button turns green, click it and take the repaired item from the right slot.
 
-只消耗修复所需的材料，附魔和名称等都会保留。关闭界面时，未取出的物品会回到背包；背包已满时掉落在脚下。
+Only the materials needed for the repair are consumed, and enchantments and custom names are preserved. When you close the window, any leftover items are returned to your inventory (or dropped at your feet if your inventory is full).
 
-| 物品材质 | 修复材料 | 每恢复 1 点耐久的经验 |
+| Item Material | Repair Material | XP per 1 Durability Restored |
 | --- | --- | ---: |
-| 木 | 任意木板 | 0.6 |
-| 石 | 圆石、深板岩圆石、黑石 | 1.3 |
-| 铜 | 铜锭 | 2 |
-| 铁 | 铁锭 | 2.5 |
-| 金 | 金锭 | 0.3 |
-| 钻石 | 钻石 | 5 |
-| 下界合金 | 下界合金锭 | 6 |
+| Wooden | Any Planks | 0.6 |
+| Stone | Cobblestone, Cobbled Deepslate, Blackstone | 1.3 |
+| Copper | Copper Ingot | 2 |
+| Iron | Iron Ingot | 2.5 |
+| Golden | Gold Ingot | 0.3 |
+| Diamond | Diamond | 5 |
+| Netherite | Netherite Ingot | 6 |
 
-## 修复加成
+## Repair Mastery
 
-每份材料基础恢复最大耐久的 1/4。锻造等级越高，恢复得越多。40 级起，还有机会让本次恢复的耐久再翻倍。
+Each material restores 1/4 of the item's maximum durability by default. Higher Forging levels increase durability restored per material. Starting at level 40, repairs also gain a chance to double the durability restored.
 
-| 锻造等级 | 恢复加成 | 翻倍概率 |
+| Forging Level | Repair Bonus | Double Repair Chance |
 | ---: | ---: | ---: |
-| 1 | +0.1% | 无 |
-| 10 | 约 +18.3% | 无 |
-| 40 | 约 +78.8% | 40% |
-| 70 | 约 +139.4% | 70% |
-| 100 及以上 | +200% | 100% |
+| 1 | +0.1% | None |
+| 10 | ~+18.3% | None |
+| 40 | ~+78.8% | 40% |
+| 70 | ~+139.4% | 70% |
+| 100+ | +200% | 100% |
 
-## 附魔提升
+## Arcane Forging
 
-**100 级**起，每次修复有 1% 概率让物品上随机一项附魔提升 1 级，可以超过附魔台能达到的等级。已达到有效上限的附魔（如精准采集、经验修补）不会提升。
+Starting at **level 100**, each repair has a 1% chance to upgrade one random enchantment on the item by 1 level, potentially exceeding enchanting table limits. Enchantments already at their effective cap (such as Silk Touch or Mending) are not upgraded.
 
-## 可配置项
+## Configurable Options
 
-锻造没有专属配置。升级所需经验和经验条的设置见[新手入门](/guide/getting-started#可配置项)。
+Forging has no dedicated config file. See [Getting Started](/guide/getting-started#configurable-options) for experience curve and boss bar settings.

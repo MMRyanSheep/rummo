@@ -1,34 +1,40 @@
-# 指令
+# Commands
 
-## 玩家指令
+## Player Commands
 
-| 指令 | 作用 |
+| Command | Description |
 | --- | --- |
-| `/rummo` | 查看插件作者与版本 |
-| `/rummo help` | 列出你可以使用的指令 |
-| `/mining` | 查看自己的挖矿等级和经验 |
+| `/rummo` | Show plugin authors and version |
+| `/rummo help` | List commands available to you |
+| `/<skill>` | Show your detailed panel for that skill (level, XP, sub-skills, and live stats) |
 
-## 管理员指令
+Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`.
 
-需要 2 级及以上 OP 权限。目标必须是一名在线玩家。
+## Admin Commands
 
-| 指令 | 作用 |
+Requires OP level 2 or higher and the matching permission node. The target must be a single online player.
+
+| Command | Description |
 | --- | --- |
-| `/rummo setexp <玩家> <技能> <经验>` | 设置本级经验，超出部分会继续升级 |
-| `/rummo addexp <玩家> <技能> <经验>` | 增加经验 |
-| `/rummo setlevel <玩家> <技能> <等级>` | 设置等级（1 级至等级上限） |
-| `/rummo addlevel <玩家> <技能> <级数>` | 增加等级，最多到等级上限 |
+| `/rummo setexp <player> <skill> <exp>` | Set XP within the current level; surplus XP levels up |
+| `/rummo addexp <player> <skill> <exp>` | Add skill XP |
+| `/rummo setlevel <player> <skill> <level>` | Set skill level (from 1 to `max_level`) |
+| `/rummo addlevel <player> <skill> <levels>` | Add skill levels, capped at `max_level` |
 
-`<技能>` 填写以下 ID：
+Valid `<skill>` IDs:
 
-| ID | 技能 |
+| ID | Skill |
 | --- | --- |
-| `mining` | 挖矿 |
-| `woodcutting` | 伐木 |
-| `axes` | 斧技 |
-| `unarmed` | 空手 |
-| `swords` | 剑术 |
-| `acrobatics` | 杂技 |
-| `forging` | 锻造 |
+| `mining` | Mining |
+| `woodcutting` | Woodcutting |
+| `herbalism` | Herbalism |
+| `axes` | Axes |
+| `swords` | Swords |
+| `maces` | Maces |
+| `spears` | Spears |
+| `unarmed` | Unarmed |
+| `acrobatics` | Acrobatics |
+| `forging` | Forging |
+| `alchemy` | Alchemy |
 
-直接修改等级时会保留本级经验；如果超过目标等级的上限，则减少到差 1 点升级。
+Changing a level directly preserves XP within the current level; if that XP exceeds the new level's requirement, it is clamped to 1 XP below the next level.

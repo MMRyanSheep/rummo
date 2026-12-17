@@ -1,39 +1,39 @@
-# 挖矿
+# Mining
 
-挖掘[经验表](/skills/mining-experience)中的方块获得经验。矿石给的经验远多于普通石头。
+Break blocks listed in the [Mining XP Table](/skills/mining-experience) to gain Mining XP. Ores grant much more XP than ordinary stone.
 
-玩家放置的矿石在 15 分钟内被挖掘时，不给经验，也不会触发多倍掉落。
+Ores placed by a player give no XP and cannot trigger multiplied drops if mined within 15 minutes.
 
-## 挖掘速度
+## Mining Efficiency
 
-使用适合的工具时，每级增加 0.1 点挖掘效率（与“效率”附魔作用于同一属性）。例如 50 级增加 5 点。
+When using a suitable tool, each Mining level adds 0.1 mining efficiency (applying to the same attribute as the Efficiency enchantment). For example, level 50 grants +5 efficiency.
 
-## 多倍掉落
+## Double & Triple Drops
 
-挖掘**矿石**时，掉落物有机会变为 2 倍或 3 倍。适用的方块见经验表的[矿石](/skills/mining-experience#矿石)部分。
+Mining **ores** has a chance to yield double or triple drops. See the [Ores](/skills/mining-experience#ores) section of the XP table for eligible blocks.
 
-| 挖矿等级 | 普通掉落 | 双倍 | 三倍 |
+| Mining Level | Normal Drop | Double | Triple |
 | ---: | ---: | ---: | ---: |
 | 1 | 96% | 3% | 1% |
 | 10 | 60% | 30% | 10% |
 | 25 | 0% | 75% | 25% |
 | 50 | 0% | 50% | 50% |
-| 100 及以上 | 0% | 0% | 100% |
+| 100+ | 0% | 0% | 100% |
 
-每级增加 1% 三倍概率和 3% 双倍概率，三倍优先。
+Each level adds +1% triple-drop chance and +3% double-drop chance; triple drops take priority.
 
-## 超级挖掘机
+## Super Breaker
 
-[主动技能](/guide/abilities)。**手持镐，对着空气右键**发动，期间挖掘效率大幅提升（+444）。
+[Active ability](/guide/abilities). **Right-click air while holding a pickaxe** to massively boost mining efficiency (+444) while active.
 
-任何原版镐都可以：木、石、铜、铁、金、钻石、下界合金。挖矿等级越高，持续越久、冷却越短，54 级起变为开关模式，见[主动技能](/guide/abilities#持续时间)。
+Any vanilla pickaxe works: wooden, stone, copper, iron, golden, diamond, or netherite. Higher Mining levels increase duration and shorten cooldown, entering Toggle Mode at level 54 — see [Active Abilities](/guide/abilities#duration).
 
-## 可配置项
+## Configurable Options
 
-| 文件 | 配置项 | 默认值 | 说明 |
+| File | Option | Default | Description |
 | --- | --- | --- | --- |
-| `mining.toml` | `speed_bonus_per_level` | `0.1` | 每级增加的挖掘效率，不能为负，0 表示关闭 |
-| `mining_experience.toml` | `方块 ID = 经验` | 见[经验表](/skills/mining-experience) | 未列出或设为 0 的方块不给经验 |
-| `abilities.toml` | `[abilities.super_breaker]` | 见[主动技能](/guide/abilities#可配置项) | 超级挖掘机的冷却与持续时间 |
+| `mining.toml` | `speed_bonus_per_level` | `0.1` | Mining efficiency added per level; non-negative, `0` disables |
+| `mining_experience.toml` | `block_id = xp` | See [XP Table](/skills/mining-experience) | Unlisted or `0` blocks give no XP |
+| `abilities.toml` | `[abilities.super_breaker]` | See [Active Abilities](/guide/abilities#configurable-options) | Cooldown and duration settings for Super Breaker |
 
-多倍掉落概率和超级挖掘机的效率加成不可配置。
+Multiplied drop chances and Super Breaker's efficiency bonus are not configurable.

@@ -3,36 +3,48 @@ layout: home
 
 hero:
   name: Rummo
-  text: 玩家指南
-  tagline: 为 Minecraft 带来 MMO 风格的技能成长
+  text: Player Guide
+  tagline: MMO-style skill progression for Minecraft
   actions:
     - theme: brand
-      text: 新手入门
+      text: Getting Started
       link: /guide/getting-started
     - theme: alt
-      text: 主动技能
+      text: Active Abilities
       link: /guide/abilities
 
 features:
-  - title: 挖矿
-    details: 挖得更快，掉落更多，还能发动超级挖掘机。
+  - title: Mining
+    details: Mine faster, trigger double or triple ore drops, and activate Super Breaker.
     link: /skills/mining
-  - title: 伐木
-    details: 砍树获得经验，发动伐木者一次放倒整棵树。
+  - title: Woodcutting
+    details: Gain XP from chopping trees and fell entire natural trees with Tree Feller.
     link: /skills/woodcutting
-  - title: 斧技
-    details: 暴击，以及磨损对手的护甲。
+  - title: Herbalism
+    details: Earn XP from harvesting plants and mature crops.
+    link: /skills/herbalism
+  - title: Axes
+    details: Land critical hits and deal extra durability damage to player armor.
     link: /skills/axes
-  - title: 空手
-    details: 额外伤害、缴械与狂暴。
-    link: /skills/unarmed
-  - title: 剑术
-    details: 刺击、流血与反击。
+  - title: Swords
+    details: Bonus melee damage, Rupture bleeding, and Counter Attack.
     link: /skills/swords
-  - title: 杂技
-    details: 减轻摔落伤害，闪避攻击。
+  - title: Maces
+    details: Earn combat XP from standard mace hits and smash attacks.
+    link: /skills/maces
+  - title: Spears
+    details: Earn combat XP from melee and spear attacks.
+    link: /skills/spears
+  - title: Unarmed
+    details: Bonus empty-handed damage, Disarm, and Berserk.
+    link: /skills/unarmed
+  - title: Acrobatics
+    details: Reduce fall damage with Roll and dodge incoming attacks.
     link: /skills/acrobatics
-  - title: 锻造
-    details: 用材料修复工具和武器。
+  - title: Forging
+    details: Repair tools and weapons with materials, with a chance to upgrade enchantments.
     link: /skills/forging
+  - title: Alchemy
+    details: Brew vanilla potions in a Brewing Stand to earn XP.
+    link: /skills/alchemy
 ---

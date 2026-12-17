@@ -1,94 +1,99 @@
-# 新手入门
+# Getting Started
 
-Rummo 给游戏加入了七项技能。照常挖矿、伐木和战斗就能获得经验、提升等级，等级越高，效果越强。
+Rummo currently adds eleven skills to Minecraft. Mine, chop, harvest, fight, repair, and brew as usual to earn experience and level up — the higher your level, the stronger your effects.
 
-| 技能 | 如何获得经验 |
+| Skill | How to Gain XP |
 | --- | --- |
-| [挖矿](/skills/mining) | 挖掘[经验表](/skills/mining-experience)中的方块 |
-| [伐木](/skills/woodcutting) | 砍伐原木等木质方块 |
-| [斧技](/skills/axes) | 手持斧近战攻击 |
-| [空手](/skills/unarmed) | 空手近战攻击 |
-| [剑术](/skills/swords) | 手持剑近战攻击 |
-| [杂技](/skills/acrobatics) | 受到摔落伤害 |
-| [锻造](/skills/forging) | 在锻造界面修复工具和武器 |
+| [Mining](/skills/mining) | Break blocks listed in the [Mining XP Table](/skills/mining-experience) |
+| [Woodcutting](/skills/woodcutting) | Chop logs and other wooden blocks |
+| [Herbalism](/skills/herbalism) | Harvest plants and mature crops |
+| [Axes](/skills/axes) | Melee attacks with an axe |
+| [Swords](/skills/swords) | Melee attacks with a sword |
+| [Maces](/skills/maces) | Melee and smash attacks with a mace |
+| [Spears](/skills/spears) | Melee and spear attacks with a spear |
+| [Unarmed](/skills/unarmed) | Melee attacks with an empty hand |
+| [Acrobatics](/skills/acrobatics) | Take fall damage |
+| [Forging](/skills/forging) | Repair tools and weapons in the Forging window |
+| [Alchemy](/skills/alchemy) | Brew vanilla potions in a Brewing Stand |
 
-不需要学习或选择技能，七项可以同时练。
+There is no need to pick a class or unlock skills — you can train all of them at once.
 
-## 战斗经验
+## Combat XP
 
-近战命中玩家（PVP）时，每 1 点伤害获得 1 点经验；命中其他生物（PVE）时经验为一半（× 0.5），结果均向下取整。例如造成 5.9 点伤害，对玩家获得 5 点经验，对生物获得 2 点经验。
+For melee hits against players (PvP), the base reward is 1 XP per 1 damage dealt; against other mobs (PvE), the base reward is halved (× 0.5). Both values are rounded down. For example, dealing 5.9 damage grants 5 XP against a player or 2 XP against a mob.
 
-- 经验按命中前的原始伤害计算，不含 Rummo 的额外伤害和暴击。
-- 归入哪项技能取决于主手物品。手持其他物品时不获得战斗经验。
-- 弓箭、三叉戟投掷等远程攻击不算。
-- 攻击被对方[反击](/skills/swords#反击)抵消时，不获得经验。
+- XP is calculated from the raw damage before Rummo's bonus damage and critical hits.
+- Which skill receives XP depends on the attack type and held weapon (spear attacks check both main hand and off-hand). Holding other items grants no combat XP.
+- [Maces](/skills/maces) and [Spears](/skills/spears) cap counted damage at 100 per hit before PvE scaling, and exclude self-hits, non-living entities, and Armor Stands; Spears additionally multiplies the resulting XP by 5.
+- Ranged attacks such as bows and thrown tridents do not count.
+- Attacks negated by [Counter Attack](/skills/swords#counter-attack) award no XP.
 
-::: tip 关于数值
-2 点伤害或生命值等于 1 颗心。本站列出的都是默认数值，服务器可能做过调整。
+::: tip About Numbers
+2 points of damage or health equal 1 heart. All figures on this site are default values and may be customized by your server.
 :::
 
-## 等级
+## Levelling
 
-每项技能从 1 级开始，默认上限为 100 级。升一级所需的经验每级增加 20 点，多出的经验会带到下一级。
+Every skill starts at level 1, with a default maximum of level 100. The XP required for the next level is `round(0.1 × level^1.80 + 2000)`, and any surplus XP carries over into subsequent levels.
 
-| 当前等级 | 升到下一级需要 | 从 1 级到当前等级累计 |
+| Current Level | XP to Next Level | Cumulative XP from Lv. 1 |
 | ---: | ---: | ---: |
-| 1 | 1,040 | 0 |
-| 2 | 1,060 | 1,040 |
-| 5 | 1,120 | 4,280 |
-| 10 | 1,220 | 10,080 |
-| 20 | 1,420 | 23,180 |
-| 30 | 1,620 | 38,280 |
-| 50 | 2,020 | 74,480 |
-| 75 | 2,520 | 130,980 |
-| 100 | 已满级 | 199,980 |
+| 1 | 2,000 | 0 |
+| 2 | 2,000 | 2,000 |
+| 5 | 2,002 | 8,002 |
+| 10 | 2,006 | 18,019 |
+| 20 | 2,022 | 38,145 |
+| 30 | 2,046 | 58,465 |
+| 50 | 2,114 | 99,983 |
+| 75 | 2,237 | 154,232 |
+| 100 | Max Level | 212,016 |
 
-## 经验条
+## Experience Bar
 
-获得经验时，屏幕上方会出现进度条，显示技能名称、等级和本级进度，例如 `挖矿 Lv.2 — 55 / 1,060 XP`。5 秒内没有新的经验就会自动隐藏。
+Whenever you gain XP, a boss bar appears at the top of your screen showing the skill name, level, and progress within the current level — for example `Mining Lv.2 — 55 / 2,000 XP`. It hides automatically after 5 seconds with no new XP.
 
-目前只有挖矿可以用[指令](/guide/commands)随时查看，其他技能请看经验条。
+You can check any skill's detailed panel in chat at any time using its [skill command](/guide/commands) (such as `/mining`, `/swords`, or `/alchemy`).
 
-## 语言
+## Language
 
-提示文字跟随你的游戏客户端语言。内置简体中文和英文，没有对应语言时显示英文。
+In-game messages follow your Minecraft client language. English and Simplified Chinese are bundled; unrecognized client languages fall back to English.
 
-## 可配置项
+## Configurable Options
 
-以下内容由服务器管理员在插件的数据文件夹中修改，重启服务器后生效。
+Server administrators can edit these settings in the plugin's data directory. Restart the server for changes to take effect.
 
-### 升级经验（`experience.toml`）
+### Levelling Curve (`experience.toml`)
 
-所有技能的升级经验均按 `round(multiplier × 当前等级^exponent + base)` 计算。旧字段 `base_experience`、`experience_per_level` 与 `level_multiplier` 已不再支持。配置无效时，插件会先在同一目录备份原文件（如 `experience.toml.bak`，重名时追加编号），再写入默认配置。
+All skills calculate level-up XP using `round(multiplier × level^exponent + base)`. Legacy fields `base_experience`, `experience_per_level`, and `level_multiplier` are no longer supported. If a config file is invalid, the plugin backs it up in the same directory (e.g. `experience.toml.bak`, adding a number suffix if needed) and writes the default config.
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `max_level` | `100` | 等级上限，至少为 1 |
-| `Exponential_Values.multiplier` | `0.1` | 指数项系数，必须为大于 0 的有限浮点数 |
-| `Exponential_Values.exponent` | `1.80` | 指数幂次，必须为大于 0 的有限浮点数 |
-| `Exponential_Values.base` | `2000` | 基础经验偏移，必须为大于 0 的有限浮点数 |
+| `max_level` | `100` | Maximum skill level (at least 1) |
+| `Exponential_Values.multiplier` | `0.1` | Coefficient for the exponential term (finite float > 0) |
+| `Exponential_Values.exponent` | `1.80` | Exponent power (finite float > 0) |
+| `Exponential_Values.base` | `2000` | Base XP offset (finite float > 0) |
 
-### 经验条（`bossbar.toml`）
+### Experience Bar (`bossbar.toml`)
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `color` | `"green"` | 可选 `pink`、`blue`、`red`、`green`、`yellow`、`purple`、`white` |
+| `color` | `"green"` | One of `pink`, `blue`, `red`, `green`, `yellow`, `purple`, `white` |
 
-### 等级通报（`announcements.toml`）
+### Milestone Announcements (`announcements.toml`)
 
-玩家的技能达到指定等级时，向全服玩家发送通报。一次跨过多个指定等级时，只通报其中最高的一个。
+Broadcasts a server-wide message when a player reaches a milestone level. If a single XP gain crosses multiple milestones, only the highest one is announced.
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | 是否开启通报 |
-| `levels` | `[10, 25, 50, 75, 100]` | 触发通报的等级。玩家从 1 级开始，因此 1 级以及高于 `max_level` 的等级不会触发 |
-| `color` | `"gold"` | 文字颜色，可填 Minecraft 颜色名称（如 `gold`、`aqua`）或 `#RRGGBB` |
-| `message` | `""` | 自定义通报内容，支持 `{player}`、`{skill}`、`{level}` 占位符和 `&` 颜色代码。留空时按每位玩家的客户端语言显示 `lang/` 中的 `announcement.level_milestone` |
+| `enabled` | `true` | Whether announcements are enabled |
+| `levels` | `[10, 25, 50, 75, 100]` | Milestone levels to announce. Level 1 and levels above `max_level` never trigger |
+| `color` | `"gold"` | Text color — a Minecraft color name (such as `gold` or `aqua`) or `#RRGGBB` |
+| `message` | `""` | Custom message supporting `{player}`, `{skill}`, `{level}` placeholders and `&` color codes. When empty, each recipient sees `announcement.level_milestone` from `lang/` in their own client language |
 
-### 语言（`language.toml` 与 `lang/`）
+### Language (`language.toml` and `lang/`)
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `default` | `"zh_cn"` | 控制台、指令说明以及无法识别客户端语言时使用的语言 |
+| `default` | `"zh_cn"` | Language used for the console, command descriptions, and unknown client locales |
 
-`lang/` 文件夹中的 `zh_cn.toml`、`en_us.toml` 可以修改提示文字，也可以添加其他语言文件。`{花括号}` 内的占位符名称需要保留。
+Edit `en_us.toml` and `zh_cn.toml` in `lang/` to customize messages, or add more locale files. Keep the placeholder names inside `{braces}` unchanged.

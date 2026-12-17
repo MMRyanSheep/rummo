@@ -1,31 +1,31 @@
-# 杂技
+# Acrobatics
 
-受到摔落伤害时获得经验，每 1 点伤害 600 点经验，单次最多按 20 点伤害计算（12,000 点经验）。经验按减伤前的伤害计算。
+Taking fall damage grants Acrobatics XP: 600 XP per 1 point of damage, capped at 20 damage per fall (12,000 XP). XP is calculated from the damage before Roll reduction.
 
-## 翻滚
+## Roll
 
-摔落时，有机会减少 7 点伤害。如果原本的伤害不超过 7 点，则完全不受伤。
+When you fall, you have a chance to reduce incoming fall damage by 7 HP. If the original fall damage is 7 or less, you take no damage at all.
 
-| 杂技等级 | 触发概率 |
+| Acrobatics Level | Trigger Chance |
 | ---: | ---: |
 | 1 | 1% |
 | 10 | 10% |
 | 50 | 50% |
-| 100 及以上 | 100% |
+| 100+ | 100% |
 
-## 闪避
+## Dodge
 
-受到攻击时，有机会**完全躲开**这次伤害。
+When hit by an attack, you have a chance to **completely negate** the damage.
 
-| 杂技等级 | 闪避概率 |
+| Acrobatics Level | Dodge Chance |
 | ---: | ---: |
 | 1 | 0.2% |
 | 10 | 2% |
 | 50 | 10% |
-| 100 及以上 | 20% |
+| 100+ | 20% |
 
-近战攻击，以及箭、三叉戟、火球等投射物都可以闪避。溺水、饥饿、虚空等环境伤害无法闪避。
+Both melee attacks and projectiles (arrows, tridents, fireballs, etc.) can be dodged. Environmental damage such as drowning, starvation, and the void cannot be dodged.
 
-## 可配置项
+## Configurable Options
 
-杂技没有专属配置。升级所需经验和经验条的设置见[新手入门](/guide/getting-started#可配置项)。
+Acrobatics has no dedicated config file. See [Getting Started](/guide/getting-started#configurable-options) for experience curve and boss bar settings.

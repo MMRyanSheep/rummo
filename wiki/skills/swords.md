@@ -1,62 +1,62 @@
-# 剑术
+# Swords
 
-手持剑近战攻击获得经验（见[战斗经验](/guide/getting-started#战斗经验)）。任何原版剑都可以。
+Attacking in melee while holding a sword grants Swords XP (see [Combat XP](/guide/getting-started#combat-xp)). Any vanilla sword works.
 
-## 刺击
+## Bonus Damage
 
-高等级的剑术攻击附带额外伤害。
+High-level sword attacks deal flat bonus melee damage.
 
-| 剑术等级 | 额外伤害 |
+| Swords Level | Bonus Damage |
 | --- | ---: |
-| 低于 75 | 无 |
+| Below 75 | None |
 | 75–99 | +2.5 |
-| 100 及以上 | +4 |
+| 100+ | +4 |
 
-## 流血
+## Rupture
 
-用剑攻击**玩家**时，有机会让对方流血 3 秒，期间每游戏刻（1/20 秒）损失生命值。
+Attacking a **player** with a sword has a chance to inflict bleeding for 3 seconds, dealing damage every game tick (1/20 second).
 
-| 剑术等级 | 触发概率 | 每刻伤害 | 3 秒合计 |
+| Swords Level | Trigger Chance | Damage per Tick | Total over 3s |
 | ---: | ---: | ---: | ---: |
 | 1 | 15% | 0.1 | 6 |
-| 10 | 约 20.2% | 约 0.12 | 约 7.2 |
-| 45 | 约 40.2% | 约 0.2 | 约 11.9 |
-| 90 及以上 | 66% | 0.3 | 18 |
+| 10 | ~20.2% | ~0.12 | ~7.2 |
+| 45 | ~40.2% | ~0.2 | ~11.9 |
+| 90+ | 66% | 0.3 | 18 |
 
-- 直接扣除生命值，护甲无法减免。
-- 流血不会致死，最低保留 1 点生命值。
-- 不叠加。再次触发会重新计时，并保留较高的伤害。
-- 只对生存和冒险模式的玩家造成伤害。
+- Subtracts health directly and ignores armor.
+- Never kills a player; health will not drop below 1 HP.
+- Does not stack. Re-triggering refreshes the duration and keeps the higher damage rate.
+- Only damages players in Survival and Adventure modes.
 
-## 反击
+## Counter Attack
 
-主手持剑时，受到玩家或生物的近战攻击，有机会**完全抵消**这次伤害。抵消成功后还有 50% 概率将同等伤害**反弹**给攻击者。
+When hit by a melee attack from a player or mob while holding a sword in your main hand, you have a chance to **completely negate** the damage. When a counter succeeds, there is also a 50% chance to **reflect** the same damage back to the attacker.
 
-| 剑术等级 | 反击概率 |
+| Swords Level | Counter Chance |
 | ---: | ---: |
 | 10 | 3% |
 | 50 | 15% |
-| 100 及以上 | 30% |
+| 100+ | 30% |
 
-## 可配置项
+## Configurable Options
 
-以下设置位于 `swords.toml`，修改后重启服务器生效。
+These settings live in `swords.toml`. Restart the server for changes to take effect.
 
-### 反击 `[counter]`
+### Counter Attack `[counter]`
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `max_chance` | `0.30` | 最高反击概率（0.0–1.0），从 0 级起线性增长 |
-| `max_level` | `100` | 概率停止增长的等级，至少 1 |
-| `reflect_chance` | `0.5` | 反击后反弹伤害的概率（0.0–1.0） |
+| `max_chance` | `0.30` | Maximum counter chance (`0.0`–`1.0`), scaling linearly from level 0 |
+| `max_level` | `100` | Level at which chance stops scaling (at least 1) |
+| `reflect_chance` | `0.5` | Chance to reflect negated damage back to the attacker (`0.0`–`1.0`) |
 
-### 流血 `[rupture]`
+### Rupture `[rupture]`
 
-| 配置项 | 默认值 | 说明 |
+| Option | Default | Description |
 | --- | --- | --- |
-| `max_chance` | `0.66` | 最高触发概率（0.15–1.0），1 级固定为 0.15 |
-| `max_damage_per_tick` | `0.3` | 最高每刻伤害，至少 0.1（即 1 级伤害） |
-| `max_level` | `90` | 概率和伤害停止增长的等级，至少 2 |
-| `duration_ticks` | `60` | 持续时间（20 刻 = 1 秒），至少 1 |
+| `max_chance` | `0.66` | Maximum trigger chance (`0.15`–`1.0`); level 1 is fixed at `0.15` |
+| `max_damage_per_tick` | `0.3` | Maximum damage per tick (at least `0.1`, which is level 1 damage) |
+| `max_level` | `90` | Level at which chance and damage stop scaling (at least 2) |
+| `duration_ticks` | `60` | Bleeding duration in ticks (`20` ticks = 1 second; at least 1) |
 
-刺击的伤害和等级要求不可配置。
+Bonus damage values and level thresholds are not configurable.

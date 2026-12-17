@@ -1,53 +1,53 @@
-# 空手
+# Unarmed
 
-主手不拿任何物品进行近战攻击，获得经验（见[战斗经验](/guide/getting-started#战斗经验)）。
+Attacking in melee with an empty main hand grants Unarmed XP (see [Combat XP](/guide/getting-started#combat-xp)).
 
-## 额外伤害
+## Bonus Damage
 
-空手攻击固定增加 1 点伤害，每满 5 级再增加 0.5 点，100 级封顶。
+Empty-handed attacks gain a flat +1 bonus damage, plus an additional +0.5 every 5 levels, capping at level 100.
 
-| 空手等级 | 额外伤害 |
+| Unarmed Level | Bonus Damage |
 | ---: | ---: |
 | 1–4 | +1 |
 | 5 | +1.5 |
 | 10 | +2 |
 | 50 | +6 |
-| 100 及以上 | +11 |
+| 100+ | +11 |
 
-## 缴械
+## Disarm
 
-**100 级**起，空手攻击玩家时有 33% 概率打掉对方主手的物品。物品不会掉在地上，而是移进对方背包（快捷栏以外）。对方背包已满时无效。
+Starting at **level 100**, empty-handed attacks against players have a 33% chance to disarm their main-hand item. The item does not drop on the ground — instead, it is moved into their main inventory (outside the hotbar). If their inventory is full, Disarm has no effect.
 
-## 狂暴
+## Berserk
 
-[主动技能](/guide/abilities)。**空手对着空气右键**发动，期间：
+[Active ability](/guide/abilities). **Right-click air with an empty hand** to activate. While active:
 
-- 破坏方块速度翻倍
-- 空手伤害 × 1.5（在额外伤害之后计算）
+- Block break speed is doubled
+- Unarmed damage is multiplied by 1.5× (applied after Bonus Damage)
 
-空手等级越高，持续越久、冷却越短，47 级起变为开关模式，见[主动技能](/guide/abilities#持续时间)。
+Higher Unarmed levels increase duration and shorten cooldown, entering Toggle Mode at level 47 — see [Active Abilities](/guide/abilities#duration).
 
-::: warning 目前可能无法发动
-空手对着空气右键的操作，目前服务端可能接收不到。受此影响，下面的“开裂”也可能无法使用。
+::: warning May currently fail to trigger
+Right-clicking air with an empty hand may currently not be received by the server. Because of this, Block Cracker below may also be unavailable.
 :::
 
-### 开裂
+### Block Cracker
 
-狂暴期间，**潜行 + 空手右键方块**，可以让它变成裂纹版本。适用于生存和创造模式。
+While Berserk is active, **sneak + right-click a block with an empty hand** to turn it into its cracked variant. Works in Survival and Creative modes.
 
-| 原方块 | 变为 |
+| Original Block | Turns Into |
 | --- | --- |
-| 石砖 | 裂纹石砖 |
-| 虫蚀石砖 | 虫蚀裂纹石砖 |
-| 深板岩砖 | 裂纹深板岩砖 |
-| 深板岩瓦 | 裂纹深板岩瓦 |
-| 磨制黑石砖 | 裂纹磨制黑石砖 |
-| 下界砖块 | 裂纹下界砖块 |
+| Stone Bricks | Cracked Stone Bricks |
+| Infested Stone Bricks | Infested Cracked Stone Bricks |
+| Deepslate Bricks | Cracked Deepslate Bricks |
+| Deepslate Tiles | Cracked Deepslate Tiles |
+| Polished Blackstone Bricks | Cracked Polished Blackstone Bricks |
+| Nether Bricks | Cracked Nether Bricks |
 
-## 可配置项
+## Configurable Options
 
-| 文件 | 配置项 | 默认值 | 说明 |
+| File | Option | Default | Description |
 | --- | --- | --- | --- |
-| `abilities.toml` | `[abilities.berserk]` | 见[主动技能](/guide/abilities#可配置项) | 狂暴的冷却与持续时间 |
+| `abilities.toml` | `[abilities.berserk]` | See [Active Abilities](/guide/abilities#configurable-options) | Cooldown and duration settings for Berserk |
 
-额外伤害、缴械、狂暴倍率和开裂不可配置。
+Bonus damage, Disarm, Berserk's damage multiplier, and Block Cracker are not configurable.
