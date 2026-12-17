@@ -11,13 +11,19 @@ pub mod skill_manager;
 pub(crate) mod swords;
 pub(crate) mod unarmed;
 
-/// Combat experience for one hit: one point per whole point of damage.
-pub(crate) fn experience_for_damage(damage: f32) -> u32 {
-    if damage.is_finite() {
-        damage.floor() as u32
-    } else {
-        0
+const PVE_EXPERIENCE_MULTIPLIER: f32 = 0.5;
+
+/// Combat experience for one hit: full damage against players, half against other entities.
+pub(crate) fn experience_for_damage(damage: f32, target_is_player: bool) -> u32 {
+    if !damage.is_finite() || damage <= 0.0 {
+        return 0;
     }
+    let scaled = if target_is_player {
+        damage
+    } else {
+        damage * PVE_EXPERIENCE_MULTIPLIER
+    };
+    scaled.floor() as u32
 }
 
 #[cfg(test)]
@@ -25,17 +31,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rounds_damage_down_to_whole_experience() {
-        for (damage, experience) in [
-            (0.9, 0),
-            (1.0, 1),
-            (5.9, 5),
-            (-1.5, 0),
-            (f32::MAX, u32::MAX),
+    fn rounds_damage_down_to_whole_experience_with_pve_scaling() {
+        for (damage, pvp, pve) in [
+            (0.9, 0, 0),
+            (1.0, 1, 0),
+            (1.9, 1, 0),
+            (2.0, 2, 1),
+            (5.9, 5, 2),
+            (0.0, 0, 0),
+            (-1.5, 0, 0),
+            (f32::MAX, u32::MAX, u32::MAX),
         ] {
-            assert_eq!(experience_for_damage(damage), experience);
+            assert_eq!(experience_for_damage(damage, true), pvp, "pvp {damage}");
+            assert_eq!(experience_for_damage(damage, false), pve, "pve {damage}");
         }
-        assert_eq!(experience_for_damage(f32::NAN), 0);
-        assert_eq!(experience_for_damage(f32::INFINITY), 0);
+        for target_is_player in [true, false] {
+            assert_eq!(experience_for_damage(f32::NAN, target_is_player), 0);
+            assert_eq!(experience_for_damage(f32::INFINITY, target_is_player), 0);
+            assert_eq!(
+                experience_for_damage(f32::NEG_INFINITY, target_is_player),
+                0
+            );
+        }
     }
 }

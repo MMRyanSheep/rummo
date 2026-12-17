@@ -7,12 +7,12 @@ pub(crate) fn is_mace(key: &str) -> bool {
     vanilla_key(key) == Some("mace")
 }
 
-/// Maces combat experience for one hit: one point per whole point of damage, capped at 100.
-pub(crate) fn experience_for_damage(damage: f32) -> u32 {
+/// Maces combat experience for one hit, capped at 100 damage before PvE scaling.
+pub(crate) fn experience_for_damage(damage: f32, target_is_player: bool) -> u32 {
     if !damage.is_finite() || damage <= 0.0 {
         return 0;
     }
-    crate::skills::experience_for_damage(damage.min(MAX_EXPERIENCE_DAMAGE))
+    crate::skills::experience_for_damage(damage.min(MAX_EXPERIENCE_DAMAGE), target_is_player)
 }
 
 #[cfg(test)]
@@ -30,23 +30,30 @@ mod tests {
     }
 
     #[test]
-    fn caps_experience_at_maximum_damage() {
-        for (damage, experience) in [
-            (0.9, 0),
-            (1.0, 1),
-            (5.9, 5),
-            (99.9, 99),
-            (100.0, 100),
-            (100.9, 100),
-            (250.0, 100),
-            (f32::MAX, 100),
-            (0.0, 0),
-            (-1.5, 0),
+    fn caps_experience_at_maximum_damage_with_pve_scaling() {
+        for (damage, pvp, pve) in [
+            (0.9, 0, 0),
+            (1.0, 1, 0),
+            (2.0, 2, 1),
+            (5.9, 5, 2),
+            (99.9, 99, 49),
+            (100.0, 100, 50),
+            (100.9, 100, 50),
+            (250.0, 100, 50),
+            (f32::MAX, 100, 50),
+            (0.0, 0, 0),
+            (-1.5, 0, 0),
         ] {
-            assert_eq!(experience_for_damage(damage), experience, "{damage}");
+            assert_eq!(experience_for_damage(damage, true), pvp, "pvp {damage}");
+            assert_eq!(experience_for_damage(damage, false), pve, "pve {damage}");
         }
-        assert_eq!(experience_for_damage(f32::NAN), 0);
-        assert_eq!(experience_for_damage(f32::INFINITY), 0);
-        assert_eq!(experience_for_damage(f32::NEG_INFINITY), 0);
+        for target_is_player in [true, false] {
+            assert_eq!(experience_for_damage(f32::NAN, target_is_player), 0);
+            assert_eq!(experience_for_damage(f32::INFINITY, target_is_player), 0);
+            assert_eq!(
+                experience_for_damage(f32::NEG_INFINITY, target_is_player),
+                0
+            );
+        }
     }
 }

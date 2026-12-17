@@ -68,10 +68,11 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         };
 
+        let target_is_player = defender.is_some();
         let experience = match skill {
             SkillType::Maces => {
                 if data.damager_id != data.entity_id
-                    && (defender.is_some()
+                    && (target_is_player
                         || data
                             .target_world
                             .get_entity_by_id(data.entity_id)
@@ -79,12 +80,12 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                                 entity.is_living() && entity.get_type() != EntityType::ArmorStand
                             }))
                 {
-                    maces::experience_for_damage(data.damage)
+                    maces::experience_for_damage(data.damage, target_is_player)
                 } else {
                     0
                 }
             }
-            _ => experience_for_damage(data.damage),
+            _ => experience_for_damage(data.damage, target_is_player),
         };
         if experience > 0
             && let Err(error) = SkillManager::add_exp(&attacker, skill, experience)
