@@ -10,7 +10,7 @@ never lost or duplicated while callbacks interleave.
 | `src/skills/forging/mod.rs` | `ForgingOperation` and `classify_operation`; new kinds of forging are added here |
 | `src/skills/forging/repair.rs` | Repair maths, tool and material tables, enchantment upgrades |
 | `src/skills/forging/window.rs` | Window layout, sessions, item returns |
-| `src/events/forging_inventory_event.rs` | Turns click and close events into session calls |
+| `src/events/inventory_click_event.rs`, `src/events/inventory_close_event.rs` | Turns click and close events into session calls |
 
 ## Repair
 

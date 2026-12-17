@@ -19,10 +19,12 @@ use abilities::active_ability_manager;
 use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
-    attact_event, block_break_event, block_drop_item_event, block_place_event, entity_damage_event,
-    forging_inventory_event, player_harvest_block_event, player_index, player_join_event,
+    attact_event, block_break_event, block_drop_item_event, block_place_event, brew_event,
+    entity_damage_event, inventory_click_event, inventory_close_event, inventory_drag_event,
+    inventory_open_event, player_harvest_block_event, player_index, player_join_event,
     player_leave_event, right_click_air_event, right_click_block_event,
 };
+use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::mining::{self, MiningEffects, placed_ore_tracker};
@@ -65,6 +67,7 @@ impl Plugin for Rummo {
         tree_feller::initialize()?;
         placed_ore_tracker::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
+        let alchemy_config = Arc::new(AlchemyConfig::load(&directory.join("alchemy.toml"))?);
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
         let panel_context = SkillPanelContext {
@@ -91,9 +94,14 @@ impl Plugin for Rummo {
         block_drop_item_event::register(&context);
         right_click_air_event::register(&context, ability_registry);
         right_click_block_event::register(&context, forging_window, forging_sessions.clone());
-        forging_inventory_event::register(&context, forging_sessions);
+        inventory_open_event::register(&context);
+        inventory_close_event::register(&context, forging_sessions.clone());
+        inventory_click_event::register(&context, forging_sessions);
+        inventory_drag_event::register(&context);
+        brew_event::register(&context, alchemy_config);
         CooldownManager::schedule_cleanup();
         placed_ore_tracker::schedule_cleanup();
+        stand_tracker::schedule_cleanup();
         bossbar_scheduler::register(&context, &boss_bars);
         rupture_manager::register();
         info!("rummo loaded");
@@ -105,6 +113,7 @@ impl Plugin for Rummo {
         player_index::clear();
         tree_feller::clear();
         placed_ore_tracker::clear();
+        stand_tracker::clear();
         SkillManager::shutdown().await?;
         info!("rummo unloaded");
         Ok(())

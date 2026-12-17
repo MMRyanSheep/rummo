@@ -1,0 +1,11 @@
+# Alchemy experience awarded per brewed potion bottle (up to 3 per brew).
+# Set a stage to 0 to disable experience for that stage.
+[experience]
+# Base potions (e.g. Water -> Awkward, Mundane, Thick, Weakness, Splash Water).
+stage_1 = 666
+# Primary effect potions (e.g. Awkward + ingredient -> Swiftness, Healing, Strength).
+stage_2 = 1111
+# First modifier or corruption (e.g. Redstone, Glowstone, Gunpowder, Fermented Spider Eye on an effect potion).
+stage_3 = 1750
+# Second or further modifier (e.g. Splash + Redstone/Glowstone, Lingering potions).
+stage_4 = 2250

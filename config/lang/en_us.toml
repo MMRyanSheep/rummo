@@ -11,6 +11,7 @@ forging = "Forging"
 acrobatics = "Acrobatics"
 woodcutting = "Woodcutting"
 herbalism = "Herbalism"
+alchemy = "Alchemy"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
@@ -47,6 +48,7 @@ maces = "Attacking with Maces"
 unarmed = "Attacking Empty-Handed"
 acrobatics = "Taking Fall Damage"
 forging = "Repairing Tools at an Iron Block"
+alchemy = "Brewing Potions"
 
 [skill_panel.sub_skill.super_breaker]
 description = "Greatly boosts mining efficiency when right-clicking air with a pickaxe."

@@ -1,4 +1,5 @@
 pub(crate) mod acrobatics;
+pub(crate) mod alchemy;
 mod announcement;
 pub(crate) mod axes;
 pub(crate) mod block_experience;

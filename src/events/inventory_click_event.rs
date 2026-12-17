@@ -1,28 +1,30 @@
 use std::sync::Arc;
 
-use pumpkin_plugin_api::events::{
-    EventHandler, EventPriority, EventRef, InventoryClickEvent, InventoryCloseEvent,
-};
+use pumpkin_plugin_api::common::ClickType;
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, InventoryClickEvent};
 use pumpkin_plugin_api::{Context, Screen, Server};
 
+use crate::skills::alchemy::{
+    self, INGREDIENT_SLOT, brewing_stand_container, can_accept_ingredient, fuel_slot_absorbs,
+    stand_tracker,
+};
 use crate::skills::forging::ForgingSessions;
 use crate::skills::forging::window::{ClickAction, SessionClickState, classify_click};
 use crate::skills::skill_manager::player_uuid;
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, sessions: Arc<ForgingSessions>) {
+const PLAYER_INVENTORY_START_SLOT: i16 = 5;
+const OFFHAND_SWAP_BUTTON: i32 = 40;
+
+pub(crate) fn register(context: &Context, forging_sessions: Arc<ForgingSessions>) {
     context.register_event_handler(
         ForgingInventoryClick {
-            sessions: Arc::clone(&sessions),
+            sessions: forging_sessions,
         },
         EventPriority::Normal,
         true,
     );
-    context.register_event_handler(
-        ForgingInventoryClose { sessions },
-        EventPriority::Normal,
-        true,
-    );
+    context.register_event_handler(BrewingInventoryClick, EventPriority::Normal, false);
 }
 
 struct ForgingInventoryClick {
@@ -110,17 +112,66 @@ impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
     }
 }
 
-struct ForgingInventoryClose {
-    sessions: Arc<ForgingSessions>,
-}
+struct BrewingInventoryClick;
 
-impl EventHandler<InventoryCloseEvent> for ForgingInventoryClose {
-    async fn handle(&self, server: Server, event: EventRef<'_, InventoryCloseEvent>) {
+impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
+    async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
         let Ok(data) = event.get() else {
             return;
         };
-        if data.window_type == Some(Screen::Generic9x3) {
-            self.sessions.close_for_player(&server, &data.player).await;
+        if data.cancelled || data.window_type != Some(Screen::BrewingStand) {
+            return;
+        }
+        let Some((world_name, pos)) = stand_tracker::get_open_stand(&data.player) else {
+            return;
+        };
+
+        let placed_ingredient = if data.raw_slot == INGREDIENT_SLOT as i16 {
+            match data.click_type {
+                ClickType::Left | ClickType::Right => match data.cursor.as_ref() {
+                    Some(stack) => alchemy::ingredient_id(stack).await.is_some(),
+                    None => false,
+                },
+                ClickType::NumberKey => {
+                    let swapped = if (0..9).contains(&data.hotbar_button) {
+                        data.player
+                            .get_inventory()
+                            .as_inventory()
+                            .get_item(data.hotbar_button as u32)
+                    } else if data.hotbar_button == OFFHAND_SWAP_BUTTON {
+                        data.player.get_inventory().get_off_hand()
+                    } else {
+                        None
+                    };
+                    match swapped.as_ref() {
+                        Some(stack) => alchemy::ingredient_id(stack).await.is_some(),
+                        None => false,
+                    }
+                }
+                _ => false,
+            }
+        } else if data.raw_slot >= PLAYER_INVENTORY_START_SLOT
+            && matches!(
+                data.click_type,
+                ClickType::ShiftLeft | ClickType::ShiftRight
+            )
+        {
+            if let Some(clicked) = data.clicked_item.as_ref()
+                && let Some(item_id) = alchemy::ingredient_id(clicked).await
+                && let Some(container) = brewing_stand_container(&server, &world_name, pos)
+            {
+                let absorbed_by_fuel = item_id == "blaze_powder"
+                    && fuel_slot_absorbs(&container, clicked.get_count().await).await;
+                !absorbed_by_fuel && can_accept_ingredient(&container, &item_id).await
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if placed_ingredient {
+            stand_tracker::record_owner_if_open(&data.player, &world_name, pos);
         }
     }
 }

@@ -14,6 +14,7 @@ All commands are registered in `src/commands.rs`.
 | `/unarmed` | `rummo:commands.unarmed` | everyone |
 | `/acrobatics` | `rummo:commands.acrobatics` | everyone |
 | `/forging` | `rummo:commands.forging` | everyone |
+| `/alchemy` | `rummo:commands.alchemy` | everyone |
 | `/rummo setexp <Player> <skill> <exp>` | `rummo:commands.setexp` | OP level 2 |
 | `/rummo setlevel <Player> <skill> <level>` | `rummo:commands.setlevel` | OP level 2 |
 | `/rummo addexp <Player> <skill> <exp>` | `rummo:commands.addexp` | OP level 2 |

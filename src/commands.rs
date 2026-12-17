@@ -28,6 +28,7 @@ const MACES_PERMISSION: &str = "rummo:commands.maces";
 const UNARMED_PERMISSION: &str = "rummo:commands.unarmed";
 const ACROBATICS_PERMISSION: &str = "rummo:commands.acrobatics";
 const FORGING_PERMISSION: &str = "rummo:commands.forging";
+const ALCHEMY_PERMISSION: &str = "rummo:commands.alchemy";
 
 fn admin_commands(max_level: u32) -> [EditSkill; 4] {
     [
@@ -79,6 +80,7 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Unarmed, UNARMED_PERMISSION),
     (SkillType::Acrobatics, ACROBATICS_PERMISSION),
     (SkillType::Forging, FORGING_PERMISSION),
+    (SkillType::Alchemy, ALCHEMY_PERMISSION),
 ];
 
 const BANNER: &str = r"
@@ -384,6 +386,7 @@ mod tests {
             SkillType::Unarmed,
             SkillType::Acrobatics,
             SkillType::Forging,
+            SkillType::Alchemy,
         ];
         // Compile-time check so adding a SkillType reminds us to register its command.
         for skill in all_skills {
@@ -396,7 +399,8 @@ mod tests {
                 | SkillType::Maces
                 | SkillType::Unarmed
                 | SkillType::Acrobatics
-                | SkillType::Forging => {}
+                | SkillType::Forging
+                | SkillType::Alchemy => {}
             }
             let permission = SKILL_COMMANDS
                 .iter()

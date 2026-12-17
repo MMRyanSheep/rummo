@@ -23,6 +23,7 @@ pub enum SkillType {
     Acrobatics,
     Woodcutting,
     Herbalism,
+    Alchemy,
 }
 
 impl SkillType {
@@ -37,6 +38,7 @@ impl SkillType {
             Self::Acrobatics => "acrobatics",
             Self::Woodcutting => "woodcutting",
             Self::Herbalism => "herbalism",
+            Self::Alchemy => "alchemy",
         }
     }
 
@@ -51,6 +53,7 @@ impl SkillType {
             "acrobatics" => Some(Self::Acrobatics),
             "woodcutting" => Some(Self::Woodcutting),
             "herbalism" => Some(Self::Herbalism),
+            "alchemy" => Some(Self::Alchemy),
             _ => None,
         }
     }
@@ -66,6 +69,7 @@ impl SkillType {
             Self::Acrobatics => "skill.acrobatics",
             Self::Woodcutting => "skill.woodcutting",
             Self::Herbalism => "skill.herbalism",
+            Self::Alchemy => "skill.alchemy",
         }
     }
 }
@@ -409,6 +413,12 @@ mod tests {
         );
         assert_eq!(SkillType::Herbalism.id(), "herbalism");
         assert_eq!(SkillType::Herbalism.name_key(), "skill.herbalism");
+        assert_eq!(
+            SkillType::from_id(SkillType::Alchemy.id()),
+            Some(SkillType::Alchemy)
+        );
+        assert_eq!(SkillType::Alchemy.id(), "alchemy");
+        assert_eq!(SkillType::Alchemy.name_key(), "skill.alchemy");
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 2005).unwrap();

@@ -8,6 +8,7 @@ file, follow [guides/add-config.md](guides/add-config.md).
 | File | Read by |
 | --- | --- |
 | `abilities.toml` | `src/abilities/ability_registry.rs` |
+| `alchemy.toml` | `src/skills/alchemy/config.rs` |
 | `announcements.toml` | `src/skills/announcement.rs` |
 | `bossbar.toml` | `src/ui/bossbar_manager.rs` |
 | `experience.toml` | `src/skills/experience.rs` |

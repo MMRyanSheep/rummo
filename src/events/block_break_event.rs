@@ -4,6 +4,7 @@ use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, E
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::woodcutting::tree_feller;
+use crate::skills::alchemy::stand_tracker;
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::herbalism;
 use crate::skills::mining::placed_ore_tracker;
@@ -25,10 +26,13 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         if data.cancelled {
             return;
         }
+        let id = placed_ore_tracker::block_id(&data.block);
+        if id == "brewing_stand" {
+            stand_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
+        }
         let Some(player) = data.player.as_ref() else {
             return;
         };
-        let id = placed_ore_tracker::block_id(&data.block);
         if let Some((skill, exp)) = self.experience.get(id) {
             match skill {
                 SkillType::Woodcutting => {

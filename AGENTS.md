@@ -60,6 +60,7 @@ Before you say a code change is done, the first four must all pass. Leave in-gam
 - If this commit is done by you (any AI), please add "Co-Authored-By: Your modelname <noreply@your company>" in commit message.
 - Do not make simple things complicated: If it's not obvious, it's not simple.
 - Copy the closest existing code: how it registers, handles errors and orders imports (std, external crates, then `crate`/`super`).
+- Keep one Pumpkin event type per file under `src/events/` (e.g. `brew_event.rs`, `inventory_open_event.rs`); put shared logic in `src/skills/<skill>/` instead of bundling multiple event types into a single event file.
 - Name magic numbers as constants (see `FLUSH_INTERVAL_TICKS`, `HIDE_AFTER`). Tick values are written as `20 * seconds`.
 - Keep changes as small as the task. No abstractions, traits, config options or feature flags for hypothetical future use; three similar lines are fine.
 - Keep simple conditions inline at the call site, even when formatting spans several lines. Do not create a helper that just wraps a readable `matches!`, comparison, or boolean expression.

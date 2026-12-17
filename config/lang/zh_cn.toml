@@ -11,6 +11,7 @@ forging = "锻造"
 acrobatics = "杂技"
 woodcutting = "伐木"
 herbalism = "草药学"
+alchemy = "炼金"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — 本级经验 {experience} / {required} XP"
 details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"
@@ -47,6 +48,7 @@ maces = "使用重锤攻击"
 unarmed = "空手攻击"
 acrobatics = "承受摔落伤害"
 forging = "在铁块处修复工具与武器"
+alchemy = "酿造药水"
 
 [skill_panel.sub_skill.super_breaker]
 description = "手持镐右键空气激活，大幅提升挖掘效率。"

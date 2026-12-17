@@ -29,9 +29,9 @@ How the plugin is put together. Read this first when a change crosses modules.
 
 An `Err` from any step stops the plugin from loading, so return one only when the plugin cannot work at all.
 
-`on_unload` clears the static state (active abilities, player index, Tree Feller claims, placed ores) and calls
-`SkillManager::shutdown`, which saves progress before it removes the boss bars. If you add static state that must not
-survive a reload, clear it here.
+`on_unload` clears the static state (active abilities, player index, Tree Feller claims, placed ores, brewing stand
+tracking) and calls `SkillManager::shutdown`, which saves progress before it removes the boss bars. If you add static
+state that must not survive a reload, clear it here.
 
 ## How a gain in experience flows
 
