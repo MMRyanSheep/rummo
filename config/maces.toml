@@ -1,0 +1,33 @@
+# Cripple: mace hits may inflict Slowness on targets that are not already slowed.
+# Chance from unlock_level: min(base_chance + (level - unlock_level) * chance_multiplier, max_chance).
+[cripple]
+# Minimum Maces level required to unlock Cripple. At least 1.
+unlock_level = 5
+# Activation chance at unlock_level, from 0.0 to 1.0.
+base_chance = 0.10
+# Additional activation chance gained per level above unlock_level (0.0 or higher).
+chance_multiplier = 0.0031
+# Maximum activation chance cap, from base_chance to 1.0.
+max_chance = 0.33
+# Slowness duration against players, in ticks (20 ticks = 1 second). At least 1.
+pvp_duration_ticks = 20
+# Slowness amplifier against players (0 = Slowness I, 1 = Slowness II).
+pvp_amplifier = 1
+# Slowness duration against non-player living entities, in ticks (20 ticks = 1 second). At least 1.
+pve_duration_ticks = 30
+# Slowness amplifier against non-player living entities (2 = Slowness III).
+pve_amplifier = 2
+
+# Crush: mace hits deal flat bonus damage.
+# Bonus from unlock_level: min(base_damage + (level - unlock_level) * damage_multiplier, max_damage).
+[crush]
+# Minimum Maces level required to unlock Crush. At least 1.
+unlock_level = 10
+# Flat bonus damage (HP) at unlock_level (0.0 or higher).
+base_damage = 1.5
+# Additional flat bonus damage (HP) gained per level above unlock_level (0.0 or higher).
+damage_multiplier = 0.0375
+# Maximum flat bonus damage cap (HP), at least base_damage.
+max_damage = 4.5
+# Multiplier applied to Crush bonus damage against players (0.0 or higher).
+pvp_multiplier = 0.5

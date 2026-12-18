@@ -48,7 +48,7 @@ may lag behind.
 | Herbalism | Breaking or harvesting plants and mature crops in `herbalism_experience.toml` | None | `herbalism/mod.rs` |
 | Axes | Melee damage with an axe | Critical hits; wear on a player's armor | `axes/effects.rs`, `axes/armor.rs` |
 | Swords | Melee damage with a sword | Bonus damage; counter and rupture (`swords.toml`) | `swords/` |
-| Maces | Melee and smash damage with a mace (capped at 100 damage; excludes self-hits and armor stands) | None | `maces/mod.rs` |
+| Maces | Melee and smash damage with a mace (capped at 100 damage; excludes self-hits and armor stands) | Cripple (Slowness) and Crush (flat bonus damage with PvP multiplier) (`maces.toml`) | `maces/` |
 | Spears | Melee and spear damage with a spear (capped at 100 damage; excludes self-hits and armor stands) | None | `spears/mod.rs` |
 | Unarmed | Melee damage with an empty hand | Bonus damage; disarming players | `unarmed/effects.rs`, `unarmed/disarm.rs` |
 | Acrobatics | Taking fall damage | Less fall damage; dodging attacks and projectiles | `acrobatics/mod.rs` |
@@ -63,5 +63,6 @@ Behaviour that is not obvious from the code of a single file:
 - **Counter** is rolled for the defender, for hits by players and mobs alike. Reflected damage is dealt as Thorns, which
   has no attacker and so cannot be countered again.
 - **Rupture** ticks every game tick, refreshes instead of stacking, and never takes a player below 1 health.
+- **Cripple** skips targets that already have Slowness and currently passes full attack strength (`1.0`) because `pumpkin-plugin-api` does not yet expose player attack cooldown progress.
 - **Dodging** only applies to the damage types in `is_dodgeable`. Damage such as `/kill` or the void must always land.
 - **Brewing stands** track the last player who manually placed a vanilla ingredient into slot 3 (`alchemy/stand_tracker.rs`). Ownership is kept in memory only (30-minute TTL, refreshed while ingredients remain) and cleared when the last ingredient is consumed or the stand is broken.

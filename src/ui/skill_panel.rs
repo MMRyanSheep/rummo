@@ -11,6 +11,8 @@ use crate::i18n::Messages;
 use crate::skills::acrobatics;
 use crate::skills::axes;
 use crate::skills::forging::repair;
+use crate::skills::maces;
+use crate::skills::maces::config::MacesConfig;
 use crate::skills::mining::MiningEffects;
 use crate::skills::mining::drop_multiplier_service::DropProbabilities;
 use crate::skills::skill_manager::{SkillInfo, SkillType};
@@ -29,6 +31,7 @@ const HEADER_BORDER: &str = "[]=====[]";
 pub(crate) struct SkillPanelContext {
     pub(crate) mining_effects: Arc<MiningEffects>,
     pub(crate) swords_config: SwordsConfig,
+    pub(crate) maces_config: MacesConfig,
     pub(crate) ability_registry: Arc<AbilityRegistry>,
 }
 
@@ -459,11 +462,10 @@ fn skill_sections(
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
-        SkillType::Herbalism | SkillType::Maces | SkillType::Spears | SkillType::Alchemy => {
-            (Vec::new(), Vec::new())
-        }
+        SkillType::Herbalism | SkillType::Spears | SkillType::Alchemy => (Vec::new(), Vec::new()),
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
+        SkillType::Maces => maces_sections(messages, level, &context.maces_config),
         SkillType::Unarmed => unarmed_sections(messages, level, &context.ability_registry),
         SkillType::Acrobatics => acrobatics_sections(messages, level),
         SkillType::Forging => forging_sections(messages, level),
@@ -683,6 +685,78 @@ fn swords_sections(
     (sub_skills, stats)
 }
 
+fn maces_sections(
+    messages: &Messages,
+    level: u32,
+    config: &MacesConfig,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let cripple_sub_skill = if level < config.cripple.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.cripple.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.cripple.name",
+            "skill_panel.sub_skill.cripple.description",
+        )
+    };
+    let crush_sub_skill = if level < config.crush.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.crush.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.crush.name",
+            "skill_panel.sub_skill.crush.description",
+        )
+    };
+    let sub_skills = vec![cripple_sub_skill, crush_sub_skill];
+
+    let pvp_level = format_effect_level(config.cripple.pvp_amplifier);
+    let pve_level = format_effect_level(config.cripple.pve_amplifier);
+    let pvp_duration = format_ticks_as_seconds(config.cripple.pvp_duration_ticks);
+    let pve_duration = format_ticks_as_seconds(config.cripple.pve_duration_ticks);
+    let pvp_bonus = format!(
+        "{:.2}",
+        maces::crush::bonus_damage(&config.crush, level, true)
+    );
+    let pve_bonus = format!(
+        "{:.2}",
+        maces::crush::bonus_damage(&config.crush, level, false)
+    );
+    let stats = vec![
+        stat_kv(
+            messages,
+            "skill_panel.stat.cripple_chance",
+            format_percent(maces::cripple::base_chance(&config.cripple, level) * PERCENT_SCALE),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.cripple_effect",
+            messages.format(
+                "skill_panel.stat.cripple_effect_value",
+                &[
+                    ("pvp_level", &pvp_level),
+                    ("pvp_duration", &pvp_duration),
+                    ("pve_level", &pve_level),
+                    ("pve_duration", &pve_duration),
+                ],
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.crush_bonus_damage",
+            messages.format(
+                "skill_panel.stat.crush_bonus_damage_value",
+                &[("pvp", &pvp_bonus), ("pve", &pve_bonus)],
+            ),
+        ),
+    ];
+    (sub_skills, stats)
+}
+
 fn unarmed_sections(
     messages: &Messages,
     level: u32,
@@ -892,6 +966,17 @@ fn format_ticks_as_seconds(ticks: u32) -> String {
     }
 }
 
+fn format_effect_level(amplifier: u8) -> String {
+    match amplifier {
+        0 => "I".to_owned(),
+        1 => "II".to_owned(),
+        2 => "III".to_owned(),
+        3 => "IV".to_owned(),
+        4 => "V".to_owned(),
+        _ => (u16::from(amplifier) + 1).to_string(),
+    }
+}
+
 const fn xp_gain_key(skill: SkillType) -> &'static str {
     match skill {
         SkillType::Mining => "skill_panel.xp_gain.mining",
@@ -975,12 +1060,14 @@ mod tests {
         fs::create_dir(&directory).unwrap();
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
+        let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
         let ability_registry =
             Arc::new(AbilityRegistry::load(&directory.join("abilities.toml")).unwrap());
         fs::remove_dir_all(&directory).unwrap();
         SkillPanelContext {
             mining_effects,
             swords_config,
+            maces_config,
             ability_registry,
         }
     }
@@ -1238,7 +1325,7 @@ mod tests {
     }
 
     #[test]
-    fn omits_empty_sections_for_herbalism_and_maces() {
+    fn omits_empty_sections_for_passive_free_skills() {
         let context = test_context();
         let en = Messages::bundled("en_us");
 
@@ -1248,7 +1335,6 @@ mod tests {
                 "Herbalism",
                 "Harvesting Plants & Crops",
             ),
-            (SkillType::Maces, "Maces", "Attacking with Maces"),
             (SkillType::Spears, "Spears", "Attacking with Spears"),
             (SkillType::Alchemy, "Alchemy", "Brewing Potions"),
         ] {
@@ -1265,6 +1351,92 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn renders_maces_panel_and_stats_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        // Level 1: both Cripple (unlock 5) and Crush (unlock 10) are locked.
+        let lv1 = build_skill_panel(
+            &en,
+            SkillType::Maces,
+            skill_info(SkillType::Maces, 1, 0, Some(1040)),
+            &context,
+        );
+        assert!(plain_lines(&lv1).contains(&"@??? @???".to_owned()));
+        assert!(plain_lines(&lv1).contains(&"Cripple Chance: 0.00%".to_owned()));
+        assert!(
+            plain_lines(&lv1).contains(&"Crush Bonus Damage: +0.00 (PvP) / +0.00 (PvE)".to_owned())
+        );
+        let lv1_groups = hover_groups(&lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[0].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 5"]
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[1].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
+        );
+
+        // Level 50: Cripple = 0.10 + 45 * 0.0031 = 23.95%, Crush = 1.5 + 40 * 0.0375 = 3.00 (1.50 PvP).
+        let lv50 = build_skill_panel(
+            &en,
+            SkillType::Maces,
+            skill_info(SkillType::Maces, 50, 200, Some(2000)),
+            &context,
+        );
+        assert!(plain_lines(&lv50).contains(&"@Cripple @Crush".to_owned()));
+        assert!(plain_lines(&lv50).contains(&"Cripple Chance: 23.95%".to_owned()));
+        assert!(plain_lines(&lv50).contains(
+            &"Cripple Effect: Slowness II (1s PvP) / Slowness III (1.5s PvE)".to_owned()
+        ));
+        assert!(
+            plain_lines(&lv50)
+                .contains(&"Crush Bonus Damage: +1.50 (PvP) / +3.00 (PvE)".to_owned())
+        );
+        let lv50_groups = hover_groups(&lv50);
+        assert_eq!(
+            lv50_groups[0].0[1],
+            StyledSpan::colored("Cripple", NamedColor::DarkAqua)
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv50_groups[0].1),
+            vec![
+                "Cripple",
+                "Passive",
+                "Description:",
+                "Chance on mace hits to inflict Slowness on targets not already slowed.",
+            ]
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv50_groups[1].1),
+            vec![
+                "Crush",
+                "Passive",
+                "Description:",
+                "Adds flat bonus damage to mace hits, scaling with level and PvP multiplier.",
+            ]
+        );
+
+        // Level 90: both Cripple (33.00%) and Crush (+2.25 PvP / +4.50 PvE) are at their configured caps.
+        let lv90_zh = build_skill_panel(
+            &zh,
+            SkillType::Maces,
+            skill_info(SkillType::Maces, 90, 0, Some(3000)),
+            &context,
+        );
+        assert!(plain_lines(&lv90_zh).contains(&"@致残 @粉碎".to_owned()));
+        assert!(plain_lines(&lv90_zh).contains(&"致残概率: 33.00%".to_owned()));
+        assert!(
+            plain_lines(&lv90_zh)
+                .contains(&"致残效果: 缓慢 II（1s PvP）/ 缓慢 III（1.5s PvE）".to_owned())
+        );
+        assert!(
+            plain_lines(&lv90_zh).contains(&"粉碎额外伤害: +2.25 (PvP) / +4.50 (PvE)".to_owned())
+        );
     }
 
     #[test]

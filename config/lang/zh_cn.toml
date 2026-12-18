@@ -90,6 +90,14 @@ description = "手持剑受到近战攻击时有概率完全抵消伤害，并�
 name = "流血"
 description = "使用剑攻击玩家时有概率使其进入流血状态，持续损失生命值。"
 
+[skill_panel.sub_skill.cripple]
+name = "致残"
+description = "重锤命中时有概率对未处于缓慢状态的目标施加缓慢效果。"
+
+[skill_panel.sub_skill.crush]
+name = "粉碎"
+description = "为重锤攻击附加随等级成长的固定额外伤害，并对玩家应用 PvP 倍率。"
+
 [skill_panel.sub_skill.berserk]
 description = "空手右键空气激活，空手伤害提升至 1.5 倍、破坏速度翻倍，潜行右键可使砖块开裂。"
 
@@ -134,6 +142,11 @@ counter_reflect_chance = "反击反弹概率"
 rupture_chance = "流血触发概率"
 rupture_effect = "流血效果"
 rupture_effect_value = "{damage} 伤害 / {duration}"
+cripple_chance = "致残概率"
+cripple_effect = "致残效果"
+cripple_effect_value = "缓慢 {pvp_level}（{pvp_duration} PvP）/ 缓慢 {pve_level}（{pve_duration} PvE）"
+crush_bonus_damage = "粉碎额外伤害"
+crush_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
 unarmed_bonus_damage = "空手伤害加成"
 disarm_chance = "缴械概率"
 roll_reduction = "摔落减伤"

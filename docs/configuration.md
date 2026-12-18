@@ -13,6 +13,7 @@ file, follow [guides/add-config.md](guides/add-config.md).
 | `bossbar.toml` | `src/ui/bossbar_manager.rs` |
 | `experience.toml` | `src/skills/experience.rs` |
 | `language.toml`, `lang/*.toml` | `src/i18n.rs` |
+| `maces.toml` | `src/skills/maces/config.rs` |
 | `mining.toml` | `src/skills/mining/effects.rs` |
 | `mining_experience.toml`, `woodcutting_experience.toml`, `herbalism_experience.toml` | `src/skills/block_experience.rs` |
 | `swords.toml` | `src/skills/swords/config.rs` |

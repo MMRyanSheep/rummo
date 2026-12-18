@@ -90,6 +90,14 @@ description = "Chance to negate incoming melee hits while holding a sword and re
 name = "Rupture"
 description = "Chance to inflict bleeding on players hit with a sword."
 
+[skill_panel.sub_skill.cripple]
+name = "Cripple"
+description = "Chance on mace hits to inflict Slowness on targets not already slowed."
+
+[skill_panel.sub_skill.crush]
+name = "Crush"
+description = "Adds flat bonus damage to mace hits, scaling with level and PvP multiplier."
+
 [skill_panel.sub_skill.berserk]
 description = "Increases unarmed damage by 1.5x, doubles block break speed, and cracks bricks while sneaking."
 
@@ -134,6 +142,11 @@ counter_reflect_chance = "Counter Reflect Chance"
 rupture_chance = "Rupture Chance"
 rupture_effect = "Rupture Effect"
 rupture_effect_value = "{damage} DMG / {duration}"
+cripple_chance = "Cripple Chance"
+cripple_effect = "Cripple Effect"
+cripple_effect_value = "Slowness {pvp_level} ({pvp_duration} PvP) / Slowness {pve_level} ({pve_duration} PvE)"
+crush_bonus_damage = "Crush Bonus Damage"
+crush_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
 unarmed_bonus_damage = "Bonus Damage"
 disarm_chance = "Disarm Chance"
 roll_reduction = "Fall Damage Reduction"

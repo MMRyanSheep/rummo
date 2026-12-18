@@ -1,3 +1,7 @@
+pub(crate) mod config;
+pub(crate) mod cripple;
+pub(crate) mod crush;
+
 use crate::vanilla_key;
 
 /// Maximum per-hit damage counted toward Maces experience.

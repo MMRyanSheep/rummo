@@ -8,6 +8,7 @@ use super::player_index;
 use crate::abilities::unarmed::berserk;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
+use crate::skills::maces::config::MacesConfig;
 use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::skills::spears::{self, is_spear};
@@ -18,12 +19,13 @@ use crate::skills::unarmed;
 use crate::vanilla_key;
 
 const SPEAR_EXPRIENCE_MULTIPLIER: f64 = 5.4;
-pub(crate) fn register(context: &Context, swords: SwordsConfig) {
-    context.register_event_handler(CombatAttack { swords }, EventPriority::Normal, true);
+pub(crate) fn register(context: &Context, swords: SwordsConfig, maces: MacesConfig) {
+    context.register_event_handler(CombatAttack { swords, maces }, EventPriority::Normal, true);
 }
 
 struct CombatAttack {
     swords: SwordsConfig,
+    maces: MacesConfig,
 }
 
 impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
@@ -72,16 +74,29 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         };
 
         let target_is_player = defender.is_some();
+        let target_living = if matches!(skill, SkillType::Maces | SkillType::Spears)
+            && data.damager_id != data.entity_id
+            && !target_is_player
+        {
+            data.target_world
+                .get_entity_by_id(data.entity_id)
+                .filter(|entity| entity.get_type() != EntityType::ArmorStand)
+                .and_then(|entity| entity.as_living())
+        } else {
+            None
+        };
+        let valid_living_target =
+            data.damager_id != data.entity_id && (target_is_player || target_living.is_some());
         let experience = match skill {
             SkillType::Maces => {
-                if is_valid_living_target(&data, target_is_player) {
+                if valid_living_target {
                     maces::experience_for_damage(data.damage, target_is_player)
                 } else {
                     0
                 }
             }
             SkillType::Spears => {
-                if is_valid_living_target(&data, target_is_player) {
+                if valid_living_target {
                     spears::experience_for_damage(data.damage, target_is_player)
                 } else {
                     0
@@ -129,6 +144,38 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
                 }
             },
+            SkillType::Maces if valid_living_target => {
+                match SkillManager::get_skill(&attacker, SkillType::Maces) {
+                    Ok(skill) => {
+                        data.damage = maces::crush::add_bonus_damage(
+                            &self.maces.crush,
+                            data.damage,
+                            skill.level,
+                            target_is_player,
+                        );
+                        if let Some(target) = defender.as_ref() {
+                            maces::cripple::try_cripple_player(
+                                &self.maces.cripple,
+                                target,
+                                skill.level,
+                                maces::cripple::FULL_ATTACK_STRENGTH,
+                            )
+                            .await;
+                        } else if let Some(target) = target_living.as_ref() {
+                            maces::cripple::try_cripple_living(
+                                &self.maces.cripple,
+                                target,
+                                skill.level,
+                                maces::cripple::FULL_ATTACK_STRENGTH,
+                            )
+                            .await;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(attacker_id = data.damager_id, %error, "Failed to read maces level");
+                    }
+                }
+            }
             SkillType::Maces
             | SkillType::Spears
             | SkillType::Mining
@@ -190,17 +237,6 @@ fn resolve_attack_skill(
         Some(id) if is_spear(id) => Some(SkillType::Spears),
         _ => None,
     }
-}
-
-fn is_valid_living_target(data: &EntityDamageByEntityEvent, target_is_player: bool) -> bool {
-    data.damager_id != data.entity_id
-        && (target_is_player
-            || data
-                .target_world
-                .get_entity_by_id(data.entity_id)
-                .is_some_and(|entity| {
-                    entity.is_living() && entity.get_type() != EntityType::ArmorStand
-                }))
 }
 
 /// Rolls the defender's counter attack, which needs a sword in the main hand.
