@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use pumpkin_plugin_api::Result;
-use redb::{Database, ReadableDatabase, TableDefinition};
+use redb::{Database, Durability, ReadableDatabase, TableDefinition};
 
 use crate::skills::skill_manager::SkillType;
 
@@ -56,17 +56,25 @@ impl SkillDatabase {
         Ok(skills)
     }
 
+    /// Commits rows without `fsync` to avoid stalling server ticks during periodic autosave.
     pub(super) fn commit(&self, rows: &SkillRows) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
-        self.write_rows(rows)
+        self.write_rows(rows, Durability::None)
             .map_err(|error| format!("Cannot save {}: {error}", self.path.display()))
     }
 
-    fn write_rows(&self, rows: &SkillRows) -> Result<(), redb::Error> {
-        let transaction = self.database.begin_write()?;
-        {
+    /// Durably commits remaining rows and flushes earlier non-durable commits to disk on shutdown.
+    pub(super) fn commit_durable(&self, rows: &SkillRows) -> Result<()> {
+        self.write_rows(rows, Durability::Immediate)
+            .map_err(|error| format!("Cannot save {}: {error}", self.path.display()))
+    }
+
+    fn write_rows(&self, rows: &SkillRows, durability: Durability) -> Result<(), redb::Error> {
+        let mut transaction = self.database.begin_write()?;
+        transaction.set_durability(durability)?;
+        if !rows.is_empty() {
             let mut table = transaction.open_table(SKILLS)?;
             for (&uuid, skills) in rows {
                 for (&skill_type, progress) in skills {

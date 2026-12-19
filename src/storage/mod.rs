@@ -146,7 +146,7 @@ impl SkillStorage {
     pub(crate) fn shutdown(&self) -> Result<()> {
         // Pumpkin drains guest callbacks before invoking on_unload.
         let pending = self.cache.lock().expect("skill cache lock").take_pending();
-        self.database.commit(&pending)
+        self.database.commit_durable(&pending)
     }
 
     #[cfg(test)]
@@ -287,6 +287,8 @@ mod tests {
         storage.update(key, |_| second).unwrap();
         storage.flush_pending().unwrap();
         assert_eq!(storage.persisted_progress(key).unwrap(), second);
+        // Shutdown durably flushes earlier non-durable commits even with no pending rows left.
+        storage.shutdown().unwrap();
         drop(storage);
 
         let reopened = SkillStorage::open(&directory).unwrap();

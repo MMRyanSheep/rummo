@@ -30,9 +30,12 @@ Database reads can yield, so another callback may fill the cache during a load. 
 ## Saving
 
 `SkillDatabase` opens `skills.redb` once during `SkillManager::initialize` and keeps the `redb::Database` handle open for
-the plugin's lifetime so reads and flushes do not pay per-operation open/close and extra `fsync` overhead.
+the plugin's lifetime so reads and flushes do not pay per-operation open/close overhead.
 
 Autosave runs every `FLUSH_INTERVAL_TICKS` (30 seconds). `begin_flush` takes the pending rows and prevents a second flush
-from starting. If the commit fails, `finish_flush` puts the rows back without overwriting newer values. `shutdown` writes
-whatever is pending and drops the storage handle so redb closes cleanly when the plugin unloads. A server crash can
-therefore lose up to one autosave interval.
+from starting. Periodic flushes commit with `Durability::None` (no `fsync`) to avoid blocking server ticks while still
+making evicted offline players readable from redb. If a commit fails, `finish_flush` puts the rows back without
+overwriting newer values. `shutdown` commits any remaining pending rows with `Durability::Immediate` (flushing earlier
+non-durable commits to disk even when no new rows are pending) and drops the storage handle so redb closes cleanly when
+the plugin unloads. Normal shutdown loses no progress, while an abrupt server crash or power loss can lose uncommitted
+durability changes made since startup.
