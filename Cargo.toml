@@ -1,9 +1,9 @@
 [package]
 name = "rummo"
-version = "0.1.0"
+version = "0.1.0-01a"
 edition = "2024"
 authors = ["RyanSheep"]
-description = "A Pumpkin plugin."
+description = "Giving minecraft a mmo experience."
 license = "MIT"
 
 [workspace]
@@ -34,3 +34,15 @@ lto = true
 codegen-units = 1    
 panic = "abort"      
 strip = true
+
+[lints.clippy]
+await_holding_lock = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"

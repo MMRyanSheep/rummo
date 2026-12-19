@@ -7,35 +7,15 @@ reviews:
   path_instructions:
     - path: "src/**/*.rs"
       instructions: |
-        This plugin targets Pumpkin's WIT `pumpkin:plugin@0.2.0` (`pumpkin-plugin-api` 0.3.x) on single-threaded `wasm32-wasip3` (Rust 1.100+, Edition 2024; `if let ... && ...` let-chains are valid syntax).
-        Review discipline (avoid hallucinations and false positives):
-        - Never suggest or assume Pumpkin host methods, WIT event fields, or crate features that are not verified in this repo or WIT `pumpkin:plugin@0.2.0`.
-        - Only report concrete, actionable bugs introduced or left broken in the diff. Do not raise theoretical host-side concurrent-mutation races or mid-host-call crash scenarios when WIT `0.2.0` provides no transactional or compare-and-swap primitive to prevent them.
-        - Do not suggest Tokio, Rayon, threads, blocking sleeps, new Cargo dependencies, `pumpkin-plugin-api` bumps, `redb` table/key/skill-ID format changes (including recovery WAL/journals), or speculative abstractions.
-        - `Mutex::lock().expect("<name> lock")` is the project convention for mutex poisoning (not a forbidden `unwrap`/`expect`), as long as guards are released before `.await` and host/filesystem I/O.
-        - Do not suggest `play_sound` enum calls where the code uses `play_custom_sound` by string name (Pumpkin's host traps on `play_sound` enum values).
-        WIT `pumpkin:plugin@0.2.0` API boundaries (do not suggest nonexistent APIs):
-        - `ItemStack` reads/writes (`get_registry_key`, `get_count`, `set_count`, `with_count`, `clone`, `is_similar`, `get_components`, `set_component`) and `World`/`Inventory`/`PlayerInventory`/`Gui` mutations (`set_block_state`, `set_item`, `remove_item`, `set_all_items`, `set_helmet`, `open_gui`, `close_inventory`) are all `async func`; do not flag `.await` on them as unnecessary or suggest nonexistent sync variants.
-        - `world` has no atomic compare-and-swap block write (`set_block_state_if` / expected-state check). Do not suggest replacing `world.set_block_state` with `chunk.set_block_state`, which omits `BlockFlags` neighbor and client-listener notifications.
-        - `inventory` and `player-inventory` have no atomic compare-and-swap slot write, conditional remove (`remove_item_if`), conditional set-if-empty, or atomic slot-to-slot move.
-        - `InventoryClickEvent` and `InventoryCloseEvent` only expose `player` and `window_type` (no window/sync ID, title, or inventory handle).
-        - `Player` only exposes `has_open_inventory() -> bool` (no open-inventory getter or screen identity), and `Gui` exposes no close callback or viewer list.
-        - `BlockDropItemEvent` has no originating break-event ID.
-        Host ordering guarantees verified in Pumpkin:
-        - `fire_blocking` awaits BOTH blocking and non-blocking (`blocking = false`) handlers before returning; therefore `BlockBreakEvent` handlers finish completely before `drop_loot` fires `BlockDropItemEvent`.
-        - `open_handled_screen_direct` synchronously closes any previous screen (`fire_blocking(InventoryCloseEvent)`) before installing the new screen.
-    - path: "src/events/block_drop_item_event.rs"
-      instructions: |
-        Do not suggest re-queuing `PENDING_DROPS` if `event.set(data)` fails; re-queuing would attach old drops to an unrelated future block break at the same position.
-    - path: "src/skills/axes/armor.rs"
-      instructions: |
-        Do not suggest replacing custom durability calculation with `Player::damage_item_in_slot`; `damage_item_in_slot` applies Unbreaking and vanilla damage/break events, changing the intended Axes armor-wear mechanics.
-    - path: "src/skills/unarmed/disarm.rs"
-      instructions: |
-        Do not suggest `Inventory::add_item` or `PlayerInventory::give_item` as the primary placement path for disarmed items; vanilla insertion fills hotbar slots first and would return the item to the target's hotbar instead of storage slots `9..36`.
+        Targets Rust 1.100+ (Edition 2024; `if let ... && ...` let-chains are valid) on single-threaded `wasm32-wasip3` (`pumpkin-plugin-api` 0.3.x, WIT `pumpkin:plugin@0.2.0`). Follow `AGENTS.md` and `docs/pumpkin-api.md` as the source of truth for host boundaries and deliberate workarounds.
+        Review discipline:
+        - Never suggest unverified Pumpkin host methods, WIT fields, crate features, Tokio/Rayon/threads, new dependencies, `redb` schema changes, or speculative abstractions.
+        - Only report concrete, actionable bugs introduced or worsened by the diff. Do not raise theoretical host-side concurrent-mutation races or mid-host-call crashes where WIT `0.2.0` provides no atomic CAS or transaction primitive.
+        - For late drops, same-position reordering, or interrupted GUI replacement, require a reachable sequence; an `.await` point alone proves neither callback cancellation nor event reordering.
+        - `Mutex::lock().expect("<name> lock")` is the project convention for mutex poisoning (enforced by unit tests), not a forbidden `expect`.
     - path: "config/**/*.toml"
       instructions: |
-        Keep `config/lang/en_us.toml` and `config/lang/zh_cn.toml` aligned on keys and placeholders. Installed configs that fail to parse or validate are backed up as `.bak` and replaced with the bundled defaults (`src/config.rs`), so flag new required fields that lack backward-compatible handling: they would reset server owners' settings.
+        Flag new required fields lacking backward-compatible defaults (`#[serde(default)]` or merge) and newly destructive writes: invalid configs are backed up as `.bak` and reset to defaults (`src/config.rs`).
 
 knowledge_base:
   learnings:
@@ -44,4 +24,4 @@ knowledge_base:
     enabled: true
     filePatterns:
       - "AGENTS.md"
-      - "docs/**/*.md"
+      - "docs/pumpkin-api.md"

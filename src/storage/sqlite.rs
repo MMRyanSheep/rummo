@@ -89,3 +89,14 @@ impl SkillDatabase {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use redb::TableHandle;
+
+    #[test]
+    fn redb_skills_table_name_remains_backwards_compatible() {
+        assert_eq!(SKILLS.name(), "skills");
+    }
+}

@@ -1,60 +1,30 @@
-# Pumpkin plugin API
+# Pumpkin Host Pitfalls & Deliberate Workarounds
 
-Host behaviour that is easy to get wrong. It applies to the version in `Cargo.lock` (`pumpkin-plugin-api` 0.3.x, WIT
-`pumpkin:plugin@0.2.0`).
+Applies to `pumpkin-plugin-api` 0.3.x (WIT `pumpkin:plugin@0.2.0`) on single-threaded `wasm32-wasip3`. Check exact signatures in the Cargo registry source for the `Cargo.lock` version.
 
-## Finding signatures
+## Yielding and Revalidation
 
-Use the crate docs or the Cargo registry source for the exact version in `Cargo.lock`. Pumpkin's main branch can expose a
-different API. Never assume that a host method or event field exists.
+Callbacks interleave across `.await` **and** synchronous host/redb/filesystem calls (Clippy catches `.await` holding a `Mutex`, not sync host/FS calls).
 
-## Yielding and locks
+- Release `Mutex` guards before any host or filesystem call.
+- Revalidate state afterward (players may disconnect/reconnect, blocks may change, newer tasks may supersede yours). Reconnecting assigns a new entity ID to the same UUID; compare both to verify the same session.
 
-The plugin is single-threaded Wasm, but other callbacks can run while a host call or a filesystem operation is in
-progress. That includes calls without `.await`, such as `schedule_delayed_task` and redb reads. Therefore:
+## WIT & Host Boundaries
 
-- **Release `Mutex` guards first.** Take what you need out of the lock in its own statement or block, then call the host.
-- **Revalidate afterwards.** The player may have left, the block may have changed, or a newer task may have replaced
-  yours. Existing patterns:
+- **Async host methods:** `ItemStack` reads/writes and `World`/`Inventory`/`PlayerInventory`/`Gui` mutations are `async func` in WIT `0.2.0`; there are no sync equivalents.
+- **No atomic CAS:** `World`, `Inventory`, and `PlayerInventory` have no compare-and-swap or conditional move/remove. Use a single `set_all_items` for multi-slot updates.
+- **Events:**
+  - `EventRef::set(data)` only takes effect when registered with `blocking = true`.
+  - `fire_blocking` awaits both blocking and non-blocking handlers before returning, so `BlockBreakEvent` always finishes before `BlockDropItemEvent`, and `open_handled_screen_direct` fires `InventoryCloseEvent` before opening the new screen.
+  - `BlockDropItemEvent` has no originating break-event ID; `InventoryClickEvent`/`InventoryCloseEvent` only expose `player` and `window_type` (no window ID or handle); `Player` only exposes `has_open_inventory() -> bool`; `Gui` has no close callback or viewer list.
+  - `EntityDamageByEntityEvent::cause` is the host's `Debug` string (recheck on Pumpkin upgrades).
+- **Items & attributes:** Component reads return overrides only (unmodified tools lack `MaxDamage`; fall back to vanilla). Attribute modifiers persist on the player across disconnects; give each effect a unique ID and strip stale ones on join.
+- **Commands:** Pumpkin attaches a permission node to the root command only; staff subcommands must check their own node and OP level in `can_execute`.
 
-| Pattern | Example |
-| --- | --- |
-| Generation counter: ignore a task that has been superseded | `ability_lifecycle_service.rs`, `bossbar_scheduler.rs` |
-| Merge with whatever was cached while loading | `storage/mod.rs`, `storage/cache.rs` |
-| Claim an item before awaiting, release it in `Drop` | `BlockClaimGuard` in `tree_feller.rs` |
-| Compare with the current value before writing | `wear_player_armor` in `axes/armor.rs` |
+## Deliberate Non-Vanilla Workarounds
 
-Reconnecting gives a player a new entity ID under the same UUID. To check that a `Player` is still the same session,
-compare both (`is_same_online_player` in `forging/window.rs`).
+Do not "simplify" these to vanilla host helpers:
 
-## Scheduling
-
-Use `schedule_repeating_task` for periodic work and `schedule_delayed_task` for a deadline. One second is 20 ticks.
-
-## Events
-
-- `EventRef::get()` reads the event and `set(data)` writes it back. Edits only take effect in handlers registered with
-  `blocking = true`.
-- The host waits for blocking and non-blocking handlers alike. All `BlockBreakEvent` handlers therefore finish before
-  the matching `BlockDropItemEvent` fires.
-- `BlockDropItemEvent` does not identify the break that caused it.
-- `EntityDamageByEntityEvent::cause` is the host's `Debug` output, which `attact_event.rs` matches as text. Recheck it
-  when upgrading Pumpkin.
-- Inventory click and close events do not identify the window beyond its screen type.
-
-## Worlds, items and inventories
-
-- There is no compare-and-swap for blocks or slots. To change several slots together, use a single `set_all_items`.
-- Use `world.set_block_state`, not the method on `chunk`, which skips neighbour updates and client notifications.
-- Component reads return overrides only. An unmodified tool has no `MaxDamage`, so fall back to the vanilla value.
-- Play sounds with `play_custom_sound` and a name. The host traps on every `play_sound` enum value.
-- Attribute modifiers are saved with the player. Give each effect its own ID, and remove stale ones on join.
-
-## Deliberate choices
-
-These look like candidates for a simpler API, but the simpler API behaves differently:
-
-- `axes/armor.rs` computes durability itself. `Player::damage_item_in_slot` would also apply Unbreaking and the vanilla
-  break events.
-- `unarmed/disarm.rs` writes to storage slots `9..36` directly. `give_item` fills the hotbar first, which would hand the
-  item straight back; it is only the last resort against losing the item.
+- `src/skills/axes/armor.rs`: computes durability manually; `Player::damage_item_in_slot` applies Unbreaking and vanilla break events.
+- `src/skills/unarmed/disarm.rs`: writes directly to storage slots `9..36`; `Inventory::add_item` / `PlayerInventory::give_item` fills the hotbar first (handing the weapon back).
+- `src/events/block_drop_item_event.rs`: never re-queues `PENDING_DROPS` on `event.set(data)` failure (would attach old drops to an unrelated future break at the same position).

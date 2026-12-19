@@ -1,0 +1,18 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "Blocking sleeps stall the single-threaded Wasm runtime; use pumpkin_plugin_api::scheduler." },
+    { path = "std::thread::spawn", reason = "Threads are unsupported in single-threaded Wasm; use pumpkin_plugin_api::scheduler." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::player::Player::play_sound", reason = "Pumpkin traps on Sound enum values; use play_custom_sound with a sound name." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::player::Player::play_sound_at", reason = "Pumpkin traps on Sound enum values; use play_custom_sound with a sound name." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::player::Player::play_sound_at_with_seed", reason = "Pumpkin traps on Sound enum values; use play_custom_sound with a sound name." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::world::World::play_sound", reason = "Pumpkin traps on Sound enum values; use play_custom_sound with a sound name." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::world::World::play_sound_with_seed", reason = "Pumpkin traps on Sound enum values; use play_custom_sound with a sound name." },
+    { path = "pumpkin_plugin_api::wit::pumpkin::plugin::world::Chunk::set_block_state", reason = "Chunk::set_block_state skips neighbor updates and client notifications; use World::set_block_state." },
+]
+
+disallowed-types = [
+    { path = "std::thread::Builder", reason = "Threads are unsupported in single-threaded Wasm; use pumpkin_plugin_api::scheduler." },
+]
