@@ -53,7 +53,7 @@ may lag behind.
 | Unarmed | Melee damage with an empty hand | Bonus damage; disarming players | `unarmed/effects.rs`, `unarmed/disarm.rs` |
 | Acrobatics | Taking fall damage | Less fall damage; dodging attacks and projectiles | `acrobatics/mod.rs` |
 | Forging | Repairing tools in the forging window | Stronger repairs; rare enchantment upgrades | [forging.md](forging.md) |
-| Alchemy | Brewing vanilla potions in a brewing stand (`alchemy.toml`) | None | `alchemy/` |
+| Alchemy | Brewing vanilla potions in a brewing stand (`alchemy.toml`) | Catalysis brewing speed bonus (`alchemy.toml`) | `alchemy/` |
 
 Behaviour that is not obvious from the code of a single file:
 
@@ -65,4 +65,4 @@ Behaviour that is not obvious from the code of a single file:
 - **Rupture** ticks every game tick, refreshes instead of stacking, and never takes a player below 1 health.
 - **Cripple** skips targets that already have Slowness and currently passes full attack strength (`1.0`) because `pumpkin-plugin-api` does not yet expose player attack cooldown progress.
 - **Dodging** only applies to the damage types in `is_dodgeable`. Damage such as `/kill` or the void must always land.
-- **Brewing stands** track the last player who manually placed a vanilla ingredient into slot 3 (`alchemy/stand_tracker.rs`). Ownership is kept in memory only (30-minute TTL, refreshed while ingredients remain) and cleared when the last ingredient is consumed or the stand is broken.
+- **Brewing stands** track the last player who manually placed a vanilla ingredient into slot 3 (`alchemy/stand_tracker.rs`). Ownership is kept in memory only (30-minute TTL, refreshed while ingredients remain) and cleared when the last ingredient is consumed or the stand is broken. Both Alchemy XP (`BrewEvent`) and Catalysis speed bonuses (`BrewingStartEvent`) require that tracked owner to be online.

@@ -3,6 +3,7 @@ pub(crate) mod block_break_event;
 pub(crate) mod block_drop_item_event;
 pub(crate) mod block_place_event;
 pub(crate) mod brew_event;
+pub(crate) mod brewing_start_event;
 pub(crate) mod entity_damage_event;
 pub(crate) mod interact_event;
 pub(crate) mod inventory_click_event;

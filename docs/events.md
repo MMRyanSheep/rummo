@@ -19,6 +19,7 @@ Handlers live in `src/events/` and are registered from `on_load`. To add one, fo
 | `inventory_click_event.rs` | `InventoryClickEvent` | Normal | yes (forging) / no (alchemy) | Drives forging window clicks and tracks brewing-stand ingredient ownership |
 | `inventory_drag_event.rs` | `InventoryDragEvent` | Normal | no | Records brewing-stand ingredient ownership on cursor drags |
 | `brew_event.rs` | `BrewEvent` | Normal | no | Evaluates brewed potion stages and awards Alchemy experience to the tracked owner |
+| `brewing_start_event.rs` | `BrewingStartEvent` | Normal | yes | Applies Catalysis brewing speed bonus by shortening `brewing_time` for the tracked online owner |
 | `player_harvest_block_event.rs` | `PlayerHarvestBlockEvent` | Normal | no | Herbalism experience for right-click harvests (sweet berry bushes, bee nests) |
 | `player_join_event.rs` | `PlayerJoinEvent` | Highest | yes | Loads skills, reapplies the mining bonus, removes stale modifiers, returns forging items |
 | `player_leave_event.rs` | `PlayerLeaveEvent` | Highest | yes | Cleans up everything tracked for the player |

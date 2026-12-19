@@ -122,6 +122,12 @@ impl BrewingStandTracker {
         self.stand_owners.remove(&key);
     }
 
+    fn owner_at(&self, world: &str, pos: BlockPos, now: Instant) -> Option<u128> {
+        let key = self.key_for_existing_world(world, pos)?;
+        let owner = self.stand_owners.get(&key)?;
+        (now < owner.expires_at).then_some(owner.player_uuid)
+    }
+
     fn candidates_at(&self, pos: BlockPos, now: Instant) -> Vec<(String, u128)> {
         self.stand_owners
             .iter()
@@ -196,6 +202,16 @@ pub(crate) fn clear_owner(world: &str, pos: BlockPos) {
         .lock()
         .expect("brewing stand tracker lock")
         .clear_owner(world, pos);
+}
+
+/// Returns the non-expired owner UUID for the brewing stand at `(world, pos)`.
+pub(crate) fn owner_at(world: &World, pos: BlockPos) -> Option<u128> {
+    let world_id = world.get_id();
+    let now = Instant::now();
+    STAND_TRACKER
+        .lock()
+        .expect("brewing stand tracker lock")
+        .owner_at(&world_id, pos, now)
 }
 
 /// Returns all non-expired `(world_name, owner_uuid)` candidates for `pos`.
@@ -318,6 +334,12 @@ mod tests {
         );
 
         tracker.clear_owner("world", shared);
+        assert_eq!(tracker.owner_at("world", shared, start), None);
+        assert_eq!(tracker.owner_at("world_nether", shared, start), Some(2));
+        assert_eq!(
+            tracker.owner_at("world_nether", shared, start + OWNER_TTL),
+            None
+        );
         assert_eq!(
             tracker.candidates_at(shared, start),
             vec![("world_nether".to_owned(), 2)]

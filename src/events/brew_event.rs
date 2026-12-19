@@ -1,5 +1,4 @@
 use std::ops::Range;
-use std::sync::Arc;
 
 use pumpkin_plugin_api::block_entity::BlockEntityType;
 use pumpkin_plugin_api::events::{BrewEvent, EventHandler, EventPriority, EventRef};
@@ -14,12 +13,12 @@ use crate::vanilla_key;
 
 const BOTTLE_SLOTS: Range<u32> = 0..3;
 
-pub(crate) fn register(context: &Context, config: Arc<AlchemyConfig>) {
+pub(crate) fn register(context: &Context, config: AlchemyConfig) {
     context.register_event_handler(BrewComplete { config }, EventPriority::Normal, false);
 }
 
 struct BrewComplete {
-    config: Arc<AlchemyConfig>,
+    config: AlchemyConfig,
 }
 
 impl EventHandler<BrewEvent> for BrewComplete {

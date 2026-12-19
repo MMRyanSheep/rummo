@@ -20,9 +20,9 @@ use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
     attact_event, block_break_event, block_drop_item_event, block_place_event, brew_event,
-    entity_damage_event, inventory_click_event, inventory_close_event, inventory_drag_event,
-    inventory_open_event, player_harvest_block_event, player_index, player_join_event,
-    player_leave_event, right_click_air_event, right_click_block_event,
+    brewing_start_event, entity_damage_event, inventory_click_event, inventory_close_event,
+    inventory_drag_event, inventory_open_event, player_harvest_block_event, player_index,
+    player_join_event, player_leave_event, right_click_air_event, right_click_block_event,
 };
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
@@ -69,13 +69,14 @@ impl Plugin for Rummo {
         placed_ore_tracker::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
-        let alchemy_config = Arc::new(AlchemyConfig::load(&directory.join("alchemy.toml"))?);
+        let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
         let panel_context = SkillPanelContext {
             mining_effects: mining_effects.clone(),
             swords_config,
             maces_config,
+            alchemy_config,
             ability_registry: ability_registry.clone(),
         };
         SkillManager::initialize(&context, boss_bars.clone())?;
@@ -102,6 +103,7 @@ impl Plugin for Rummo {
         inventory_click_event::register(&context, forging_sessions);
         inventory_drag_event::register(&context);
         brew_event::register(&context, alchemy_config);
+        brewing_start_event::register(&context, alchemy_config);
         CooldownManager::schedule_cleanup();
         placed_ore_tracker::schedule_cleanup();
         stand_tracker::schedule_cleanup();

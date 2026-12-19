@@ -1,0 +1,48 @@
+use pumpkin_plugin_api::events::{BrewingStartEvent, EventHandler, EventPriority, EventRef};
+use pumpkin_plugin_api::{Context, Server};
+
+use crate::skills::alchemy::catalysis;
+use crate::skills::alchemy::config::AlchemyConfig;
+use crate::skills::alchemy::stand_tracker;
+use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
+
+pub(crate) fn register(context: &Context, config: AlchemyConfig) {
+    context.register_event_handler(BrewingStart { config }, EventPriority::Normal, true);
+}
+
+struct BrewingStart {
+    config: AlchemyConfig,
+}
+
+impl EventHandler<BrewingStartEvent> for BrewingStart {
+    async fn handle(&self, server: Server, event: EventRef<'_, BrewingStartEvent>) {
+        let Ok(mut data) = event.get() else {
+            return;
+        };
+        if data.cancelled || data.brewing_time <= 1 {
+            return;
+        }
+        let Some(owner_uuid) = stand_tracker::owner_at(&data.target_world, data.block_pos) else {
+            return;
+        };
+        let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(owner_uuid)) else {
+            return;
+        };
+        let skill = match SkillManager::get_skill(&player, SkillType::Alchemy) {
+            Ok(skill) => skill,
+            Err(error) => {
+                tracing::error!(%error, "Failed to read alchemy level for catalysis");
+                return;
+            }
+        };
+
+        let adjusted =
+            catalysis::adjusted_brew_time(&self.config.catalysis, skill.level, data.brewing_time);
+        if adjusted != data.brewing_time {
+            data.brewing_time = adjusted;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to update brewing start event for catalysis");
+            }
+        }
+    }
+}

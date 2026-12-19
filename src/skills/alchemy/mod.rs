@@ -1,3 +1,4 @@
+pub(crate) mod catalysis;
 pub(crate) mod config;
 pub(crate) mod recipes;
 pub(crate) mod stand_tracker;

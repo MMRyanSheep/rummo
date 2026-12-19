@@ -9,3 +9,16 @@ stage_2 = 1111
 stage_3 = 1750
 # Second or further modifier (e.g. Splash + Redstone/Glowstone, Lingering potions).
 stage_4 = 2250
+
+# Catalysis: increases potion brewing speed once Alchemy reaches unlock_level.
+# Speed from unlock_level: min(max_speed, min_speed + (max_speed - min_speed) * (level / max_level)).
+# Adjusted brewing time: round(base_brewing_time / speed), clamped to at least 1 tick.
+[catalysis]
+# Minimum Alchemy level required to unlock Catalysis. At least 1.
+unlock_level = 10
+# Alchemy level at which Catalysis reaches max_speed. At least unlock_level.
+max_level = 100
+# Base brewing speed multiplier used by the scaling formula. At least 1.0.
+min_speed = 1.0
+# Maximum brewing speed multiplier cap. At least min_speed.
+max_speed = 4.0

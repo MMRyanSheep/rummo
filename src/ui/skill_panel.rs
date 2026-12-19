@@ -9,6 +9,8 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::ability_registry::AbilityRegistry;
 use crate::i18n::Messages;
 use crate::skills::acrobatics;
+use crate::skills::alchemy;
+use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::axes;
 use crate::skills::forging::repair;
 use crate::skills::maces;
@@ -32,6 +34,7 @@ pub(crate) struct SkillPanelContext {
     pub(crate) mining_effects: Arc<MiningEffects>,
     pub(crate) swords_config: SwordsConfig,
     pub(crate) maces_config: MacesConfig,
+    pub(crate) alchemy_config: AlchemyConfig,
     pub(crate) ability_registry: Arc<AbilityRegistry>,
 }
 
@@ -462,13 +465,14 @@ fn skill_sections(
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
-        SkillType::Herbalism | SkillType::Spears | SkillType::Alchemy => (Vec::new(), Vec::new()),
+        SkillType::Herbalism | SkillType::Spears => (Vec::new(), Vec::new()),
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
         SkillType::Maces => maces_sections(messages, level, &context.maces_config),
         SkillType::Unarmed => unarmed_sections(messages, level, &context.ability_registry),
         SkillType::Acrobatics => acrobatics_sections(messages, level),
         SkillType::Forging => forging_sections(messages, level),
+        SkillType::Alchemy => alchemy_sections(messages, level, &context.alchemy_config),
     }
 }
 
@@ -887,6 +891,31 @@ fn forging_sections(messages: &Messages, level: u32) -> (Vec<SubSkillEntry>, Vec
     (sub_skills, stats)
 }
 
+fn alchemy_sections(
+    messages: &Messages,
+    level: u32,
+    config: &AlchemyConfig,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let catalysis_sub_skill = if level < config.catalysis.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.catalysis.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.catalysis.name",
+            "skill_panel.sub_skill.catalysis.description",
+        )
+    };
+    let speed = alchemy::catalysis::speed_multiplier(&config.catalysis, level);
+    let stats = vec![stat_kv(
+        messages,
+        "skill_panel.stat.catalysis_speed",
+        format!("{speed:.2}x"),
+    )];
+    (vec![catalysis_sub_skill], stats)
+}
+
 fn passive_sub_skill(messages: &Messages, name_key: &str, description_key: &str) -> SubSkillEntry {
     SubSkillEntry::Unlocked {
         name: messages.text(name_key).to_owned(),
@@ -1061,6 +1090,7 @@ mod tests {
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
+        let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml")).unwrap();
         let ability_registry =
             Arc::new(AbilityRegistry::load(&directory.join("abilities.toml")).unwrap());
         fs::remove_dir_all(&directory).unwrap();
@@ -1068,6 +1098,7 @@ mod tests {
             mining_effects,
             swords_config,
             maces_config,
+            alchemy_config,
             ability_registry,
         }
     }
@@ -1336,7 +1367,6 @@ mod tests {
                 "Harvesting Plants & Crops",
             ),
             (SkillType::Spears, "Spears", "Attacking with Spears"),
-            (SkillType::Alchemy, "Alchemy", "Brewing Potions"),
         ] {
             let panel =
                 build_skill_panel(&en, skill, skill_info(skill, 1, 0, Some(1040)), &context);
@@ -1436,6 +1466,105 @@ mod tests {
         );
         assert!(
             plain_lines(&lv90_zh).contains(&"粉碎额外伤害: +2.25 (PvP) / +4.50 (PvE)".to_owned())
+        );
+    }
+
+    #[test]
+    fn renders_alchemy_panel_and_stats_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        // Level 1: Catalysis (unlock 10) is locked and speed stays 1.00x.
+        let lv1 = build_skill_panel(
+            &en,
+            SkillType::Alchemy,
+            skill_info(SkillType::Alchemy, 1, 0, Some(1040)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&lv1),
+            vec![
+                "",
+                "",
+                "[]=====[] Alchemy []=====[]",
+                "XP GAIN: Brewing Potions",
+                "LVL: 1 XP(0/1040)",
+                "[]=====[] Sub-Skills []=====[]",
+                "@???",
+                "[]=====[] Stats []=====[]",
+                "Catalysis Speed: 1.00x",
+            ]
+        );
+        let lv1_groups = hover_groups(&lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[0].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
+        );
+
+        // Level 10: Catalysis unlocks at 1.30x speed.
+        let lv10 = build_skill_panel(
+            &en,
+            SkillType::Alchemy,
+            skill_info(SkillType::Alchemy, 10, 50, Some(1500)),
+            &context,
+        );
+        assert!(plain_lines(&lv10).contains(&"@Catalysis".to_owned()));
+        assert!(plain_lines(&lv10).contains(&"Catalysis Speed: 1.30x".to_owned()));
+        let lv10_groups = hover_groups(&lv10);
+        assert_eq!(
+            lv10_groups[0].0[1],
+            StyledSpan::colored("Catalysis", NamedColor::DarkAqua)
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv10_groups[0].1),
+            vec![
+                "Catalysis",
+                "Passive",
+                "Description:",
+                "Increases potion brewing speed in brewing stands you supply ingredients to.",
+            ]
+        );
+
+        // Level 50: 2.50x speed.
+        let lv50 = build_skill_panel(
+            &en,
+            SkillType::Alchemy,
+            skill_info(SkillType::Alchemy, 50, 200, Some(2000)),
+            &context,
+        );
+        assert!(plain_lines(&lv50).contains(&"Catalysis Speed: 2.50x".to_owned()));
+
+        // Level 100 (Chinese): max 4.00x speed.
+        let lv100_zh = build_skill_panel(
+            &zh,
+            SkillType::Alchemy,
+            skill_info(SkillType::Alchemy, 100, 0, None),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&lv100_zh),
+            vec![
+                "",
+                "",
+                "[]=====[] 炼金 []=====[]",
+                "经验来源: 酿造药水",
+                "等级: 100 XP (满级)",
+                "[]=====[] 子技能 []=====[]",
+                "@催化",
+                "[]=====[] 统计 []=====[]",
+                "催化速度: 4.00x",
+            ]
+        );
+        let lv100_groups = hover_groups(&lv100_zh);
+        assert_eq!(
+            tooltip_plain_lines(lv100_groups[0].1),
+            vec![
+                "催化",
+                "被动",
+                "描述:",
+                "提升你手动放入原料的酿造台的药水酿造速度。",
+            ]
         );
     }
 

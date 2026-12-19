@@ -125,6 +125,10 @@ description = "Increases durability restored per material and unlocks double rep
 name = "Arcane Forging"
 description = "Chance to upgrade one random enchantment on a repaired item by 1 level."
 
+[skill_panel.sub_skill.catalysis]
+name = "Catalysis"
+description = "Increases potion brewing speed in brewing stands you supply ingredients to."
+
 [skill_panel.stat]
 double_drop_chance = "Double Drop Chance"
 triple_drop_chance = "Triple Drop Chance"
@@ -155,6 +159,7 @@ dodge_chance = "Dodge Chance"
 repair_bonus = "Repair Bonus"
 double_repair_chance = "Double Repair Chance"
 enchant_upgrade_chance = "Enchantment Upgrade Chance"
+catalysis_speed = "Catalysis Speed"
 
 [forging]
 window_title = "Forging"

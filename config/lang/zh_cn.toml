@@ -125,6 +125,10 @@ description = "提升每份材料恢复的耐久度，40 级起有概率触发�
 name = "奥术锻造"
 description = "修复附魔装备时有概率使一项随机附魔提升 1 级。"
 
+[skill_panel.sub_skill.catalysis]
+name = "催化"
+description = "提升你手动放入原料的酿造台的药水酿造速度。"
+
 [skill_panel.stat]
 double_drop_chance = "双倍掉落概率"
 triple_drop_chance = "三倍掉落概率"
@@ -155,6 +159,7 @@ dodge_chance = "闪避概率"
 repair_bonus = "修复耐久加成"
 double_repair_chance = "双倍修复概率"
 enchant_upgrade_chance = "附魔升级概率"
+catalysis_speed = "催化速度"
 
 [forging]
 window_title = "锻造"
