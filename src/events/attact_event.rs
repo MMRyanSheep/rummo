@@ -18,7 +18,6 @@ use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
 use crate::vanilla_key;
 
-const SPEAR_EXPRIENCE_MULTIPLIER: f64 = 5.4;
 pub(crate) fn register(context: &Context, swords: SwordsConfig, maces: MacesConfig) {
     context.register_event_handler(CombatAttack { swords, maces }, EventPriority::Normal, true);
 }

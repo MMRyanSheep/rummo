@@ -24,7 +24,8 @@ pub(crate) fn experience_for_damage(damage: f32, target_is_player: bool) -> u32 
     if !damage.is_finite() || damage <= 0.0 {
         return 0;
     }
-    crate::skills::experience_for_damage(damage.min(MAX_EXPERIENCE_DAMAGE), target_is_player) * SPEAR_EXPERIENCE_MULTIPLIER
+    crate::skills::experience_for_damage(damage.min(MAX_EXPERIENCE_DAMAGE), target_is_player)
+        * SPEAR_EXPERIENCE_MULTIPLIER
 }
 
 #[cfg(test)]

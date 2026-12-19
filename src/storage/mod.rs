@@ -148,6 +148,16 @@ impl SkillStorage {
         let pending = self.cache.lock().expect("skill cache lock").take_pending();
         self.database.commit(&pending)
     }
+
+    #[cfg(test)]
+    pub(crate) fn persisted_progress(&self, (uuid, skill): SkillKey) -> Result<Progress> {
+        Ok(self
+            .database
+            .load_player(uuid)?
+            .get(&skill)
+            .copied()
+            .unwrap_or_default())
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +197,9 @@ mod tests {
 
         storage.flush_pending().unwrap();
         assert!(!storage.cache.lock().unwrap().is_loaded(42));
+        // Reuses the open handle to reload an evicted player without reopening the file.
+        assert_eq!(storage.progress(key).unwrap(), progress);
+        drop(storage);
 
         // Reopening does not preload historical offline players.
         let reopened = SkillStorage::open(&directory).unwrap();
@@ -198,6 +211,7 @@ mod tests {
         // Clean offline player is evicted immediately.
         reopened.player_left(42);
         assert!(!reopened.cache.lock().unwrap().is_loaded(42));
+        drop(reopened);
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
         fs::remove_dir(directory).unwrap();
@@ -226,6 +240,7 @@ mod tests {
             .update((u128::MAX, SkillType::Swords), |_| max_progress)
             .unwrap();
         storage.flush_pending().unwrap();
+        drop(storage);
 
         let reopened = SkillStorage::open(&directory).unwrap();
         reopened.player_joined(2).unwrap();
@@ -242,6 +257,41 @@ mod tests {
             max_progress
         );
         assert!(!reopened.cache.lock().unwrap().is_loaded(u128::MAX));
+        drop(reopened);
+
+        fs::remove_file(directory.join("skills.redb")).unwrap();
+        fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn keeps_database_open_across_flushes_and_reads() {
+        let directory = temp_dir("reuse-handle");
+        let key = (7, SkillType::Mining);
+        let first = Progress {
+            level: 2,
+            experience: 10,
+        };
+        let second = Progress {
+            level: 3,
+            experience: 25,
+        };
+
+        let storage = SkillStorage::open(&directory).unwrap();
+        // Holding the database open prevents a second exclusive open until dropped.
+        assert!(SkillStorage::open(&directory).is_err());
+
+        storage.update(key, |_| first).unwrap();
+        storage.flush_pending().unwrap();
+        assert_eq!(storage.persisted_progress(key).unwrap(), first);
+
+        storage.update(key, |_| second).unwrap();
+        storage.flush_pending().unwrap();
+        assert_eq!(storage.persisted_progress(key).unwrap(), second);
+        drop(storage);
+
+        let reopened = SkillStorage::open(&directory).unwrap();
+        assert_eq!(reopened.progress(key).unwrap(), second);
+        drop(reopened);
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
         fs::remove_dir(directory).unwrap();

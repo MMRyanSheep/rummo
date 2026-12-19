@@ -14,22 +14,23 @@ const SKILLS: TableDefinition<(u128, &str), (u32, u32)> = TableDefinition::new("
 
 pub(super) struct SkillDatabase {
     path: PathBuf,
+    database: Database,
 }
 
 impl SkillDatabase {
     pub(super) fn open(directory: &Path) -> Result<Self> {
         let path = directory.join("skills.redb");
-        Self::initialize(&path)
+        let database = Self::initialize(&path)
             .map_err(|error| format!("Cannot initialize {}: {error}", path.display()))?;
-        Ok(Self { path })
+        Ok(Self { path, database })
     }
 
-    fn initialize(path: &Path) -> Result<(), redb::Error> {
+    fn initialize(path: &Path) -> Result<Database, redb::Error> {
         let database = Database::create(path)?;
         let transaction = database.begin_write()?;
         transaction.open_table(SKILLS)?;
         transaction.commit()?;
-        Ok(())
+        Ok(database)
     }
 
     pub(super) fn load_player(&self, uuid: u128) -> Result<PlayerSkills> {
@@ -38,8 +39,7 @@ impl SkillDatabase {
     }
 
     fn read_player(&self, uuid: u128) -> Result<PlayerSkills, redb::Error> {
-        let database = Database::open(&self.path)?;
-        let transaction = database.begin_read()?;
+        let transaction = self.database.begin_read()?;
         let table = transaction.open_table(SKILLS)?;
         let mut skills = PlayerSkills::new();
         for row in table.range((uuid, "")..)? {
@@ -65,8 +65,7 @@ impl SkillDatabase {
     }
 
     fn write_rows(&self, rows: &SkillRows) -> Result<(), redb::Error> {
-        let database = Database::open(&self.path)?;
-        let transaction = database.begin_write()?;
+        let transaction = self.database.begin_write()?;
         {
             let mut table = transaction.open_table(SKILLS)?;
             for (&uuid, skills) in rows {

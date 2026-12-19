@@ -197,9 +197,13 @@ impl SkillManager {
     pub(crate) async fn shutdown() -> Result<()> {
         let manager = MANAGER.lock().expect("skill manager lock").take();
         if let Some(manager) = manager {
-            // Flush pending skill progress before awaiting UI cleanup so an interrupted unload cannot drop data.
-            let flush_result = manager.storage.shutdown();
-            manager.boss_bars.shutdown().await;
+            // Flush and close storage before awaiting UI cleanup so an interrupted unload cannot drop data or leave the database open.
+            let SkillManager {
+                storage, boss_bars, ..
+            } = manager;
+            let flush_result = storage.shutdown();
+            drop(storage);
+            boss_bars.shutdown().await;
             flush_result?;
         }
         Ok(())
@@ -385,17 +389,11 @@ mod tests {
                 .milestone_reached(previous_level, skill.level),
             None
         );
-        let saved = SkillStorage::open(&directory)
-            .unwrap()
-            .progress(key)
-            .unwrap();
+        let saved = manager.storage.persisted_progress(key).unwrap();
         assert_eq!(saved, Progress::default());
 
         manager.storage.flush_pending().unwrap();
-        let saved = SkillStorage::open(&directory)
-            .unwrap()
-            .progress(key)
-            .unwrap();
+        let saved = manager.storage.persisted_progress(key).unwrap();
         assert_eq!(
             saved,
             Progress {
@@ -483,6 +481,7 @@ mod tests {
                 experience: 5
             }
         );
+        drop(storage);
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
         fs::remove_file(directory.join("experience.toml")).unwrap();
