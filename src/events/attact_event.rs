@@ -27,27 +27,59 @@ struct CombatAttack {
     maces: MacesConfig,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AttackCause {
+    Player,
+    MaceSmash,
+    Spear,
+    Mob,
+    Other,
+}
+
+impl AttackCause {
+    fn parse(cause: &str) -> Self {
+        if !cause.starts_with("DamageType {") {
+            return Self::Other;
+        }
+        let Some(rest) = cause.split("message_id: \"").nth(1) else {
+            return Self::Other;
+        };
+        let Some((id, _)) = rest.split_once("\",") else {
+            return Self::Other;
+        };
+        match id {
+            "player" => Self::Player,
+            "mace_smash" => Self::MaceSmash,
+            "spear" => Self::Spear,
+            "mob" => Self::Mob,
+            _ => Self::Other,
+        }
+    }
+
+    fn is_player_attack(self) -> bool {
+        matches!(self, Self::Player | Self::MaceSmash | Self::Spear)
+    }
+}
+
 impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
     async fn handle(&self, server: Server, event: EventRef<'_, EntityDamageByEntityEvent>) {
         let Ok(mut data) = event.get() else {
             return;
         };
-        let player_attack = is_player_attack(&data.cause)
-            || is_mace_smash(&data.cause)
-            || is_spear_attack(&data.cause);
-        if data.cancelled
-            || !(player_attack || is_mob_attack(&data.cause))
-            || !data.damage.is_finite()
-            || data.damage <= 0.0
-        {
+        if data.cancelled || !data.damage.is_finite() || data.damage <= 0.0 {
+            return;
+        }
+        let cause = AttackCause::parse(&data.cause);
+        if cause == AttackCause::Other {
             return;
         }
 
-        let defender = player_index::get_player(&server, data.entity_id);
+        let defender = player_index::get_player_with_uuid(&server, data.entity_id);
         // A countered hit never lands, so it trains and triggers nothing for the attacker.
-        if let Some(defender) = defender.as_ref()
+        if let Some((defender, defender_uuid)) = defender.as_ref()
             && data.damager_id != data.entity_id
-            && let Some(counter) = roll_counter(&self.swords.counter, defender).await
+            && let Some(counter) =
+                roll_counter(&self.swords.counter, defender, *defender_uuid).await
         {
             let damager_id = data.damager_id;
             let damage = data.damage;
@@ -61,18 +93,21 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         }
         // Mob hits only matter for the counter above.
-        if !player_attack {
+        if !cause.is_player_attack() {
             return;
         }
-        let Some(attacker) = player_index::get_player(&server, data.damager_id) else {
+        let Some((attacker, attacker_uuid)) =
+            player_index::get_player_with_uuid(&server, data.damager_id)
+        else {
             return;
         };
 
-        let Some(skill) = attack_skill(&attacker, &data.cause).await else {
+        let Some(skill) = attack_skill(&attacker, cause).await else {
             return;
         };
 
         let target_is_player = defender.is_some();
+        let defender_player = defender.as_ref().map(|(player, _)| player);
         let target_living = if matches!(skill, SkillType::Maces | SkillType::Spears)
             && data.damager_id != data.entity_id
             && !target_is_player
@@ -103,75 +138,82 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
             _ => experience_for_damage(data.damage, target_is_player),
         };
-        if experience > 0
-            && let Err(error) = SkillManager::add_exp(&attacker, skill, experience)
-        {
-            tracing::error!(attacker_id = data.damager_id, skill = skill.id(), %error, "Failed to add combat experience");
-        }
+        let updated_level = if experience > 0 {
+            match SkillManager::add_exp_with_uuid(&attacker, attacker_uuid, skill, experience) {
+                Ok(info) => Some(info.level),
+                Err(error) => {
+                    tracing::error!(attacker_id = data.damager_id, skill = skill.id(), %error, "Failed to add combat experience");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let skill_level = |skill_type: SkillType| -> Option<u32> {
+            if let Some(level) = updated_level {
+                return Some(level);
+            }
+            match SkillManager::get_level_by_uuid(attacker_uuid, skill_type) {
+                Ok(level) => Some(level),
+                Err(error) => {
+                    tracing::error!(attacker_id = data.damager_id, skill = skill_type.id(), %error, "Failed to read combat skill level");
+                    None
+                }
+            }
+        };
 
         let original_damage = data.damage;
         match skill {
             SkillType::Axes => {
-                data.damage = apply_axe_effects(&attacker, defender.as_ref(), data.damage).await;
+                if let Some(level) = skill_level(SkillType::Axes) {
+                    data.damage = effects::multiply_damage(data.damage, target_is_player, level);
+                    if let Some(target) = defender_player {
+                        armor::wear_player_armor(target, level).await;
+                    }
+                }
             }
             SkillType::Unarmed => {
-                match SkillManager::get_skill(&attacker, SkillType::Unarmed) {
-                    Ok(skill) => {
-                        data.damage = unarmed::effects::add_bonus_damage(data.damage, skill.level);
-                        if let Some(target) = defender.as_ref() {
-                            unarmed::disarm::try_disarm(target, skill.level).await;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(attacker_id = data.damager_id, %error, "Failed to read unarmed level");
+                if let Some(level) = skill_level(SkillType::Unarmed) {
+                    data.damage = unarmed::effects::add_bonus_damage(data.damage, level);
+                    if let Some(target) = defender_player {
+                        unarmed::disarm::try_disarm(target, level).await;
                     }
                 }
-                data.damage = berserk::boost_damage(&attacker, data.damage);
+                data.damage = berserk::boost_damage_for_uuid(attacker_uuid, data.damage);
             }
-            SkillType::Swords => match SkillManager::get_skill(&attacker, SkillType::Swords) {
-                Ok(skill) => {
-                    data.damage = swords::effects::add_bonus_damage(data.damage, skill.level);
-                    if let Some(target) = defender.as_ref() {
-                        swords::rupture_manager::try_rupture(
-                            &self.swords.rupture,
-                            target,
-                            skill.level,
-                        );
+            SkillType::Swords => {
+                if let Some(level) = skill_level(SkillType::Swords) {
+                    data.damage = swords::effects::add_bonus_damage(data.damage, level);
+                    if let Some(target) = defender_player {
+                        swords::rupture_manager::try_rupture(&self.swords.rupture, target, level);
                     }
                 }
-                Err(error) => {
-                    tracing::error!(attacker_id = data.damager_id, %error, "Failed to read swords level");
-                }
-            },
+            }
             SkillType::Maces if valid_living_target => {
-                match SkillManager::get_skill(&attacker, SkillType::Maces) {
-                    Ok(skill) => {
-                        data.damage = maces::crush::add_bonus_damage(
-                            &self.maces.crush,
-                            data.damage,
-                            skill.level,
-                            target_is_player,
-                        );
-                        if let Some(target) = defender.as_ref() {
-                            maces::cripple::try_cripple_player(
-                                &self.maces.cripple,
-                                target,
-                                skill.level,
-                                maces::cripple::FULL_ATTACK_STRENGTH,
-                            )
-                            .await;
-                        } else if let Some(target) = target_living.as_ref() {
-                            maces::cripple::try_cripple_living(
-                                &self.maces.cripple,
-                                target,
-                                skill.level,
-                                maces::cripple::FULL_ATTACK_STRENGTH,
-                            )
-                            .await;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(attacker_id = data.damager_id, %error, "Failed to read maces level");
+                if let Some(level) = skill_level(SkillType::Maces) {
+                    data.damage = maces::crush::add_bonus_damage(
+                        &self.maces.crush,
+                        data.damage,
+                        level,
+                        target_is_player,
+                    );
+                    if let Some(target) = defender_player {
+                        maces::cripple::try_cripple_player(
+                            &self.maces.cripple,
+                            target,
+                            level,
+                            maces::cripple::FULL_ATTACK_STRENGTH,
+                        )
+                        .await;
+                    } else if let Some(target) = target_living.as_ref() {
+                        maces::cripple::try_cripple_living(
+                            &self.maces.cripple,
+                            target,
+                            level,
+                            maces::cripple::FULL_ATTACK_STRENGTH,
+                        )
+                        .await;
                     }
                 }
             }
@@ -194,12 +236,12 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
 }
 
 /// The combat skill trained by the attack, based on the damage cause and held weapon.
-async fn attack_skill(attacker: &Player, cause: &str) -> Option<SkillType> {
+async fn attack_skill(attacker: &Player, cause: AttackCause) -> Option<SkillType> {
     let main_key = match attacker.get_item_in_hand(Hand::Right) {
         Some(stack) => Some(stack.get_registry_key().await),
         None => None,
     };
-    if is_spear_attack(cause) {
+    if cause == AttackCause::Spear {
         if main_key.as_deref().is_some_and(is_spear) {
             return Some(SkillType::Spears);
         }
@@ -207,24 +249,33 @@ async fn attack_skill(attacker: &Player, cause: &str) -> Option<SkillType> {
             Some(stack) => Some(stack.get_registry_key().await),
             None => None,
         };
-        return resolve_attack_skill(main_key.as_deref(), off_key.as_deref(), cause);
+        return resolve_attack_skill_parsed(main_key.as_deref(), off_key.as_deref(), cause);
     }
-    resolve_attack_skill(main_key.as_deref(), None, cause)
+    resolve_attack_skill_parsed(main_key.as_deref(), None, cause)
 }
 
+#[cfg(test)]
 fn resolve_attack_skill(
     main_key: Option<&str>,
     off_key: Option<&str>,
     cause: &str,
 ) -> Option<SkillType> {
-    if is_spear_attack(cause) {
+    resolve_attack_skill_parsed(main_key, off_key, AttackCause::parse(cause))
+}
+
+fn resolve_attack_skill_parsed(
+    main_key: Option<&str>,
+    off_key: Option<&str>,
+    cause: AttackCause,
+) -> Option<SkillType> {
+    if cause == AttackCause::Spear {
         return (main_key.is_some_and(is_spear) || off_key.is_some_and(is_spear))
             .then_some(SkillType::Spears);
     }
     let Some(key) = main_key else {
-        return (!is_mace_smash(cause)).then_some(SkillType::Unarmed);
+        return (cause != AttackCause::MaceSmash).then_some(SkillType::Unarmed);
     };
-    if is_mace_smash(cause) {
+    if cause == AttackCause::MaceSmash {
         return is_mace(key).then_some(SkillType::Maces);
     }
     // Custom items yield `None` here and train nothing.
@@ -238,19 +289,22 @@ fn resolve_attack_skill(
     }
 }
 
-/// Rolls the defender's counter attack, which needs a sword in the main hand.
-async fn roll_counter(config: &CounterConfig, defender: &Player) -> Option<Counter> {
-    let stack = defender.get_item_in_hand(Hand::Right)?;
-    if !is_sword(&stack.get_registry_key().await) {
-        return None;
-    }
-    match SkillManager::get_skill(defender, SkillType::Swords) {
-        Ok(skill) => counter::roll(config, skill.level),
+/// Rolls the defender's counter attack, checking cached level and RNG before touching the host item stack.
+async fn roll_counter(
+    config: &CounterConfig,
+    defender: &Player,
+    defender_uuid: u128,
+) -> Option<Counter> {
+    let level = match SkillManager::get_level_by_uuid(defender_uuid, SkillType::Swords) {
+        Ok(level) => level,
         Err(error) => {
             tracing::error!(defender_id = defender.as_entity().get_id(), %error, "Failed to read swords level for counter");
-            None
+            return None;
         }
-    }
+    };
+    let counter = counter::roll(config, level)?;
+    let stack = defender.get_item_in_hand(Hand::Right)?;
+    is_sword(&stack.get_registry_key().await).then_some(counter)
 }
 
 /// Deals a countered hit back to the living entity that made it.
@@ -265,38 +319,24 @@ async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
     }
 }
 
-/// Rolls the axe critical hit and armor wear, returning the damage to deal.
-async fn apply_axe_effects(attacker: &Player, target: Option<&Player>, damage: f32) -> f32 {
-    match SkillManager::get_skill(attacker, SkillType::Axes) {
-        Ok(skill) => {
-            let damage = effects::multiply_damage(damage, target.is_some(), skill.level);
-            if let Some(target) = target {
-                armor::wear_player_armor(target, skill.level).await;
-            }
-            damage
-        }
-        Err(error) => {
-            tracing::error!(attacker_id = attacker.as_entity().get_id(), %error, "Failed to read axes level for critical hit");
-            damage
-        }
-    }
-}
-
+#[cfg(test)]
 fn is_player_attack(cause: &str) -> bool {
-    // Pumpkin's host formats its native DamageType with Debug.
-    cause.starts_with("DamageType {") && cause.contains("message_id: \"player\",")
+    AttackCause::parse(cause) == AttackCause::Player
 }
 
+#[cfg(test)]
 fn is_mace_smash(cause: &str) -> bool {
-    cause.starts_with("DamageType {") && cause.contains("message_id: \"mace_smash\",")
+    AttackCause::parse(cause) == AttackCause::MaceSmash
 }
 
+#[cfg(test)]
 fn is_spear_attack(cause: &str) -> bool {
-    cause.starts_with("DamageType {") && cause.contains("message_id: \"spear\",")
+    AttackCause::parse(cause) == AttackCause::Spear
 }
 
+#[cfg(test)]
 fn is_mob_attack(cause: &str) -> bool {
-    cause.starts_with("DamageType {") && cause.contains("message_id: \"mob\",")
+    AttackCause::parse(cause) == AttackCause::Mob
 }
 
 #[cfg(test)]

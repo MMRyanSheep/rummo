@@ -248,10 +248,11 @@ impl CommandHandler for ShowSkill {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let messages = i18n::for_sender(&sender);
-        let player = sender
-            .as_player()
-            .ok_or_else(|| command_failure(messages.text("command.error.player_only")))?;
+        let Some(player) = sender.as_player() else {
+            let messages = i18n::server_default();
+            return Err(command_failure(messages.text("command.error.player_only")));
+        };
+        let messages = i18n::for_player(&player);
         let info = SkillManager::get_skill(&player, self.skill)
             .map_err(|error| skill_error(&messages, error))?;
         let panel =
@@ -345,27 +346,32 @@ impl CommandHandler for ShowHelp {
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let messages = i18n::for_sender(&sender);
+        let is_player = sender.is_player();
         sender.send_message(TextComponent::text(&format!(
             "/rummo help — {}",
             messages.text("command.help"),
         )));
-        for &(skill, permission) in SKILL_COMMANDS {
-            if sender.is_player() && sender.has_permission(permission.to_owned()).await {
-                sender.send_message(TextComponent::text(&format!(
-                    "/{} — {}",
-                    skill.id(),
-                    skill_description(&messages, skill),
-                )));
+        if is_player {
+            for &(skill, permission) in SKILL_COMMANDS {
+                if sender.has_permission(permission.to_owned()).await {
+                    sender.send_message(TextComponent::text(&format!(
+                        "/{} — {}",
+                        skill.id(),
+                        skill_description(&messages, skill),
+                    )));
+                }
             }
         }
-        for command in admin_commands(self.0) {
-            if command.can_execute(&sender).await {
-                sender.send_message(TextComponent::text(&format!(
-                    "/rummo {} <Player> <skill> <{}> — {}",
-                    command.name,
-                    command.argument,
-                    messages.text(command.description_key),
-                )));
+        if sender.has_permission_level(CommandPermissionLevel::Two) {
+            for command in admin_commands(self.0) {
+                if sender.has_permission(command.permission.to_owned()).await {
+                    sender.send_message(TextComponent::text(&format!(
+                        "/rummo {} <Player> <skill> <{}> — {}",
+                        command.name,
+                        command.argument,
+                        messages.text(command.description_key),
+                    )));
+                }
             }
         }
         Ok(0)

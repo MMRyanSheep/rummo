@@ -1,13 +1,13 @@
 //! Rupture: sword hits can make a player bleed, losing health every tick for a short while.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use pumpkin_plugin_api::common::GameMode;
-use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 use pumpkin_plugin_api::{Player, Server};
 
 use super::config::RuptureConfig;
+use crate::fast_hash::FxHashMap;
 use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
 
 /// Chance and damage at level 1.
@@ -16,7 +16,15 @@ pub(super) const MIN_DAMAGE_PER_TICK: f32 = 0.1;
 /// Bleeding never takes a player below this.
 const MIN_HEALTH: f32 = 1.0;
 
-static BLEEDING: Mutex<Option<HashMap<u128, Bleed>>> = Mutex::new(None);
+#[derive(Default)]
+struct RuptureState {
+    bleeding: FxHashMap<u128, Bleed>,
+    task_id: Option<u32>,
+    generation: u64,
+    armed: bool,
+}
+
+static STATE: LazyLock<Mutex<RuptureState>> = LazyLock::new(|| Mutex::new(RuptureState::default()));
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bleed {
@@ -24,10 +32,20 @@ struct Bleed {
     remaining_ticks: u32,
 }
 
-pub(crate) fn register() {
-    schedule_repeating_task(1, 1, |server| async move {
-        tick(&server);
-    });
+/// Rupture schedules its 1-tick task on demand when bleeding begins, so idle servers pay zero tick cost.
+pub(crate) fn register() {}
+
+pub(crate) fn clear() {
+    let task_id = {
+        let mut state = STATE.lock().expect("bleeding lock");
+        state.bleeding.clear();
+        state.armed = false;
+        state.generation = state.generation.wrapping_add(1);
+        state.task_id.take()
+    };
+    if let Some(task_id) = task_id {
+        cancel_task(task_id);
+    }
 }
 
 /// Rolls the rupture chance and starts or refreshes the target's bleeding.
@@ -36,21 +54,72 @@ pub(crate) fn try_rupture(config: &RuptureConfig, target: &Player, level: u32) {
         return;
     }
     let target_id = player_uuid(target);
-    let mut bleeding = BLEEDING.lock().expect("bleeding lock");
-    start(
-        bleeding.get_or_insert_default(),
-        target_id,
-        damage_per_tick(config, level),
-        config.duration_ticks,
-    );
+    let schedule_generation = {
+        let mut state = STATE.lock().expect("bleeding lock");
+        start(
+            &mut state.bleeding,
+            target_id,
+            damage_per_tick(config, level),
+            config.duration_ticks,
+        );
+        if state.armed {
+            None
+        } else {
+            state.armed = true;
+            state.generation = state.generation.wrapping_add(1);
+            Some(state.generation)
+        }
+    };
+    if let Some(generation) = schedule_generation {
+        let task_id = schedule_repeating_task(1, 1, move |server| async move {
+            tick(&server, generation);
+        });
+        let remembered = {
+            let mut state = STATE.lock().expect("bleeding lock");
+            if state.armed && state.generation == generation {
+                state.task_id = Some(task_id);
+                true
+            } else {
+                false
+            }
+        };
+        if !remembered {
+            cancel_task(task_id);
+        }
+    }
 }
 
-fn tick(server: &Server) {
+fn tick(server: &Server, generation: u64) {
     // Take this tick's damage first so that the lock is not held across host calls.
-    let due = match BLEEDING.lock().expect("bleeding lock").as_mut() {
-        Some(bleeding) if !bleeding.is_empty() => advance(bleeding),
-        _ => return,
+    let (due, cancel_id) = {
+        let mut state = STATE.lock().expect("bleeding lock");
+        if state.generation != generation {
+            return;
+        }
+        if state.bleeding.is_empty() {
+            state.armed = false;
+            state.generation = state.generation.wrapping_add(1);
+            (Vec::new(), state.task_id.take())
+        } else {
+            let due = advance(&mut state.bleeding);
+            let cancel_id = if state.bleeding.is_empty() {
+                state.armed = false;
+                state.generation = state.generation.wrapping_add(1);
+                state.task_id.take()
+            } else {
+                None
+            };
+            (due, cancel_id)
+        }
     };
+    if let Some(task_id) = cancel_id {
+        cancel_task(task_id);
+    }
+    if due.is_empty() {
+        return;
+    }
+
+    let mut dead_ids = Vec::new();
     for (id, damage) in due {
         // Offline players are skipped; their bleeding still runs out.
         let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(id)) else {
@@ -59,24 +128,43 @@ fn tick(server: &Server) {
         let health = player.get_health();
         if health <= 0.0 {
             // Died from something else; do not carry the bleeding over to the respawn.
-            if let Some(bleeding) = BLEEDING.lock().expect("bleeding lock").as_mut() {
-                bleeding.remove(&id);
-            }
-        } else if matches!(
-            player.get_gamemode(),
-            GameMode::Survival | GameMode::Adventure
-        ) {
+            dead_ids.push(id);
+        } else if health > MIN_HEALTH
+            && matches!(
+                player.get_gamemode(),
+                GameMode::Survival | GameMode::Adventure
+            )
+        {
             let remaining = bleed_health(health, damage);
             if remaining < health {
                 player.set_health(remaining);
             }
         }
     }
+
+    if !dead_ids.is_empty() {
+        let cancel_after_death = {
+            let mut state = STATE.lock().expect("bleeding lock");
+            for id in dead_ids {
+                state.bleeding.remove(&id);
+            }
+            if state.armed && state.bleeding.is_empty() {
+                state.armed = false;
+                state.generation = state.generation.wrapping_add(1);
+                state.task_id.take()
+            } else {
+                None
+            }
+        };
+        if let Some(task_id) = cancel_after_death {
+            cancel_task(task_id);
+        }
+    }
 }
 
 /// Refreshes the duration without stacking, keeping the stronger damage.
 fn start(
-    bleeding: &mut HashMap<u128, Bleed>,
+    bleeding: &mut FxHashMap<u128, Bleed>,
     target_id: u128,
     damage_per_tick: f32,
     duration_ticks: u32,
@@ -90,7 +178,7 @@ fn start(
 }
 
 /// Spends one tick of every bleed, returning the damage due and dropping finished ones.
-fn advance(bleeding: &mut HashMap<u128, Bleed>) -> Vec<(u128, f32)> {
+fn advance(bleeding: &mut FxHashMap<u128, Bleed>) -> Vec<(u128, f32)> {
     let mut due = Vec::with_capacity(bleeding.len());
     bleeding.retain(|&id, bleed| {
         due.push((id, bleed.damage_per_tick));
@@ -137,7 +225,7 @@ mod tests {
 
     #[test]
     fn refreshes_without_stacking_and_expires() {
-        let mut bleeding = HashMap::new();
+        let mut bleeding = FxHashMap::default();
         start(&mut bleeding, 1, 0.3, 3);
         assert_eq!(advance(&mut bleeding), [(1, 0.3)]);
         start(&mut bleeding, 1, 0.1, 3);

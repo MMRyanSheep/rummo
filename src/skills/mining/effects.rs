@@ -42,16 +42,20 @@ impl MiningEffects {
         (f64::from(level) * self.config.speed_bonus_per_level).min(1023.0)
     }
 
-    pub(crate) fn apply_speed(&self, player: &Player) {
-        let Some(living) = player.as_entity().as_living() else {
-            return;
-        };
-        let level = match SkillManager::get_skill(player, SkillType::Mining) {
-            Ok(skill) => skill.level,
+    pub(crate) fn apply_speed_for_uuid(&self, player: &Player, uuid: u128) {
+        let level = match SkillManager::get_level_by_uuid(uuid, SkillType::Mining) {
+            Ok(level) => level,
             Err(error) => {
                 tracing::error!(%error, "Failed to read mining level for speed bonus");
                 return;
             }
+        };
+        self.apply_speed_for_level(player, level);
+    }
+
+    pub(crate) fn apply_speed_for_level(&self, player: &Player, level: u32) {
+        let Some(living) = player.as_entity().as_living() else {
+            return;
         };
         let bonus = self.speed_bonus(level);
         if bonus == 0.0 {

@@ -1,5 +1,5 @@
 use std::array;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -11,8 +11,9 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server, uuid};
 
-use super::repair::{self, RepairPlan};
+use super::repair::{self, PlannedRepair};
 use super::{ForgingOperation, classify_operation};
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::i18n::{self, Messages};
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid, to_pumpkin_uuid};
 
@@ -118,18 +119,18 @@ struct ForgingSession<I, B> {
 
 struct SessionTable<I, B> {
     next_id: u64,
-    entries: HashMap<u128, SessionEntry<I, B>>,
-    pending_returns: HashMap<u128, Vec<I>>,
-    returning: HashSet<u128>,
+    entries: FxHashMap<u128, SessionEntry<I, B>>,
+    pending_returns: FxHashMap<u128, Vec<I>>,
+    returning: FxHashSet<u128>,
 }
 
 impl<I, B> Default for SessionTable<I, B> {
     fn default() -> Self {
         Self {
             next_id: 0,
-            entries: HashMap::new(),
-            pending_returns: HashMap::new(),
-            returning: HashSet::new(),
+            entries: FxHashMap::default(),
+            pending_returns: FxHashMap::default(),
+            returning: FxHashSet::default(),
         }
     }
 }
@@ -448,6 +449,7 @@ impl<I: Clone, B: Clone> SessionTable<I, B> {
 #[derive(Default)]
 pub(crate) struct ForgingSessions {
     active_count: AtomicUsize,
+    pending_return_count: AtomicUsize,
     open: Mutex<SessionTable<Arc<Inventory>, Arc<ButtonTemplates>>>,
 }
 
@@ -455,6 +457,16 @@ impl ForgingSessions {
     /// Lock-free check used as the fast path in high-frequency inventory events.
     pub(crate) fn has_active(&self) -> bool {
         self.active_count.load(Ordering::Relaxed) > 0
+    }
+
+    fn has_any_pending_returns(&self) -> bool {
+        self.pending_return_count.load(Ordering::Relaxed) > 0
+    }
+
+    fn sync_counts(&self, open: &SessionTable<Arc<Inventory>, Arc<ButtonTemplates>>) {
+        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.pending_return_count
+            .store(open.pending_returns.len(), Ordering::Relaxed);
     }
 
     pub(crate) fn click_state(&self, uuid: u128) -> SessionClickState {
@@ -467,7 +479,7 @@ impl ForgingSessions {
     fn begin_open(&self, uuid: u128) -> BeginOpen {
         let mut open = self.open.lock().expect("forging sessions lock");
         let result = open.begin_open(uuid);
-        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.sync_counts(&open);
         result
     }
 
@@ -481,14 +493,13 @@ impl ForgingSessions {
     fn cancel_open(&self, uuid: u128) {
         let mut open = self.open.lock().expect("forging sessions lock");
         open.cancel_open(uuid);
-        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.sync_counts(&open);
     }
 
     fn queue_pending_return(&self, uuid: u128, inventory: Arc<Inventory>) {
-        self.open
-            .lock()
-            .expect("forging sessions lock")
-            .queue_pending_return(uuid, inventory);
+        let mut open = self.open.lock().expect("forging sessions lock");
+        open.queue_pending_return(uuid, inventory);
+        self.sync_counts(&open);
     }
 
     fn finish_open(
@@ -499,14 +510,14 @@ impl ForgingSessions {
     ) -> Result<u64, Arc<Inventory>> {
         let mut open = self.open.lock().expect("forging sessions lock");
         let result = open.finish_open(uuid, inventory, buttons);
-        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.sync_counts(&open);
         result
     }
 
     fn finish_forge(&self, uuid: u128, session_id: u64) -> FinishForge {
         let mut open = self.open.lock().expect("forging sessions lock");
         let result = open.finish_forge(uuid, session_id);
-        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.sync_counts(&open);
         result
     }
 
@@ -613,21 +624,14 @@ impl ForgingSessions {
                 inventory.get_item(SECOND_INPUT_SLOT as u32),
             )
         {
-            match SkillManager::get_skill(player, SkillType::Forging) {
-                Ok(skill) => {
-                    if let Some(operation) = classify_operation(&first, &second, skill.level).await
-                    {
+            match SkillManager::get_level_by_uuid(uuid, SkillType::Forging) {
+                Ok(level) => {
+                    if let Some(operation) = classify_operation(&first, &second, level).await {
                         match operation {
-                            ForgingOperation::ItemRepair(plan) => {
+                            ForgingOperation::ItemRepair(planned) => {
                                 self.execute_item_repair(
-                                    player,
-                                    uuid,
-                                    session_id,
-                                    &inventory,
-                                    &first,
-                                    &second,
-                                    plan,
-                                    skill.level,
+                                    player, uuid, session_id, &inventory, &first, &second, planned,
+                                    level,
                                 )
                                 .await;
                             }
@@ -671,16 +675,13 @@ impl ForgingSessions {
         inventory: &Inventory,
         first: &ItemStack,
         second: &ItemStack,
-        plan: RepairPlan,
+        planned: PlannedRepair,
         level: u32,
     ) {
-        let first_key = first.get_registry_key().await;
-        let experience = repair::tool_spec(&first_key).map_or(0, |spec| {
-            repair::repair_experience(spec.material, plan.restored)
-        });
-        let repaired = repair::build_repaired_stack(first, plan.new_damage).await;
+        let experience = repair::repair_experience(planned.material, planned.plan.restored);
+        let repaired = repair::build_repaired_stack(first, planned.plan.new_damage).await;
         repair::try_upgrade_random_enchantment(&repaired, level).await;
-        let remaining_count = second.get_count().await.saturating_sub(plan.consumed);
+        let remaining_count = planned.material_count.saturating_sub(planned.plan.consumed);
         let remaining_stack = if remaining_count > 0 {
             Some(second.with_count(remaining_count).await)
         } else {
@@ -711,7 +712,8 @@ impl ForgingSessions {
         inventory.set_all_items(slots).await;
 
         if experience > 0
-            && let Err(error) = SkillManager::add_exp(player, SkillType::Forging, experience)
+            && let Err(error) =
+                SkillManager::add_exp_with_uuid(player, uuid, SkillType::Forging, experience)
         {
             tracing::error!(%error, "Failed to add forging experience");
         }
@@ -743,7 +745,7 @@ impl ForgingSessions {
     fn close_window(&self, uuid: u128) -> bool {
         let mut open = self.open.lock().expect("forging sessions lock");
         let closed = open.close_window(uuid);
-        self.active_count.store(open.len(), Ordering::Relaxed);
+        self.sync_counts(&open);
         closed
     }
 
@@ -755,12 +757,14 @@ impl ForgingSessions {
     }
 
     /// Cleans up a tracked or opening forging session when the player disconnects.
-    pub(crate) async fn on_player_leave(&self, player: &Player) {
-        let uuid = player_uuid(player);
+    pub(crate) async fn on_player_leave_uuid(&self, player: &Player, uuid: u128) {
+        if !self.has_active() && !self.has_any_pending_returns() {
+            return;
+        }
         let has_returns = {
             let mut open = self.open.lock().expect("forging sessions lock");
             let closed = open.leave_player(uuid);
-            self.active_count.store(open.len(), Ordering::Relaxed);
+            self.sync_counts(&open);
             closed || open.has_pending_returns(uuid)
         };
         if has_returns {
@@ -769,8 +773,10 @@ impl ForgingSessions {
     }
 
     /// Delivers any deferred forging items retained across a mid-forge disconnect or cancellation.
-    pub(crate) async fn on_player_join(&self, server: &Server, player: &Player) {
-        let uuid = player_uuid(player);
+    pub(crate) async fn on_player_join_uuid(&self, server: &Server, player: &Player, uuid: u128) {
+        if !self.has_any_pending_returns() {
+            return;
+        }
         let has_returns = self
             .open
             .lock()
@@ -824,10 +830,9 @@ impl ForgingSessions {
             if !return_reserved_items(server, player, &inventory).await {
                 break;
             }
-            self.open
-                .lock()
-                .expect("forging sessions lock")
-                .complete_pending_return(uuid, |front| Arc::ptr_eq(front, &inventory));
+            let mut open = self.open.lock().expect("forging sessions lock");
+            open.complete_pending_return(uuid, |front| Arc::ptr_eq(front, &inventory));
+            self.sync_counts(&open);
         }
     }
 }
@@ -1003,11 +1008,18 @@ async fn return_reserved_items(
         if server.is_some_and(|server| !is_same_online_player(server, player)) {
             return false;
         }
-        let empty_slot = (next_slot..storage_size).find(|&index| storage.get_item(index).is_none());
+        let empty_slot = if next_slot == 0 {
+            storage.first_empty()
+        } else if next_slot < storage_size {
+            (next_slot..storage_size).find(|&index| storage.get_item(index).is_none())
+        } else {
+            None
+        };
         if let Some(target_slot) = empty_slot {
             storage.set_item(target_slot, Some(stack)).await;
             next_slot = target_slot + 1;
         } else {
+            next_slot = storage_size;
             // Leave callbacks can still return items to storage, but must not drop them offline.
             if server.is_none() {
                 return false;
@@ -1202,7 +1214,7 @@ impl ChestWindowTemplate {
                     .deliver_pending_returns(Some(server), &online)
                     .await;
             }
-        } else {
+        } else if sessions.has_any_pending_returns() {
             sessions.deliver_pending_returns(Some(server), player).await;
         }
     }

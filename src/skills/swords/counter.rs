@@ -12,10 +12,15 @@ pub(crate) enum Counter {
 
 /// Rolls a counter attack for a defender with this swords level.
 pub(crate) fn roll(config: &CounterConfig, level: u32) -> Option<Counter> {
+    let counter_chance = chance(config, level);
+    let counter_roll = fastrand::f64();
+    if counter_roll >= counter_chance {
+        return None;
+    }
     outcome(
-        chance(config, level),
+        counter_chance,
         config.reflect_chance,
-        fastrand::f64(),
+        counter_roll,
         fastrand::f64(),
     )
 }

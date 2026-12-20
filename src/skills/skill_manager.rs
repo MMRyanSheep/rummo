@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use pumpkin_plugin_api::uuid::Uuid;
 use pumpkin_plugin_api::{Context, Player, Result, Server};
@@ -9,25 +9,51 @@ use super::experience::ExperienceConfig;
 use crate::storage::{Progress, SkillKey, SkillStorage};
 use crate::ui::bossbar_manager::BossBarManager;
 
-static MANAGER: Mutex<Option<SkillManager>> = Mutex::new(None);
-type LevelChangeHandler = Arc<dyn Fn(&Player, SkillType) + Send + Sync>;
+static MANAGER: Mutex<Option<Arc<SkillManager>>> = Mutex::new(None);
+type LevelChangeHandler = Arc<dyn Fn(&Player, SkillType, u32) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[repr(u8)]
 pub enum SkillType {
-    Mining,
-    Axes,
-    Unarmed,
-    Swords,
-    Maces,
-    Spears,
-    Forging,
-    Acrobatics,
-    Woodcutting,
-    Herbalism,
-    Alchemy,
+    Mining = 0,
+    Axes = 1,
+    Unarmed = 2,
+    Swords = 3,
+    Maces = 4,
+    Spears = 5,
+    Forging = 6,
+    Acrobatics = 7,
+    Woodcutting = 8,
+    Herbalism = 9,
+    Alchemy = 10,
 }
 
 impl SkillType {
+    pub(crate) const COUNT: usize = 11;
+    pub(crate) const ALL: [Self; Self::COUNT] = [
+        Self::Mining,
+        Self::Axes,
+        Self::Unarmed,
+        Self::Swords,
+        Self::Maces,
+        Self::Spears,
+        Self::Forging,
+        Self::Acrobatics,
+        Self::Woodcutting,
+        Self::Herbalism,
+        Self::Alchemy,
+    ];
+
+    #[inline]
+    pub(crate) const fn index(self) -> usize {
+        self as usize
+    }
+
+    #[inline]
+    pub(crate) const fn bit(self) -> u16 {
+        1u16 << (self as u8)
+    }
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::Mining => "mining",
@@ -92,16 +118,25 @@ pub struct SkillInfo {
 pub struct SkillManager {
     boss_bars: Arc<BossBarManager>,
     config: ExperienceConfig,
-    announcements: Arc<LevelAnnouncements>,
+    announcements: LevelAnnouncements,
     storage: Arc<SkillStorage>,
     server: Option<Arc<Server>>,
-    level_change_handler: Option<LevelChangeHandler>,
+    level_change_handler: OnceLock<LevelChangeHandler>,
 }
 
 impl SkillManager {
     /// Adds experience, carrying any surplus across levels.
     pub fn add_exp(player: &Player, skill_type: SkillType, exp: u32) -> Result<SkillInfo> {
-        Self::update_skill(player, skill_type, |config, current| {
+        Self::add_exp_with_uuid(player, player_uuid(player), skill_type, exp)
+    }
+
+    pub(crate) fn add_exp_with_uuid(
+        player: &Player,
+        uuid: u128,
+        skill_type: SkillType,
+        exp: u32,
+    ) -> Result<SkillInfo> {
+        Self::update_skill_with_uuid(player, uuid, skill_type, |config, current| {
             config.advance(
                 current.level,
                 u64::from(current.experience) + u64::from(exp),
@@ -146,36 +181,42 @@ impl SkillManager {
     }
 
     pub(crate) fn max_level() -> Result<u32> {
-        with_manager(|manager| manager.config.max_level())
+        Ok(get_manager()?.config.max_level())
     }
 
     pub fn get_skill(player: &Player, skill_type: SkillType) -> Result<SkillInfo> {
         let key = skill_key(player, skill_type);
-        let (storage, config) =
-            with_manager(|manager| (Arc::clone(&manager.storage), manager.config))?;
-        let progress = storage.progress(key)?;
-        Ok(skill_info(config, key, progress))
+        let manager = get_manager()?;
+        let progress = manager.storage.progress(key)?;
+        Ok(skill_info(&manager.config, key, progress))
     }
 
-    pub(crate) fn on_player_join(player: &Player) -> Result<()> {
-        let uuid = player_uuid(player);
-        let storage = with_manager(|manager| Arc::clone(&manager.storage))?;
-        storage.player_joined(uuid)
+    pub(crate) fn get_level(player: &Player, skill_type: SkillType) -> Result<u32> {
+        Self::get_level_by_uuid(player_uuid(player), skill_type)
     }
 
-    pub(crate) fn on_player_leave(player: &Player) {
-        let uuid = player_uuid(player);
-        let Ok(storage) = with_manager(|manager| Arc::clone(&manager.storage)) else {
+    pub(crate) fn get_level_by_uuid(uuid: u128, skill_type: SkillType) -> Result<u32> {
+        let manager = get_manager()?;
+        Ok(manager.storage.progress((uuid, skill_type))?.level)
+    }
+
+    pub(crate) fn on_player_join_uuid(uuid: u128) -> Result<()> {
+        let manager = get_manager()?;
+        manager.storage.player_joined(uuid)
+    }
+
+    pub(crate) fn on_player_leave_uuid(uuid: u128) {
+        let Ok(manager) = get_manager() else {
             return;
         };
-        storage.player_left(uuid);
+        manager.storage.player_left(uuid);
     }
 
     pub(crate) fn initialize(context: &Context, boss_bars: Arc<BossBarManager>) -> Result<()> {
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
         let server = Arc::new(context.get_server());
-        let manager = Self::open(directory, boss_bars, Some(Arc::clone(&server)))?;
+        let manager = Arc::new(Self::open(directory, boss_bars, Some(Arc::clone(&server)))?);
         let storage = Arc::clone(&manager.storage);
         for player in server.get_all_players() {
             storage.player_joined(player_uuid(&player))?;
@@ -186,11 +227,8 @@ impl SkillManager {
     }
 
     pub(crate) fn set_level_change_handler(handler: LevelChangeHandler) -> Result<()> {
-        let mut manager = MANAGER.lock().expect("skill manager lock");
-        let manager = manager
-            .as_mut()
-            .ok_or_else(|| "Skill manager is not loaded".to_owned())?;
-        manager.level_change_handler = Some(handler);
+        let manager = get_manager()?;
+        let _ = manager.level_change_handler.set(handler);
         Ok(())
     }
 
@@ -198,11 +236,9 @@ impl SkillManager {
         let manager = MANAGER.lock().expect("skill manager lock").take();
         if let Some(manager) = manager {
             // Flush and close storage before awaiting UI cleanup so an interrupted unload cannot drop data or leave the database open.
-            let SkillManager {
-                storage, boss_bars, ..
-            } = manager;
-            let flush_result = storage.shutdown();
-            drop(storage);
+            let flush_result = manager.storage.shutdown();
+            let boss_bars = Arc::clone(&manager.boss_bars);
+            drop(manager);
             boss_bars.shutdown().await;
             flush_result?;
         }
@@ -215,9 +251,7 @@ impl SkillManager {
         server: Option<Arc<Server>>,
     ) -> Result<Self> {
         let config = ExperienceConfig::load(&directory.join("experience.toml"))?;
-        let announcements = Arc::new(LevelAnnouncements::load(
-            &directory.join("announcements.toml"),
-        )?);
+        let announcements = LevelAnnouncements::load(&directory.join("announcements.toml"))?;
         let storage = Arc::new(SkillStorage::open(directory)?);
         Ok(Self {
             boss_bars,
@@ -225,37 +259,39 @@ impl SkillManager {
             announcements,
             storage,
             server,
-            level_change_handler: None,
+            level_change_handler: OnceLock::new(),
         })
     }
 
     fn update_skill(
         player: &Player,
         skill_type: SkillType,
-        update: impl FnOnce(ExperienceConfig, Progress) -> Progress,
+        update: impl FnOnce(&ExperienceConfig, Progress) -> Progress,
     ) -> Result<SkillInfo> {
-        let key = skill_key(player, skill_type);
-        let (storage, config, boss_bars, announcements, server, handler) =
-            with_manager(|manager| {
-                (
-                    Arc::clone(&manager.storage),
-                    manager.config,
-                    Arc::clone(&manager.boss_bars),
-                    Arc::clone(&manager.announcements),
-                    manager.server.clone(),
-                    manager.level_change_handler.clone(),
-                )
-            })?;
-        let (info, previous_level) =
-            apply_progress_update(&storage, config, &boss_bars, key, |current| {
-                update(config, current)
-            })?;
+        Self::update_skill_with_uuid(player, player_uuid(player), skill_type, update)
+    }
+
+    fn update_skill_with_uuid(
+        player: &Player,
+        uuid: u128,
+        skill_type: SkillType,
+        update: impl FnOnce(&ExperienceConfig, Progress) -> Progress,
+    ) -> Result<SkillInfo> {
+        let key = (uuid, skill_type);
+        let manager = get_manager()?;
+        let (info, previous_level) = apply_progress_update(
+            &manager.storage,
+            &manager.config,
+            &manager.boss_bars,
+            key,
+            |current| update(&manager.config, current),
+        )?;
         if info.level != previous_level {
-            if let Some(handler) = handler {
-                handler(player, skill_type);
+            if let Some(handler) = manager.level_change_handler.get() {
+                handler(player, skill_type, info.level);
             }
-            if let Some(server) = server.as_deref() {
-                announcements.announce_if_milestone(
+            if let Some(server) = manager.server.as_deref() {
+                manager.announcements.announce_if_milestone(
                     server,
                     player,
                     skill_type,
@@ -275,7 +311,7 @@ impl SkillManager {
     ) -> Result<(SkillInfo, u32)> {
         apply_progress_update(
             &self.storage,
-            self.config,
+            &self.config,
             &self.boss_bars,
             key,
             |current| {
@@ -293,7 +329,7 @@ impl SkillManager {
     ) -> Result<(SkillInfo, u32)> {
         apply_progress_update(
             &self.storage,
-            self.config,
+            &self.config,
             &self.boss_bars,
             key,
             |current| {
@@ -306,7 +342,7 @@ impl SkillManager {
 
 fn apply_progress_update(
     storage: &SkillStorage,
-    config: ExperienceConfig,
+    config: &ExperienceConfig,
     boss_bars: &BossBarManager,
     key: SkillKey,
     update: impl FnOnce(Progress) -> Progress,
@@ -320,7 +356,7 @@ fn apply_progress_update(
 }
 
 fn skill_info(
-    config: ExperienceConfig,
+    config: &ExperienceConfig,
     (player_uuid, skill_type): SkillKey,
     progress: Progress,
 ) -> SkillInfo {
@@ -350,12 +386,12 @@ pub(crate) fn to_pumpkin_uuid(uuid: u128) -> Uuid {
     }
 }
 
-fn with_manager<T>(use_manager: impl FnOnce(&SkillManager) -> T) -> Result<T> {
+fn get_manager() -> Result<Arc<SkillManager>> {
     MANAGER
         .lock()
         .expect("skill manager lock")
         .as_ref()
-        .map(use_manager)
+        .map(Arc::clone)
         .ok_or_else(|| "Skill manager is not loaded".into())
 }
 
@@ -455,7 +491,7 @@ mod tests {
             None
         );
 
-        *MANAGER.lock().unwrap() = Some(manager);
+        *MANAGER.lock().unwrap() = Some(Arc::new(manager));
         let shutdown_result = {
             let mut future = std::pin::pin!(SkillManager::shutdown());
             let mut context = std::task::Context::from_waker(std::task::Waker::noop());

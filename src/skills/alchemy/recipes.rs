@@ -252,33 +252,38 @@ impl PotionKind {
     }
 }
 
+/// Returns the static canonical vanilla ingredient name if `item_id` is a valid brewing ingredient.
+pub(crate) fn canonical_vanilla_ingredient(item_id: &str) -> Option<&'static str> {
+    match item_id {
+        "blaze_powder" => Some("blaze_powder"),
+        "breeze_rod" => Some("breeze_rod"),
+        "cobweb" => Some("cobweb"),
+        "dragon_breath" => Some("dragon_breath"),
+        "fermented_spider_eye" => Some("fermented_spider_eye"),
+        "ghast_tear" => Some("ghast_tear"),
+        "glistering_melon_slice" => Some("glistering_melon_slice"),
+        "glowstone_dust" => Some("glowstone_dust"),
+        "golden_carrot" => Some("golden_carrot"),
+        "gunpowder" => Some("gunpowder"),
+        "ice_ball" => Some("ice_ball"),
+        "magma_cream" => Some("magma_cream"),
+        "nether_wart" => Some("nether_wart"),
+        "phantom_membrane" => Some("phantom_membrane"),
+        "pufferfish" => Some("pufferfish"),
+        "rabbit_foot" => Some("rabbit_foot"),
+        "redstone" => Some("redstone"),
+        "slime_block" => Some("slime_block"),
+        "spider_eye" => Some("spider_eye"),
+        "stone" => Some("stone"),
+        "sugar" => Some("sugar"),
+        "turtle_helmet" => Some("turtle_helmet"),
+        _ => None,
+    }
+}
+
 /// Reports whether `item_id` (unnamespaced vanilla key) is a valid vanilla brewing ingredient.
 pub(crate) fn is_vanilla_ingredient(item_id: &str) -> bool {
-    matches!(
-        item_id,
-        "blaze_powder"
-            | "breeze_rod"
-            | "cobweb"
-            | "dragon_breath"
-            | "fermented_spider_eye"
-            | "ghast_tear"
-            | "glistering_melon_slice"
-            | "glowstone_dust"
-            | "golden_carrot"
-            | "gunpowder"
-            | "ice_ball"
-            | "magma_cream"
-            | "nether_wart"
-            | "phantom_membrane"
-            | "pufferfish"
-            | "rabbit_foot"
-            | "redstone"
-            | "slime_block"
-            | "spider_eye"
-            | "stone"
-            | "sugar"
-            | "turtle_helmet"
-    )
+    canonical_vanilla_ingredient(item_id).is_some()
 }
 
 /// Returns the Alchemy experience stage if `(container, potion, ingredient_id)` matches a vanilla recipe.

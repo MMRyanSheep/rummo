@@ -140,11 +140,38 @@ impl LevelAnnouncements {
             return;
         };
         let player_name = player.get_name();
-        for recipient in server.get_all_players() {
+        let players = server.get_all_players();
+        if players.is_empty() {
+            return;
+        }
+        // Custom templates without `{skill}` produce identical text for every locale.
+        if let Some(template) = self.message.as_deref()
+            && !template.contains("{skill}")
+        {
+            let args: [(&str, &dyn Display); 2] = [("player", &player_name), ("level", &milestone)];
+            let text = i18n::format_template(template, &args);
+            let legacy = has_legacy_formatting(&text);
+            for recipient in players {
+                recipient.send_system_message(self.build_component_known(&text, legacy), false);
+            }
+            return;
+        }
+        // Cache rendered text per distinct loaded Messages table (typically 1-2 locales across 300 players).
+        let mut rendered_by_locale: Vec<(usize, String, bool)> = Vec::with_capacity(4);
+        for recipient in players {
             let messages = i18n::for_player(&recipient);
-            let text = self.render(&messages, &player_name, skill, milestone);
-            let component = self.build_component(&text);
-            recipient.send_system_message(component, false);
+            let ptr = std::sync::Arc::as_ptr(&messages) as usize;
+            let index =
+                if let Some(index) = rendered_by_locale.iter().position(|(p, _, _)| *p == ptr) {
+                    index
+                } else {
+                    let text = self.render(&messages, &player_name, skill, milestone);
+                    let legacy = has_legacy_formatting(&text);
+                    rendered_by_locale.push((ptr, text, legacy));
+                    rendered_by_locale.len() - 1
+                };
+            let (_, ref text, legacy) = rendered_by_locale[index];
+            recipient.send_system_message(self.build_component_known(text, legacy), false);
         }
     }
 
@@ -167,8 +194,8 @@ impl LevelAnnouncements {
         }
     }
 
-    fn build_component(&self, text: &str) -> TextComponent {
-        if has_legacy_formatting(text) {
+    fn build_component_known(&self, text: &str, legacy: bool) -> TextComponent {
+        if legacy {
             self.color.apply(TextComponent::text("")).add_child(
                 TextComponent::from_legacy_string_with_code(text, LEGACY_COLOR_PREFIX),
             )

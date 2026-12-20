@@ -52,9 +52,9 @@ pub(crate) async fn try_cripple_player(
     level: u32,
     attack_strength: f64,
 ) {
-    if target.get_health() <= 0.0
+    if !should_trigger(chance(config, level, attack_strength), fastrand::f64())
+        || target.get_health() <= 0.0
         || target.has_effect(StatusEffectType::Slowness)
-        || !should_trigger(chance(config, level, attack_strength), fastrand::f64())
     {
         return;
     }
@@ -68,9 +68,9 @@ pub(crate) async fn try_cripple_living(
     level: u32,
     attack_strength: f64,
 ) {
-    if target.is_dead()
+    if !should_trigger(chance(config, level, attack_strength), fastrand::f64())
+        || target.is_dead()
         || target.has_effect(StatusEffectType::Slowness)
-        || !should_trigger(chance(config, level, attack_strength), fastrand::f64())
     {
         return;
     }

@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+#[cfg(test)]
+use pumpkin_plugin_api::IntoItemKey;
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerInteractEvent};
 use pumpkin_plugin_api::events_wit::InteractAction;
-use pumpkin_plugin_api::{Context, IntoItemKey, Player, Server};
+use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::ability_registry::AbilityRegistry;
@@ -15,7 +17,7 @@ pub(crate) fn register(context: &Context, ability_registry: Arc<AbilityRegistry>
     context.register_event_handler(
         RightClickAir { ability_registry },
         EventPriority::Normal,
-        true,
+        false,
     );
 }
 struct RightClickAir {
@@ -30,19 +32,47 @@ impl EventHandler<PlayerInteractEvent> for RightClickAir {
         if data.cancelled || data.action != InteractAction::RightClickAir {
             return;
         }
-        let held_item = get_held_item(&data.player).await;
-        if !server
-            .get_player_by_uuid(data.player.get_id())
-            .is_some_and(|online| online.as_entity().get_id() == data.player.as_entity().get_id())
-        {
-            return;
-        }
-        // No stack means an empty main hand.
-        if let Some(ability_id) =
-            held_item.map_or(Some(AbilityId::Berserk), |item| item.ability_id())
-        {
-            active_ability_manager::activate(&self.ability_registry, ability_id, &data.player);
-        }
+        // Check held item first; only revalidate the player session if we actually suspended on `.await`.
+        let ability_id = match data.player.get_item_in_hand(Hand::Right) {
+            None => AbilityId::Berserk,
+            Some(stack) => {
+                let key = stack.get_registry_key().await;
+                let Some(ability_id) = ability_for_registry_key(&key) else {
+                    return;
+                };
+                if !server
+                    .get_player_by_uuid(data.player.get_id())
+                    .is_some_and(|online| {
+                        online.as_entity().get_id() == data.player.as_entity().get_id()
+                    })
+                {
+                    return;
+                }
+                ability_id
+            }
+        };
+        active_ability_manager::activate(&self.ability_registry, ability_id, &data.player);
+    }
+}
+
+fn category_for_registry_key(key: &str) -> HeldItemCategory {
+    match vanilla_key(key) {
+        Some("air") => HeldItemCategory::Unarmed,
+        Some(id) if is_axe(id) => HeldItemCategory::Axes,
+        Some(
+            "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
+            | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
+        ) => HeldItemCategory::Mining,
+        _ => HeldItemCategory::Other,
+    }
+}
+
+fn ability_for_registry_key(key: &str) -> Option<AbilityId> {
+    match category_for_registry_key(key) {
+        HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
+        HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
+        HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
+        HeldItemCategory::Other => None,
     }
 }
 
@@ -54,12 +84,13 @@ pub(crate) enum HeldItemCategory {
     Other,
 }
 
+#[cfg(test)]
 pub(crate) struct HeldItem {
-    #[cfg_attr(not(test), expect(dead_code, reason = "What is this for?"))]
     pub(crate) item_id: String,
     pub(crate) category: HeldItemCategory,
 }
 
+#[cfg(test)]
 impl HeldItem {
     fn ability_id(&self) -> Option<AbilityId> {
         match self.category {
@@ -71,26 +102,12 @@ impl HeldItem {
     }
 
     fn from_registry_key(key: String) -> Self {
-        let category = match vanilla_key(&key) {
-            Some("air") => HeldItemCategory::Unarmed,
-            Some(id) if is_axe(id) => HeldItemCategory::Axes,
-            Some(
-                "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
-                | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
-            ) => HeldItemCategory::Mining,
-            _ => HeldItemCategory::Other,
-        };
+        let category = category_for_registry_key(&key);
         Self {
             item_id: key.into_item_key(),
             category,
         }
     }
-}
-
-/// Returns the player's current main-hand item, if any.
-pub(crate) async fn get_held_item(player: &Player) -> Option<HeldItem> {
-    let stack = player.get_item_in_hand(Hand::Right)?;
-    Some(HeldItem::from_registry_key(stack.get_registry_key().await))
 }
 
 #[cfg(test)]

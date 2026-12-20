@@ -1,14 +1,18 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::common::BlockPos;
-use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 use pumpkin_plugin_api::{Block, BlockTypeExt, Player, Result as PluginResult, World};
 
+use crate::fast_hash::FxHashMap;
+
 const PLACED_ORE_COOLDOWN: Duration = Duration::from_secs(15 * 60);
-const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60;
+const CLEANUP_INTERVAL_TICKS: u64 = 20 * 15;
 const MAX_CLEANUP_PER_RUN: usize = 2_048;
+const MAX_TOMBSTONES_PER_RUN: usize = 8_192;
 
 const TRACKED_ORES: &[&str] = &[
     "ancient_debris",
@@ -34,6 +38,8 @@ const TRACKED_ORES: &[&str] = &[
 ];
 
 static ORE_STATE_TABLE: OnceLock<OreStateTable> = OnceLock::new();
+static TRACKED_COUNT: AtomicUsize = AtomicUsize::new(0);
+static CLEANUP_TASK: Mutex<Option<u32>> = Mutex::new(None);
 static PLACED_ORES: LazyLock<Mutex<PlacedOreTracker>> =
     LazyLock::new(|| Mutex::new(PlacedOreTracker::default()));
 
@@ -86,8 +92,8 @@ struct BlockKey {
 
 #[derive(Default)]
 struct PlacedOreTracker {
-    world_ids: HashMap<String, u32>,
-    placed: HashMap<BlockKey, Instant>,
+    world_ids: FxHashMap<String, u32>,
+    placed: FxHashMap<BlockKey, Instant>,
     expirations: VecDeque<(Instant, BlockKey)>,
 }
 
@@ -140,13 +146,21 @@ impl PlacedOreTracker {
         let Some(key) = self.key_for_existing_world(world, pos) else {
             return false;
         };
-        self.placed
-            .remove(&key)
-            .is_some_and(|expires_at| now < expires_at)
+        let removed = self.placed.remove(&key);
+        if self.placed.is_empty() {
+            self.expirations.clear();
+        }
+        removed.is_some_and(|expires_at| now < expires_at)
     }
 
     fn cleanup(&mut self, now: Instant, max_entries: usize) {
-        for _ in 0..max_entries {
+        if self.placed.is_empty() {
+            self.expirations.clear();
+            return;
+        }
+        let mut live_removed = 0usize;
+        let mut tombstones_skipped = 0usize;
+        while live_removed < max_entries && tombstones_skipped < MAX_TOMBSTONES_PER_RUN {
             let Some(&(expires_at, key)) = self.expirations.front() else {
                 break;
             };
@@ -160,7 +174,16 @@ impl PlacedOreTracker {
                 .is_some_and(|&current| current == expires_at)
             {
                 self.placed.remove(&key);
+                live_removed += 1;
+            } else {
+                tombstones_skipped += 1;
             }
+        }
+        if self.placed.is_empty() {
+            self.expirations.clear();
+        } else if self.expirations.len() > self.placed.len().max(1024).saturating_mul(4) {
+            self.expirations
+                .retain(|&(expires_at, key)| self.placed.get(&key) == Some(&expires_at));
         }
     }
 
@@ -183,8 +206,31 @@ pub(crate) fn block_id(block: &str) -> &str {
 }
 
 /// Returns whether a block belongs to the tracked `# Ores` list.
+#[inline]
 pub(crate) fn is_tracked_ore(block: &str) -> bool {
-    TRACKED_ORES.contains(&block_id(block))
+    matches!(
+        block_id(block),
+        "ancient_debris"
+            | "deepslate_diamond_ore"
+            | "diamond_ore"
+            | "deepslate_copper_ore"
+            | "deepslate_gold_ore"
+            | "deepslate_emerald_ore"
+            | "copper_ore"
+            | "deepslate_lapis_ore"
+            | "deepslate_iron_ore"
+            | "gold_ore"
+            | "nether_gold_ore"
+            | "emerald_ore"
+            | "iron_ore"
+            | "deepslate_redstone_ore"
+            | "lapis_ore"
+            | "deepslate_coal_ore"
+            | "redstone_ore"
+            | "coal_ore"
+            | "nether_quartz_ore"
+            | "gilded_blackstone"
+    )
 }
 
 /// Returns whether a block state ID belongs to a tracked `# Ores` block.
@@ -196,22 +242,29 @@ pub(crate) fn is_tracked_ore_state_id(state_id: u16) -> bool {
     table.contains(state_id)
 }
 
+#[inline]
 fn has_tracked_placements() -> bool {
-    !PLACED_ORES
-        .lock()
-        .expect("placed ore tracker lock")
-        .placed
-        .is_empty()
+    TRACKED_COUNT.load(Ordering::Relaxed) > 0
 }
 
 pub(crate) fn schedule_cleanup() {
-    schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
-        let now = Instant::now();
-        PLACED_ORES
-            .lock()
-            .expect("placed ore tracker lock")
-            .cleanup(now, MAX_CLEANUP_PER_RUN);
-    });
+    let task_id =
+        schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
+            if !has_tracked_placements() {
+                return;
+            }
+            let now = Instant::now();
+            let mut tracker = PLACED_ORES.lock().expect("placed ore tracker lock");
+            tracker.cleanup(now, MAX_CLEANUP_PER_RUN);
+            TRACKED_COUNT.store(tracker.placed.len(), Ordering::Relaxed);
+        });
+    let previous = CLEANUP_TASK
+        .lock()
+        .expect("placed ore cleanup lock")
+        .replace(task_id);
+    if let Some(previous) = previous {
+        cancel_task(previous);
+    }
 }
 
 pub(crate) fn record_placement(player: &Player, block: &str, pos: BlockPos) {
@@ -220,26 +273,25 @@ pub(crate) fn record_placement(player: &Player, block: &str, pos: BlockPos) {
     }
     let world = player.get_world().get_id();
     let now = Instant::now();
-    PLACED_ORES
-        .lock()
-        .expect("placed ore tracker lock")
-        .record_at(&world, pos, now);
+    let mut tracker = PLACED_ORES.lock().expect("placed ore tracker lock");
+    tracker.record_at(&world, pos, now);
+    TRACKED_COUNT.store(tracker.placed.len(), Ordering::Relaxed);
 }
 
 /// Reports whether breaking `block` at `pos` may award mining experience.
 ///
 /// This does not consume the placement: the block break event fires before the drop event,
 /// and `can_multiply_drops_by_state_id` still needs to see it.
-pub(crate) fn can_gain_experience(player: &Player, block: &str, pos: BlockPos) -> bool {
+pub(crate) fn can_gain_experience(world: &World, block: &str, pos: BlockPos) -> bool {
     if !is_tracked_ore(block) || !has_tracked_placements() {
         return true;
     }
-    let world = player.get_world().get_id();
+    let world_id = world.get_id();
     let now = Instant::now();
     !PLACED_ORES
         .lock()
         .expect("placed ore tracker lock")
-        .is_recently_placed_at(&world, pos, now)
+        .is_recently_placed_at(&world_id, pos, now)
 }
 
 /// Reports whether the drops of `state_id` broken at `pos` may be multiplied.
@@ -254,14 +306,19 @@ pub(crate) fn can_multiply_drops_by_state_id(world: &World, state_id: u16, pos: 
     }
     let world_id = world.get_id();
     let now = Instant::now();
-    !PLACED_ORES
-        .lock()
-        .expect("placed ore tracker lock")
-        .take_recent_placement_at(&world_id, pos, now)
+    let mut tracker = PLACED_ORES.lock().expect("placed ore tracker lock");
+    let was_recent = tracker.take_recent_placement_at(&world_id, pos, now);
+    TRACKED_COUNT.store(tracker.placed.len(), Ordering::Relaxed);
+    !was_recent
 }
 
 pub(crate) fn clear() {
+    let previous = CLEANUP_TASK.lock().expect("placed ore cleanup lock").take();
+    if let Some(task_id) = previous {
+        cancel_task(task_id);
+    }
     PLACED_ORES.lock().expect("placed ore tracker lock").clear();
+    TRACKED_COUNT.store(0, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -409,5 +466,47 @@ mod tests {
         for unexpected in [1, 62, 65, 128, 130, 191, 500, u16::MAX] {
             assert!(!table.contains(unexpected), "{unexpected}");
         }
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_placed_ore_tracker() {
+        use std::hint::black_box;
+
+        let mut tracker = PlacedOreTracker::default();
+        let now = Instant::now();
+        for i in 0i32..5_000 {
+            tracker.record_at("overworld", pos(i, 64, i * 2), now);
+        }
+
+        let blocks = [
+            "stone",
+            "deepslate",
+            "diamond_ore",
+            "deepslate_iron_ore",
+            "cobblestone",
+            "ancient_debris",
+            "dirt",
+            "coal_ore",
+        ];
+
+        let t_hot = Instant::now();
+        let mut hits = 0usize;
+        for i in 0i32..100_000 {
+            let b = blocks[(i as usize) % blocks.len()];
+            if is_tracked_ore(b)
+                && tracker.is_recently_placed_at(
+                    "overworld",
+                    pos(i % 10_000, 64, (i % 10_000) * 2),
+                    now,
+                )
+            {
+                hits += 1;
+            }
+        }
+        black_box(hits);
+        let hot_elapsed = t_hot.elapsed();
+        println!("[BENCH] placed_ore_100k_checks: {:?}", hot_elapsed);
     }
 }

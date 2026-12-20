@@ -1,23 +1,24 @@
 mod cache;
 mod sqlite;
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pumpkin_plugin_api::Result;
-use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 
 use crate::skills::skill_manager::SkillType;
 
 use self::cache::SkillCache;
 use self::sqlite::SkillDatabase;
 
-const FLUSH_INTERVAL_TICKS: u64 = 20 * 30;
+// Coalesce high-concurrency dirty updates over 60 seconds; shutdown performs a durable flush.
+const FLUSH_INTERVAL_TICKS: u64 = 20 * 60;
 
 pub(crate) type SkillKey = (u128, SkillType);
-pub(super) type PlayerSkills = HashMap<SkillType, Progress>;
-type SkillRows = HashMap<u128, PlayerSkills>;
+pub(super) type PlayerSkills = [Progress; SkillType::COUNT];
+pub(super) type FlushRow = (u128, SkillType, Progress);
+pub(super) type FlushBatch = Vec<FlushRow>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Progress {
@@ -37,6 +38,7 @@ impl Default for Progress {
 pub(crate) struct SkillStorage {
     database: SkillDatabase,
     cache: Mutex<SkillCache>,
+    autosave_task: Mutex<Option<u32>>,
 }
 
 impl SkillStorage {
@@ -45,6 +47,7 @@ impl SkillStorage {
         Ok(Self {
             database,
             cache: Mutex::new(SkillCache::default()),
+            autosave_task: Mutex::new(None),
         })
     }
 
@@ -116,16 +119,25 @@ impl SkillStorage {
 
     pub(crate) fn schedule_autosave(self: &Arc<Self>) {
         let storage = Arc::downgrade(self);
-        schedule_repeating_task(FLUSH_INTERVAL_TICKS, FLUSH_INTERVAL_TICKS, move |_| {
-            let storage = storage.clone();
-            async move {
-                if let Some(storage) = storage.upgrade()
-                    && let Err(error) = storage.flush_pending()
-                {
-                    tracing::error!("Failed to save skill experience: {error}");
+        let task_id =
+            schedule_repeating_task(FLUSH_INTERVAL_TICKS, FLUSH_INTERVAL_TICKS, move |_| {
+                let storage = storage.clone();
+                async move {
+                    if let Some(storage) = storage.upgrade()
+                        && let Err(error) = storage.flush_pending()
+                    {
+                        tracing::error!("Failed to save skill experience: {error}");
+                    }
                 }
-            }
-        });
+            });
+        let previous = self
+            .autosave_task
+            .lock()
+            .expect("skill autosave task lock")
+            .replace(task_id);
+        if let Some(previous) = previous {
+            cancel_task(previous);
+        }
     }
 
     pub(crate) fn flush_pending(&self) -> Result<()> {
@@ -139,11 +151,19 @@ impl SkillStorage {
         self.cache
             .lock()
             .expect("skill cache lock")
-            .finish_flush(batch, result.is_ok());
+            .finish_flush(result.is_ok());
         result
     }
 
     pub(crate) fn shutdown(&self) -> Result<()> {
+        let task_id = self
+            .autosave_task
+            .lock()
+            .expect("skill autosave task lock")
+            .take();
+        if let Some(task_id) = task_id {
+            cancel_task(task_id);
+        }
         // Pumpkin drains guest callbacks before invoking on_unload.
         let pending = self.cache.lock().expect("skill cache lock").take_pending();
         self.database.commit_durable(&pending)
@@ -151,12 +171,7 @@ impl SkillStorage {
 
     #[cfg(test)]
     pub(crate) fn persisted_progress(&self, (uuid, skill): SkillKey) -> Result<Progress> {
-        Ok(self
-            .database
-            .load_player(uuid)?
-            .get(&skill)
-            .copied()
-            .unwrap_or_default())
+        Ok(self.database.load_player(uuid)?[skill.index()])
     }
 }
 
@@ -294,6 +309,93 @@ mod tests {
         let reopened = SkillStorage::open(&directory).unwrap();
         assert_eq!(reopened.progress(key).unwrap(), second);
         drop(reopened);
+
+        fs::remove_file(directory.join("skills.redb")).unwrap();
+        fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_storage_and_redb() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let directory = temp_dir("bench-300ccu");
+        let storage = SkillStorage::open(&directory).unwrap();
+        let all_skills = [
+            SkillType::Mining,
+            SkillType::Axes,
+            SkillType::Unarmed,
+            SkillType::Swords,
+            SkillType::Maces,
+            SkillType::Spears,
+            SkillType::Forging,
+            SkillType::Acrobatics,
+            SkillType::Woodcutting,
+            SkillType::Herbalism,
+            SkillType::Alchemy,
+        ];
+
+        for player in 1u128..=300 {
+            storage.player_joined(player).unwrap();
+            for (idx, &skill) in all_skills.iter().enumerate() {
+                storage
+                    .update((player, skill), |_| Progress {
+                        level: (idx as u32 % 50) + 1,
+                        experience: 100,
+                    })
+                    .unwrap();
+            }
+        }
+        storage.flush_pending().unwrap();
+        drop(storage);
+
+        let storage = SkillStorage::open(&directory).unwrap();
+        let t_join = Instant::now();
+        for player in 1u128..=300 {
+            storage.player_joined(player).unwrap();
+        }
+        let join_elapsed = t_join.elapsed();
+
+        let t_hot = Instant::now();
+        let mut acc = 0u64;
+        for iter in 0u32..100_000 {
+            let player = u128::from((iter % 300) + 1);
+            let skill = all_skills[(iter as usize) % all_skills.len()];
+            let (_, after) = storage
+                .update((player, skill), |p| Progress {
+                    level: p.level,
+                    experience: p.experience.wrapping_add(1),
+                })
+                .unwrap();
+            let read = storage.progress((player, skill)).unwrap();
+            acc = acc.wrapping_add(u64::from(after.experience + read.level));
+        }
+        black_box(acc);
+        let hot_elapsed = t_hot.elapsed();
+
+        let t_flush = Instant::now();
+        for round in 0u32..10 {
+            for player in 1u128..=300 {
+                for &skill in &all_skills[..5] {
+                    storage
+                        .update((player, skill), |p| Progress {
+                            level: p.level,
+                            experience: p.experience + round + 1,
+                        })
+                        .unwrap();
+                }
+            }
+            storage.flush_pending().unwrap();
+        }
+        let flush_elapsed = t_flush.elapsed();
+        drop(storage);
+
+        println!(
+            "[BENCH] storage_300ccu: join_300={:?}, 100k_update+read={:?}, 10x_1500row_flush={:?}",
+            join_elapsed, hot_elapsed, flush_elapsed
+        );
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
         fs::remove_dir(directory).unwrap();

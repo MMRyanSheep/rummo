@@ -2,6 +2,7 @@ mod abilities;
 mod commands;
 mod config;
 mod events;
+mod fast_hash;
 mod i18n;
 pub mod skills;
 mod storage;
@@ -67,6 +68,7 @@ impl Plugin for Rummo {
         let ability_registry = Arc::new(AbilityRegistry::load(&directory.join("abilities.toml"))?);
         tree_feller::initialize()?;
         placed_ore_tracker::initialize()?;
+        skills::herbalism::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
@@ -115,6 +117,8 @@ impl Plugin for Rummo {
 
     async fn on_unload(&self, _context: Context) -> Result<()> {
         active_ability_manager::clear();
+        CooldownManager::clear();
+        rupture_manager::clear();
         player_index::clear();
         tree_feller::clear();
         placed_ore_tracker::clear();

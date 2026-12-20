@@ -5,6 +5,7 @@ use pumpkin_plugin_api::{Context, ItemStack, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
+use crate::skills::axes::is_axe;
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
 use crate::skills::mining::placed_ore_tracker;
 use crate::skills::skill_manager::player_uuid;
@@ -30,9 +31,13 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         // Drops fire before replacement, so the world still holds the broken block state.
         let state_id = data.target_world.get_block_state_id(data.block_pos);
         if let Some(kind) = tree_feller::wood_kind_from_state_id(state_id) {
-            if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller)
-                || player.get_item_in_hand(Hand::Right).is_none()
-            {
+            if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller) {
+                return;
+            }
+            let Some(hand) = player.get_item_in_hand(Hand::Right) else {
+                return;
+            };
+            if !is_axe(&hand.get_registry_key().await) {
                 return;
             }
             let expected = vanilla_key(kind.item_key());
@@ -45,8 +50,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                 drops_origin |= vanilla_key(&key) == expected;
             }
             if drops_origin {
-                tree_feller::try_fell_tree(
-                    player,
+                tree_feller::fell_tree_verified(
                     &data.target_world,
                     kind,
                     data.block_pos,

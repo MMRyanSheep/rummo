@@ -33,13 +33,13 @@ struct ForgingInventoryClick {
 
 impl EventHandler<InventoryClickEvent> for ForgingInventoryClick {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
+        if !self.sessions.has_active() {
+            return;
+        }
         let Ok(mut data) = event.get() else {
             return;
         };
-        if data.cancelled
-            || data.window_type != Some(Screen::Generic9x3)
-            || !self.sessions.has_active()
-        {
+        if data.cancelled || data.window_type != Some(Screen::Generic9x3) {
             return;
         }
         let uuid = player_uuid(&data.player);
@@ -116,13 +116,17 @@ struct BrewingInventoryClick;
 
 impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
+        if !stand_tracker::has_open_stands() {
+            return;
+        }
         let Ok(data) = event.get() else {
             return;
         };
         if data.cancelled || data.window_type != Some(Screen::BrewingStand) {
             return;
         }
-        let Some((world_name, pos)) = stand_tracker::get_open_stand(&data.player) else {
+        let uuid = player_uuid(&data.player);
+        let Some((world_name, pos)) = stand_tracker::get_open_stand_uuid(uuid) else {
             return;
         };
 
@@ -162,7 +166,7 @@ impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
             {
                 let absorbed_by_fuel = item_id == "blaze_powder"
                     && fuel_slot_absorbs(&container, clicked.get_count().await).await;
-                !absorbed_by_fuel && can_accept_ingredient(&container, &item_id).await
+                !absorbed_by_fuel && can_accept_ingredient(&container, item_id).await
             } else {
                 false
             }
@@ -171,7 +175,7 @@ impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
         };
 
         if placed_ingredient {
-            stand_tracker::record_owner_if_open(&data.player, &world_name, pos);
+            stand_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
         }
     }
 }

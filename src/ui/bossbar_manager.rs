@@ -1,8 +1,11 @@
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
+use std::future::{Future, poll_fn};
 use std::mem;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::boss_bar::{BossBar, BossBarColor, BossBarDivision};
@@ -12,12 +15,14 @@ use serde::Deserialize;
 
 use super::bossbar_scheduler;
 use crate::config;
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::skills::skill_manager::{SkillInfo, SkillType, player_uuid, to_pumpkin_uuid};
 
 const DEFAULT_CONFIG: &str = include_str!("../../config/bossbar.toml");
 const RENDER_DELAY_TICKS: u64 = 4;
 const RENDER_DELAY: Duration = Duration::from_millis(50 * RENDER_DELAY_TICKS);
 const HIDE_AFTER: Duration = Duration::from_secs(5);
+const CONCURRENT_BAR_OPS: usize = 32;
 // Vanilla boss bar is 182px wide; changes smaller than ~0.5px are invisible.
 const HEALTH_EPSILON: f32 = 1.0 / 364.0;
 
@@ -55,11 +60,11 @@ impl PartialOrd for ExpirationEntry {
 
 #[derive(Default)]
 struct BossBarState {
-    online_players: HashSet<u128>,
-    bars: HashMap<u128, Arc<PlayerBossBar>>,
-    dirty: HashMap<u128, (SkillType, SkillInfo)>,
+    online_players: FxHashSet<u128>,
+    bars: FxHashMap<u128, Arc<PlayerBossBar>>,
+    dirty: FxHashMap<u128, (SkillType, SkillInfo)>,
     render_at: Option<Instant>,
-    expires_at: HashMap<u128, ExpirationRecord>,
+    expires_at: FxHashMap<u128, ExpirationRecord>,
     expiration_queue: BinaryHeap<Reverse<ExpirationEntry>>,
     next_generation: u64,
 }
@@ -115,21 +120,34 @@ impl BossBarState {
         true
     }
 
-    fn prune_stale_expirations(&mut self) {
+    fn prune_stale_expirations_before(&mut self, limit: Option<Instant>) {
         while let Some(entry) = self.expiration_queue.peek() {
-            let is_current = self
-                .expires_at
-                .get(&entry.0.uuid)
-                .is_some_and(|record| record.generation == entry.0.generation);
-            if is_current {
+            if limit.is_some_and(|bound| entry.0.expires_at >= bound) {
                 break;
             }
-            self.expiration_queue.pop();
+            let Some(record) = self.expires_at.get(&entry.0.uuid) else {
+                self.expiration_queue.pop();
+                continue;
+            };
+            if record.generation != entry.0.generation {
+                self.expiration_queue.pop();
+                continue;
+            }
+            // Re-queue extended entries immediately so stale deadlines never cause 1-tick wake storms.
+            if record.expires_at > entry.0.expires_at {
+                let updated_expires_at = record.expires_at;
+                if let Some(Reverse(mut popped)) = self.expiration_queue.pop() {
+                    popped.expires_at = updated_expires_at;
+                    self.expiration_queue.push(Reverse(popped));
+                }
+                continue;
+            }
+            break;
         }
     }
 
     fn next_wakeup(&mut self) -> Option<Instant> {
-        self.prune_stale_expirations();
+        self.prune_stale_expirations_before(self.render_at);
         let next_hide = self.expiration_queue.peek().map(|entry| entry.0.expires_at);
         match (self.render_at, next_hide) {
             (Some(render), Some(hide)) => Some(render.min(hide)),
@@ -208,15 +226,17 @@ impl BossBarManager {
     }
 
     pub(crate) fn add_player(&self, player: &Player) {
-        let uuid = player_uuid(player);
+        self.add_player_uuid(player_uuid(player));
+    }
+
+    pub(crate) fn add_player_uuid(&self, uuid: u128) {
         self.state
             .lock()
             .expect("boss bar state lock")
             .mark_online(uuid);
     }
 
-    pub(crate) async fn remove_player(&self, player: &Player) {
-        let uuid = player_uuid(player);
+    pub(crate) async fn remove_player_uuid(&self, uuid: u128) {
         let removed = self
             .state
             .lock()
@@ -230,12 +250,15 @@ impl BossBarManager {
 
     pub(crate) fn experience_updated(&self, skill: SkillType, info: SkillInfo) {
         let now = Instant::now();
-        let updated = self
-            .state
-            .lock()
-            .expect("boss bar state lock")
-            .record_experience_update(skill, info, now);
-        if updated {
+        let needs_schedule = {
+            let mut state = self.state.lock().expect("boss bar state lock");
+            let had_render = state.render_at.is_some();
+            let updated = state.record_experience_update(skill, info, now);
+            // RENDER_DELAY < HIDE_AFTER, so when a render wakeup is already scheduled,
+            // extending or adding a 5s expiration can never move the next wakeup earlier.
+            updated && !had_render
+        };
+        if needs_schedule {
             bossbar_scheduler::schedule_next();
         }
     }
@@ -311,6 +334,13 @@ impl BossBarManager {
         }
     }
 
+    pub(super) fn clear_dirty_if_unchanged(&self, skill: SkillType, info: SkillInfo) {
+        let mut state = self.state.lock().expect("boss bar state lock");
+        if state.dirty.get(&info.player_uuid) == Some(&(skill, info)) {
+            state.dirty.remove(&info.player_uuid);
+        }
+    }
+
     pub(super) async fn hide_expired(&self, server: &Server, now: Instant) {
         let expired = {
             let mut state = self.state.lock().expect("boss bar state lock");
@@ -320,14 +350,23 @@ impl BossBarManager {
                 .filter_map(|uuid| state.bars.get(&uuid).map(|bar| (uuid, Arc::clone(bar))))
                 .collect::<Vec<_>>()
         };
-        for (uuid, bar) in expired {
-            if let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
-                bar.hide(player).await;
-            } else {
-                // `remove_all` cleans up the host bar, so drop it instead of reusing it.
-                self.forget_bar(uuid, &bar);
-                bar.remove_all().await;
+        for chunk in expired.chunks(CONCURRENT_BAR_OPS) {
+            let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> =
+                Vec::with_capacity(chunk.len());
+            for (uuid, bar) in chunk {
+                let uuid = *uuid;
+                let bar = Arc::clone(bar);
+                futures.push(Box::pin(async move {
+                    if let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
+                        bar.hide(player).await;
+                    } else {
+                        // `remove_all` cleans up the host bar, so drop it instead of reusing it.
+                        self.forget_bar(uuid, &bar);
+                        bar.remove_all().await;
+                    }
+                }));
             }
+            run_concurrent_unit_batch(futures).await;
         }
     }
 
@@ -345,10 +384,43 @@ impl BossBarManager {
     pub(crate) async fn shutdown(&self) {
         bossbar_scheduler::shutdown();
         let state = mem::take(&mut *self.state.lock().expect("boss bar state lock"));
-        for bar in state.bars.into_values() {
-            bar.remove_all().await;
+        let bars: Vec<Arc<PlayerBossBar>> = state.bars.into_values().collect();
+        for chunk in bars.chunks(CONCURRENT_BAR_OPS) {
+            let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> =
+                Vec::with_capacity(chunk.len());
+            for bar in chunk {
+                let bar = Arc::clone(bar);
+                futures.push(Box::pin(async move {
+                    bar.remove_all().await;
+                }));
+            }
+            run_concurrent_unit_batch(futures).await;
         }
     }
+}
+
+pub(super) async fn run_concurrent_unit_batch(
+    mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>>,
+) {
+    if futures.is_empty() {
+        return;
+    }
+    poll_fn(|cx| {
+        let mut index = 0;
+        while index < futures.len() {
+            if futures[index].as_mut().poll(cx).is_ready() {
+                drop(futures.swap_remove(index));
+            } else {
+                index += 1;
+            }
+        }
+        if futures.is_empty() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
 }
 
 struct RenderedState {
@@ -442,7 +514,7 @@ impl PlayerBossBar {
         }
     }
 
-    async fn remove_all(&self) {
+    pub(super) async fn remove_all(&self) {
         let was_visible = {
             let mut rendered = self.rendered.lock().expect("boss bar rendered lock");
             mem::replace(&mut rendered.visible, false)
@@ -510,7 +582,8 @@ mod tests {
         let due = state.take_due_dirty(t0 + RENDER_DELAY);
         assert_eq!(due, vec![(SkillType::Mining, skill_info(1, 20))]);
         assert_eq!(state.render_at, None);
-        assert_eq!(state.next_wakeup(), Some(t0 + HIDE_AFTER));
+        // Extended expiration is promoted eagerly so no stale wakeup fires at `t0 + HIDE_AFTER`.
+        assert_eq!(state.next_wakeup(), Some(t1 + HIDE_AFTER));
     }
 
     #[test]
@@ -594,5 +667,67 @@ mod tests {
         assert!(!health_changed(Some(0.0), 0.0));
         assert!(health_changed(Some(0.999), 1.0));
         assert!(!health_changed(Some(1.0), 1.0));
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_bossbar_scheduler_state() {
+        use std::hint::black_box;
+
+        let mut state = BossBarState::default();
+        let t0 = Instant::now();
+        for p in 1u128..=300 {
+            state.mark_online(p);
+        }
+
+        // Warm up 300 staggered players across 5 seconds (100 ticks).
+        for tick in 0u64..100 {
+            let now = t0 + Duration::from_millis(tick * 50);
+            for offset in 0..3u128 {
+                let p = (tick as u128 * 3 + offset) + 1;
+                state.record_experience_update(SkillType::Mining, skill_info(p, 10), now);
+            }
+        }
+        // Now simulate 100 more ticks (5s..10s) of continuous 300-CCU activity (150 XP updates/tick = 15,000 updates).
+        let start = Instant::now();
+        let mut wakeups = 0usize;
+        let mut total_dirty = 0usize;
+        let mut next_wake = state.next_wakeup();
+        for tick in 100u64..200 {
+            let now = t0 + Duration::from_millis(tick * 50);
+            for i in 0u128..150 {
+                let p = ((tick as u128 * 150 + i) % 300) + 1;
+                state.record_experience_update(
+                    SkillType::Mining,
+                    skill_info(p, (tick as u32) * 10 + i as u32),
+                    now,
+                );
+            }
+            if next_wake.is_some_and(|w| w <= now) {
+                wakeups += 1;
+                let _ = black_box(state.take_expired_uuids(now));
+                let due = state.take_due_dirty(now);
+                total_dirty += due.len();
+                for (_, info) in due {
+                    state.dirty.remove(&info.player_uuid);
+                }
+                next_wake = state.next_wakeup();
+            } else {
+                let candidate = state.next_wakeup();
+                if let (Some(cur), Some(cand)) = (next_wake, candidate) {
+                    if cand < cur {
+                        next_wake = Some(cand);
+                    }
+                } else if next_wake.is_none() {
+                    next_wake = candidate;
+                }
+            }
+        }
+        let elapsed = start.elapsed();
+        println!(
+            "[BENCH] bossbar_state_300ccu_100ticks: {:?} (wakeups={}, total_dirty={})",
+            elapsed, wakeups, total_dirty
+        );
     }
 }

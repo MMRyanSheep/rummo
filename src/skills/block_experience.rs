@@ -4,6 +4,7 @@ use std::path::Path;
 use pumpkin_plugin_api::Result;
 
 use crate::config;
+use crate::fast_hash::FxHashMap;
 use crate::skills::mining::placed_ore_tracker;
 use crate::skills::skill_manager::SkillType;
 
@@ -14,7 +15,7 @@ const DEFAULT_HERBALISM_EXPERIENCE: &str = include_str!("../../config/herbalism_
 
 /// Merged per-block experience lookup loaded from the gathering skill experience configs.
 pub(crate) struct BlockExperienceConfig {
-    entries: HashMap<String, (SkillType, u32)>,
+    entries: FxHashMap<String, (SkillType, u32)>,
 }
 
 impl BlockExperienceConfig {
@@ -80,6 +81,12 @@ impl BlockExperienceConfig {
     pub(crate) fn get(&self, block_id: &str) -> Option<(SkillType, u32)> {
         self.entries.get(block_id).copied()
     }
+
+    pub(crate) fn iter_herbalism(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.entries.iter().filter_map(|(id, &(skill, exp))| {
+            (skill == SkillType::Herbalism).then_some((id.as_str(), exp))
+        })
+    }
 }
 
 fn load_experience_file(
@@ -123,9 +130,10 @@ fn validate_experience_entries(
 
 fn merge_experience_tables(
     tables: [(SkillType, HashMap<String, u32>); 3],
-) -> Result<HashMap<String, (SkillType, u32)>> {
+) -> Result<FxHashMap<String, (SkillType, u32)>> {
     let capacity = tables.iter().map(|(_, entries)| entries.len()).sum();
-    let mut experience: HashMap<String, (SkillType, u32)> = HashMap::with_capacity(capacity);
+    let mut experience: FxHashMap<String, (SkillType, u32)> =
+        FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for (skill, entries) in tables {
         for (id, exp) in entries {
             if let Some(&(existing_skill, _)) = experience.get(&id) {

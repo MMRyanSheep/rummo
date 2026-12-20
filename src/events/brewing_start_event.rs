@@ -16,6 +16,9 @@ struct BrewingStart {
 
 impl EventHandler<BrewingStartEvent> for BrewingStart {
     async fn handle(&self, server: Server, event: EventRef<'_, BrewingStartEvent>) {
+        if !stand_tracker::has_owners() {
+            return;
+        }
         let Ok(mut data) = event.get() else {
             return;
         };
@@ -25,11 +28,14 @@ impl EventHandler<BrewingStartEvent> for BrewingStart {
         let Some(owner_uuid) = stand_tracker::owner_at(&data.target_world, data.block_pos) else {
             return;
         };
-        let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(owner_uuid)) else {
+        if server
+            .get_player_by_uuid(to_pumpkin_uuid(owner_uuid))
+            .is_none()
+        {
             return;
-        };
-        let skill = match SkillManager::get_skill(&player, SkillType::Alchemy) {
-            Ok(skill) => skill,
+        }
+        let level = match SkillManager::get_level_by_uuid(owner_uuid, SkillType::Alchemy) {
+            Ok(level) => level,
             Err(error) => {
                 tracing::error!(%error, "Failed to read alchemy level for catalysis");
                 return;
@@ -37,7 +43,7 @@ impl EventHandler<BrewingStartEvent> for BrewingStart {
         };
 
         let adjusted =
-            catalysis::adjusted_brew_time(&self.config.catalysis, skill.level, data.brewing_time);
+            catalysis::adjusted_brew_time(&self.config.catalysis, level, data.brewing_time);
         if adjusted != data.brewing_time {
             data.brewing_time = adjusted;
             if let Err(error) = event.set(data) {

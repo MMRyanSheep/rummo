@@ -5,7 +5,6 @@ use pumpkin_plugin_api::{
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::i18n;
-use crate::skills::skill_manager::player_uuid;
 
 const SPEED_MODIFIER_ID: &str = "rummo:berserk";
 /// Added to the total break speed, so 1.0 doubles it.
@@ -40,15 +39,15 @@ pub(crate) fn deactivate_berserk(player: &Player) {
 }
 
 /// Removes a saved speed bonus left by a player who was offline when Berserk expired.
-pub(crate) fn remove_stale_speed_modifier(player: &Player) {
-    if !active_ability_manager::is_active(player_uuid(player), AbilityId::Berserk) {
+pub(crate) fn remove_stale_speed_modifier_for_uuid(player: &Player, uuid: u128) {
+    if !active_ability_manager::is_active(uuid, AbilityId::Berserk) {
         remove_speed_modifier(player);
     }
 }
 
 /// Applies the damage multiplier while Berserk is active.
-pub(crate) fn boost_damage(player: &Player, damage: f32) -> f32 {
-    if active_ability_manager::is_active(player_uuid(player), AbilityId::Berserk) {
+pub(crate) fn boost_damage_for_uuid(uuid: u128, damage: f32) -> f32 {
+    if active_ability_manager::is_active(uuid, AbilityId::Berserk) {
         damage * DAMAGE_MULTIPLIER
     } else {
         damage

@@ -11,9 +11,9 @@ use super::skill_manager::{SkillManager, SkillType};
 pub(crate) use effects::MiningEffects;
 
 pub(crate) fn register(effects: Arc<MiningEffects>) -> Result<()> {
-    SkillManager::set_level_change_handler(Arc::new(move |player, skill| {
+    SkillManager::set_level_change_handler(Arc::new(move |player, skill, level| {
         if skill == SkillType::Mining {
-            effects.apply_speed(player);
+            effects.apply_speed_for_level(player, level);
         }
     }))
 }

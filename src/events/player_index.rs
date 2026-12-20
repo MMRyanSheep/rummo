@@ -1,16 +1,16 @@
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use pumpkin_plugin_api::{Context, Player, Server};
 
+use crate::fast_hash::FxHashMap;
 use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
 
 static PLAYERS: LazyLock<Mutex<PlayerIndex>> = LazyLock::new(|| Mutex::new(PlayerIndex::default()));
 
 #[derive(Default)]
 struct PlayerIndex {
-    by_entity_id: HashMap<i32, u128>,
-    by_uuid: HashMap<u128, i32>,
+    by_entity_id: FxHashMap<i32, u128>,
+    by_uuid: FxHashMap<u128, i32>,
 }
 
 impl PlayerIndex {
@@ -63,18 +63,14 @@ pub(crate) fn initialize(context: &Context) {
     }
 }
 
-pub(crate) fn track(player: &Player) {
-    let entity_id = player.as_entity().get_id() as i32;
-    let uuid = player_uuid(player);
+pub(crate) fn track_ids(entity_id: i32, uuid: u128) {
     PLAYERS
         .lock()
         .expect("player index lock")
         .insert(entity_id, uuid);
 }
 
-pub(crate) fn untrack(player: &Player) {
-    let entity_id = player.as_entity().get_id() as i32;
-    let uuid = player_uuid(player);
+pub(crate) fn untrack_ids(entity_id: i32, uuid: u128) {
     PLAYERS
         .lock()
         .expect("player index lock")
@@ -85,14 +81,14 @@ pub(crate) fn clear() {
     PLAYERS.lock().expect("player index lock").clear();
 }
 
-/// Resolves an online player from an entity ID without scanning every online player.
-pub(crate) fn get_player(server: &Server, entity_id: i32) -> Option<Player> {
+/// Resolves an online player and their UUID from an entity ID without scanning every online player.
+pub(crate) fn get_player_with_uuid(server: &Server, entity_id: i32) -> Option<(Player, u128)> {
     let uuid = PLAYERS
         .lock()
         .expect("player index lock")
         .uuid_for(entity_id)?;
     match server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
-        Some(player) if player.as_entity().get_id() as i32 == entity_id => Some(player),
+        Some(player) if player.as_entity().get_id() as i32 == entity_id => Some((player, uuid)),
         _ => {
             PLAYERS
                 .lock()

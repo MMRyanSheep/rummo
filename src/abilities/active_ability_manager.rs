@@ -1,6 +1,6 @@
 use std::cmp::{Ordering, Reverse};
-use std::collections::binary_heap::PeekMut;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,18 +14,21 @@ use super::cooldown_manager::CooldownManager;
 use super::mining::super_breaker::{self, activate_super_breaker, deactivate_super_breaker};
 use super::unarmed::berserk::{self, activate_berserk, deactivate_berserk};
 use super::woodcutting::tree_feller::{activate_tree_feller, deactivate_tree_feller};
+use crate::fast_hash::FxHashMap;
 use crate::i18n;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
 
 type Uuid = u128;
 
+static ACTIVE_COUNT: AtomicUsize = AtomicUsize::new(0);
 pub(super) static ACTIVE_ABILITY_MANAGER: LazyLock<Mutex<ActiveAbilityManager>> =
     LazyLock::new(|| Mutex::new(ActiveAbilityManager::default()));
 
 #[derive(Default)]
 pub(crate) struct ActiveAbilityManager {
     expiration_queue: BinaryHeap<Reverse<ExpirationEntry>>,
-    toggled_abilities: HashMap<Uuid, Vec<AbilityId>>,
+    timed_active: FxHashMap<Uuid, [Option<Instant>; AbilityId::COUNT]>,
+    toggled_abilities: FxHashMap<Uuid, u8>,
 }
 
 pub(crate) struct ExpirationEntry {
@@ -76,80 +79,126 @@ impl PartialEq for ExpirationEntry {
 impl Eq for ExpirationEntry {}
 
 impl ActiveAbilityManager {
-    pub(super) fn next_expiration(&self) -> Option<Instant> {
-        self.expiration_queue.peek().map(|entry| entry.0.expires_at)
+    fn total_active_players(&self) -> usize {
+        self.timed_active.len() + self.toggled_abilities.len()
+    }
+
+    pub(super) fn sync_active_count(&self) {
+        ACTIVE_COUNT.store(self.total_active_players(), AtomicOrdering::Relaxed);
+    }
+
+    fn push_timed(&mut self, expiration: ExpirationEntry) {
+        let slot = &mut self
+            .timed_active
+            .entry(expiration.uuid)
+            .or_insert([None; AbilityId::COUNT])[expiration.ability_id.index()];
+        let updated = match *slot {
+            Some(existing) if existing >= expiration.expires_at => existing,
+            _ => expiration.expires_at,
+        };
+        *slot = Some(updated);
+        self.expiration_queue.push(Reverse(expiration));
+    }
+
+    pub(super) fn next_expiration(&mut self) -> Option<Instant> {
+        while let Some(entry) = self.expiration_queue.peek() {
+            let current = self
+                .timed_active
+                .get(&entry.0.uuid)
+                .and_then(|slots| slots[entry.0.ability_id.index()]);
+            if current.is_some_and(|exp| exp >= entry.0.expires_at) {
+                return Some(entry.0.expires_at);
+            }
+            self.expiration_queue.pop();
+        }
+        None
     }
 
     pub(super) fn take_expired(&mut self, now: Instant) -> Vec<ExpirationEntry> {
         let mut expired = Vec::new();
-        while let Some(entry) = self
+        while self
             .expiration_queue
-            .peek_mut()
-            .filter(|entry| entry.0.expires_at <= now)
+            .peek()
+            .is_some_and(|entry| entry.0.expires_at <= now)
         {
-            expired.push(PeekMut::pop(entry).0);
+            let Some(Reverse(entry)) = self.expiration_queue.pop() else {
+                break;
+            };
+            let idx = entry.ability_id.index();
+            let should_expire = if let Some(slots) = self.timed_active.get_mut(&entry.uuid) {
+                if slots[idx].is_some_and(|current| current <= now) {
+                    slots[idx] = None;
+                    if slots.iter().all(Option::is_none) {
+                        self.timed_active.remove(&entry.uuid);
+                    }
+                    !self.is_toggled(entry.uuid, entry.ability_id)
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if should_expire {
+                expired.push(entry);
+            }
         }
-        expired.retain(|entry| !self.is_active_at(entry.uuid, entry.ability_id, now));
         expired
     }
 
     fn is_toggled(&self, player_id: Uuid, ability_id: AbilityId) -> bool {
         self.toggled_abilities
             .get(&player_id)
-            .is_some_and(|abilities| abilities.contains(&ability_id))
+            .is_some_and(|&mask| (mask & ability_id.bit()) != 0)
     }
 
     fn insert_toggled(&mut self, player_id: Uuid, ability_id: AbilityId) {
-        let abilities = self.toggled_abilities.entry(player_id).or_default();
-        if !abilities.contains(&ability_id) {
-            abilities.push(ability_id);
-        }
+        *self.toggled_abilities.entry(player_id).or_insert(0) |= ability_id.bit();
     }
 
     fn remove_toggled(&mut self, player_id: Uuid, ability_id: AbilityId) -> bool {
-        let Some(abilities) = self.toggled_abilities.get_mut(&player_id) else {
+        let Some(mask) = self.toggled_abilities.get_mut(&player_id) else {
             return false;
         };
-        let Some(index) = abilities.iter().position(|id| *id == ability_id) else {
+        let bit = ability_id.bit();
+        if (*mask & bit) == 0 {
             return false;
-        };
-        abilities.swap_remove(index);
-        if abilities.is_empty() {
+        }
+        *mask &= !bit;
+        if *mask == 0 {
             self.toggled_abilities.remove(&player_id);
         }
         true
     }
 
-    fn take_toggled_for_player(&mut self, player_id: Uuid) -> Vec<AbilityId> {
-        self.toggled_abilities
-            .remove(&player_id)
-            .unwrap_or_default()
+    fn take_toggled_for_player(&mut self, player_id: Uuid) -> u8 {
+        self.toggled_abilities.remove(&player_id).unwrap_or(0)
     }
 
     fn remove_timed(&mut self, player_id: Uuid, ability_id: AbilityId, now: Instant) -> bool {
-        let mut was_active = false;
-        self.expiration_queue.retain(|Reverse(entry)| {
-            if entry.uuid == player_id && entry.ability_id == ability_id {
-                if entry.expires_at > now {
-                    was_active = true;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        was_active
+        let Some(slots) = self.timed_active.get_mut(&player_id) else {
+            return false;
+        };
+        let removed = slots[ability_id.index()].take();
+        if slots.iter().all(Option::is_none) {
+            self.timed_active.remove(&player_id);
+        }
+        removed.is_some_and(|expires_at| expires_at > now)
     }
 
+    #[inline]
     fn is_active_at(&self, player_id: Uuid, ability_id: AbilityId, now: Instant) -> bool {
-        self.is_toggled(player_id, ability_id)
-            || self.expiration_queue.iter().any(|Reverse(entry)| {
-                entry.uuid == player_id && entry.ability_id == ability_id && entry.expires_at > now
-            })
+        if self.is_toggled(player_id, ability_id) {
+            return true;
+        }
+        self.timed_active
+            .get(&player_id)
+            .and_then(|slots| slots[ability_id.index()])
+            .is_some_and(|expires_at| expires_at > now)
     }
 
     fn clear_all(&mut self) {
         self.expiration_queue.clear();
+        self.timed_active.clear();
         self.toggled_abilities.clear();
     }
 }
@@ -161,17 +210,23 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
     let player_id = player_uuid(player);
 
     // Always allow turning off an active toggled ability, even if the player's level was lowered.
-    let was_toggled = ACTIVE_ABILITY_MANAGER
-        .lock()
-        .expect("active ability manager lock")
-        .remove_toggled(player_id, ability_id);
+    let was_toggled = {
+        let mut manager = ACTIVE_ABILITY_MANAGER
+            .lock()
+            .expect("active ability manager lock");
+        let removed = manager.remove_toggled(player_id, ability_id);
+        if removed {
+            manager.sync_active_count();
+        }
+        removed
+    };
     if was_toggled {
         deactivate_ability(player, ability_id);
         return;
     }
 
-    let skill_level = match SkillManager::get_skill(player, definition.parent_skill) {
-        Ok(skill) => Some(skill.level),
+    let skill_level = match SkillManager::get_level_by_uuid(player_id, definition.parent_skill) {
+        Ok(level) => Some(level),
         Err(error) => {
             tracing::error!(
                 %error,
@@ -184,19 +239,24 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
 
     if skill_level.is_some_and(|level| definition.is_toggle_mode(level)) {
         let now = Instant::now();
-        let was_timed = ACTIVE_ABILITY_MANAGER
-            .lock()
-            .expect("active ability manager lock")
-            .remove_timed(player_id, ability_id, now);
+        let was_timed = {
+            let mut manager = ACTIVE_ABILITY_MANAGER
+                .lock()
+                .expect("active ability manager lock");
+            let removed = manager.remove_timed(player_id, ability_id, now);
+            manager.sync_active_count();
+            removed
+        };
         if was_timed {
             deactivate_ability(player, ability_id);
             return;
         }
         if apply_ability(player, ability_id) {
-            ACTIVE_ABILITY_MANAGER
+            let mut manager = ACTIVE_ABILITY_MANAGER
                 .lock()
-                .expect("active ability manager lock")
-                .insert_toggled(player_id, ability_id);
+                .expect("active ability manager lock");
+            manager.insert_toggled(player_id, ability_id);
+            manager.sync_active_count();
         }
         return;
     }
@@ -238,17 +298,23 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
     }
 
     if let Some(expiration) = expiration {
-        ACTIVE_ABILITY_MANAGER
-            .lock()
-            .expect("active ability manager lock")
-            .expiration_queue
-            .push(Reverse(expiration));
+        {
+            let mut manager = ACTIVE_ABILITY_MANAGER
+                .lock()
+                .expect("active ability manager lock");
+            manager.push_timed(expiration);
+            manager.sync_active_count();
+        }
         AbilityLifecycleService::schedule_next();
     }
 }
 
 /// Whether the player's ability is currently toggled on or has not expired yet.
+#[inline]
 pub(crate) fn is_active(player_id: u128, ability_id: AbilityId) -> bool {
+    if ACTIVE_COUNT.load(AtomicOrdering::Relaxed) == 0 {
+        return false;
+    }
     let now = Instant::now();
     ACTIVE_ABILITY_MANAGER
         .lock()
@@ -257,26 +323,41 @@ pub(crate) fn is_active(player_id: u128, ability_id: AbilityId) -> bool {
 }
 
 /// Turns off any toggled abilities held by a disconnecting player and frees their cache entry.
-pub(crate) fn on_player_leave(player: &Player) {
-    let player_id = player_uuid(player);
-    let toggled = ACTIVE_ABILITY_MANAGER
-        .lock()
-        .expect("active ability manager lock")
-        .take_toggled_for_player(player_id);
-    for ability_id in toggled {
-        match ability_id {
-            AbilityId::SuperBreaker => super_breaker::remove_speed_modifier(player),
-            AbilityId::Berserk => berserk::remove_speed_modifier(player),
-            AbilityId::TreeFeller => {}
+pub(crate) fn on_player_leave_uuid(player: &Player, player_id: u128) {
+    if ACTIVE_COUNT.load(AtomicOrdering::Relaxed) == 0 {
+        return;
+    }
+    let toggled_mask = {
+        let mut manager = ACTIVE_ABILITY_MANAGER
+            .lock()
+            .expect("active ability manager lock");
+        let mask = manager.take_toggled_for_player(player_id);
+        if mask != 0 {
+            manager.sync_active_count();
+        }
+        mask
+    };
+    if toggled_mask == 0 {
+        return;
+    }
+    for ability_id in AbilityId::ALL {
+        if (toggled_mask & ability_id.bit()) != 0 {
+            match ability_id {
+                AbilityId::SuperBreaker => super_breaker::remove_speed_modifier(player),
+                AbilityId::Berserk => berserk::remove_speed_modifier(player),
+                AbilityId::TreeFeller => {}
+            }
         }
     }
 }
 
 pub(crate) fn clear() {
-    ACTIVE_ABILITY_MANAGER
+    AbilityLifecycleService::clear();
+    let mut manager = ACTIVE_ABILITY_MANAGER
         .lock()
-        .expect("active ability manager lock")
-        .clear_all();
+        .expect("active ability manager lock");
+    manager.clear_all();
+    manager.sync_active_count();
 }
 
 fn apply_ability(player: &Player, ability_id: AbilityId) -> bool {
@@ -339,28 +420,23 @@ mod tests {
         let now = Instant::now();
         let ability_id = AbilityId::SuperBreaker;
         let later = now + Duration::from_secs(1);
-        let expiration_queue = BinaryHeap::from([
-            Reverse(ExpirationEntry {
-                expires_at: later,
-                uuid: 1,
-                ability_id,
-            }),
-            Reverse(ExpirationEntry {
-                expires_at: now,
-                uuid: 2,
-                ability_id,
-            }),
-            Reverse(ExpirationEntry {
-                expires_at: now - Duration::from_secs(1),
-                uuid: 3,
-                ability_id,
-            }),
-        ]);
+        let mut manager = ActiveAbilityManager::default();
+        manager.push_timed(ExpirationEntry {
+            expires_at: later,
+            uuid: 1,
+            ability_id,
+        });
+        manager.push_timed(ExpirationEntry {
+            expires_at: now,
+            uuid: 2,
+            ability_id,
+        });
+        manager.push_timed(ExpirationEntry {
+            expires_at: now - Duration::from_secs(1),
+            uuid: 3,
+            ability_id,
+        });
 
-        let mut manager = ActiveAbilityManager {
-            expiration_queue,
-            toggled_abilities: HashMap::new(),
-        };
         let expired = manager.take_expired(now);
         assert_eq!(
             expired.iter().map(|entry| entry.uuid).collect::<Vec<_>>(),
@@ -394,35 +470,34 @@ mod tests {
         manager.insert_toggled(2, AbilityId::TreeFeller);
         manager.insert_toggled(2, AbilityId::Berserk);
         let removed = manager.take_toggled_for_player(2);
-        assert_eq!(removed, vec![AbilityId::TreeFeller, AbilityId::Berserk]);
+        assert_eq!(
+            removed,
+            AbilityId::TreeFeller.bit() | AbilityId::Berserk.bit()
+        );
         assert!(!manager.toggled_abilities.contains_key(&2));
-        assert!(manager.take_toggled_for_player(2).is_empty());
+        assert_eq!(manager.take_toggled_for_player(2), 0);
     }
 
     #[test]
     fn skips_deactivation_when_an_ability_is_still_active_or_toggled() {
         let now = Instant::now();
         let later = now + Duration::from_secs(5);
-        let mut manager = ActiveAbilityManager {
-            expiration_queue: BinaryHeap::from([
-                Reverse(ExpirationEntry {
-                    expires_at: now,
-                    uuid: 1,
-                    ability_id: AbilityId::SuperBreaker,
-                }),
-                Reverse(ExpirationEntry {
-                    expires_at: later,
-                    uuid: 1,
-                    ability_id: AbilityId::SuperBreaker,
-                }),
-                Reverse(ExpirationEntry {
-                    expires_at: now,
-                    uuid: 2,
-                    ability_id: AbilityId::Berserk,
-                }),
-            ]),
-            toggled_abilities: HashMap::new(),
-        };
+        let mut manager = ActiveAbilityManager::default();
+        manager.push_timed(ExpirationEntry {
+            expires_at: now,
+            uuid: 1,
+            ability_id: AbilityId::SuperBreaker,
+        });
+        manager.push_timed(ExpirationEntry {
+            expires_at: later,
+            uuid: 1,
+            ability_id: AbilityId::SuperBreaker,
+        });
+        manager.push_timed(ExpirationEntry {
+            expires_at: now,
+            uuid: 2,
+            ability_id: AbilityId::Berserk,
+        });
         manager.insert_toggled(2, AbilityId::Berserk);
 
         assert!(manager.take_expired(now).is_empty());
@@ -434,25 +509,69 @@ mod tests {
     fn removes_timed_entries_when_transitioning_to_toggle_mode() {
         let now = Instant::now();
         let later = now + Duration::from_secs(5);
-        let mut manager = ActiveAbilityManager {
-            expiration_queue: BinaryHeap::from([
-                Reverse(ExpirationEntry {
-                    expires_at: later,
-                    uuid: 1,
-                    ability_id: AbilityId::Berserk,
-                }),
-                Reverse(ExpirationEntry {
-                    expires_at: later,
-                    uuid: 2,
-                    ability_id: AbilityId::Berserk,
-                }),
-            ]),
-            toggled_abilities: HashMap::new(),
-        };
+        let mut manager = ActiveAbilityManager::default();
+        manager.push_timed(ExpirationEntry {
+            expires_at: later,
+            uuid: 1,
+            ability_id: AbilityId::Berserk,
+        });
+        manager.push_timed(ExpirationEntry {
+            expires_at: later,
+            uuid: 2,
+            ability_id: AbilityId::Berserk,
+        });
 
         assert!(manager.remove_timed(1, AbilityId::Berserk, now));
         assert!(!manager.remove_timed(1, AbilityId::Berserk, now));
         assert!(!manager.is_active_at(1, AbilityId::Berserk, now));
         assert!(manager.is_active_at(2, AbilityId::Berserk, now));
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_active_abilities() {
+        use std::hint::black_box;
+
+        let mut manager = ActiveAbilityManager::default();
+        let now = Instant::now();
+        let abilities = [
+            AbilityId::SuperBreaker,
+            AbilityId::Berserk,
+            AbilityId::TreeFeller,
+        ];
+        for p in 1u128..=300 {
+            let a = abilities[(p as usize) % 3];
+            manager.push_timed(ExpirationEntry {
+                expires_at: now + Duration::from_secs(10 + (p as u64 % 5)),
+                uuid: p,
+                ability_id: a,
+            });
+            if p % 3 == 0 {
+                manager.insert_toggled(p, AbilityId::Berserk);
+            }
+        }
+
+        let t_check = Instant::now();
+        let mut active = 0usize;
+        for i in 0u128..100_000 {
+            let p = (i % 350) + 1;
+            let a = abilities[(i as usize) % 3];
+            if manager.is_active_at(p, a, now) {
+                active += 1;
+            }
+        }
+        black_box(active);
+        let check_elapsed = t_check.elapsed();
+
+        let t_exp = Instant::now();
+        let expired = manager.take_expired(now + Duration::from_secs(20));
+        black_box(expired.len());
+        let exp_elapsed = t_exp.elapsed();
+
+        println!(
+            "[BENCH] active_abilities_300ccu: 100k_is_active={:?}, 300_take_expired={:?}",
+            check_elapsed, exp_elapsed
+        );
     }
 }

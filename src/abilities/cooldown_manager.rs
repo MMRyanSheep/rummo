@@ -1,38 +1,66 @@
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use pumpkin_plugin_api::scheduler::schedule_repeating_task;
+use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 
 use super::ability_manager::AbilityId;
+use crate::fast_hash::FxHashMap;
 
 type Uuid = u128;
 
 const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60;
 
+static CLEANUP_TASK: Mutex<Option<u32>> = Mutex::new(None);
 pub(super) static COOLDOWNS: LazyLock<Mutex<CooldownManager>> =
     LazyLock::new(|| Mutex::new(CooldownManager::default()));
 
 #[derive(Default)]
 pub struct CooldownManager {
-    cooldowns: HashMap<Uuid, HashMap<AbilityId, Instant>>,
+    cooldowns: FxHashMap<Uuid, [Option<Instant>; AbilityId::COUNT]>,
 }
 
 impl CooldownManager {
     pub(crate) fn schedule_cleanup() {
-        schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
-            let now = Instant::now();
-            COOLDOWNS
-                .lock()
-                .expect("cooldown manager lock")
-                .remove_expired(now);
-        });
+        let task_id =
+            schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
+                let now = Instant::now();
+                COOLDOWNS
+                    .lock()
+                    .expect("cooldown manager lock")
+                    .remove_expired(now);
+            });
+        let previous = CLEANUP_TASK
+            .lock()
+            .expect("cooldown cleanup lock")
+            .replace(task_id);
+        if let Some(previous) = previous {
+            cancel_task(previous);
+        }
+    }
+
+    pub(crate) fn clear() {
+        let previous = CLEANUP_TASK.lock().expect("cooldown cleanup lock").take();
+        if let Some(task_id) = previous {
+            cancel_task(task_id);
+        }
+        COOLDOWNS
+            .lock()
+            .expect("cooldown manager lock")
+            .cooldowns
+            .clear();
     }
 
     fn remove_expired(&mut self, now: Instant) {
-        self.cooldowns.retain(|_, abilities| {
-            abilities.retain(|_, end| *end > now);
-            !abilities.is_empty()
+        self.cooldowns.retain(|_, slots| {
+            let mut any_live = false;
+            for slot in slots.iter_mut() {
+                if slot.is_some_and(|end| end > now) {
+                    any_live = true;
+                } else {
+                    *slot = None;
+                }
+            }
+            any_live
         });
     }
 
@@ -66,15 +94,14 @@ impl CooldownManager {
             .ok_or("Cooldown duration is too large")?;
         self.cooldowns
             .entry(player_id)
-            .or_default()
-            .insert(ability_id, end);
+            .or_insert([None; AbilityId::COUNT])[ability_id.index()] = Some(end);
         Ok(None)
     }
 
     fn remaining(&self, player_id: Uuid, ability_id: AbilityId, now: Instant) -> Duration {
         self.cooldowns
             .get(&player_id)
-            .and_then(|abilities| abilities.get(&ability_id))
+            .and_then(|slots| slots[ability_id.index()])
             .map_or(Duration::ZERO, |end| end.saturating_duration_since(now))
     }
 }
@@ -134,7 +161,13 @@ mod tests {
         manager.remove_expired(now + short);
 
         assert!(!manager.cooldowns.contains_key(&1));
-        assert_eq!(manager.cooldowns.get(&2).map(HashMap::len), Some(1));
+        assert_eq!(
+            manager
+                .cooldowns
+                .get(&2)
+                .map(|slots| slots.iter().filter(|slot| slot.is_some()).count()),
+            Some(1)
+        );
         assert_eq!(manager.remaining(2, AbilityId::Berserk, now + short), short);
     }
 

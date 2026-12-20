@@ -16,70 +16,81 @@ impl EventHandler<EntityDamageEvent> for EntityDamage {
         let Ok(mut data) = event.get() else {
             return;
         };
-        if data.cancelled
-            || !data.damage.is_finite()
-            || data.damage <= 0.0
-            || (data.damage_type != DamageType::Fall && !acrobatics::is_dodgeable(data.damage_type))
-        {
+        if data.cancelled || !data.damage.is_finite() || data.damage <= 0.0 {
+            return;
+        }
+        let is_fall = data.damage_type == DamageType::Fall;
+        if !is_fall && !acrobatics::is_dodgeable(data.damage_type) {
             return;
         }
 
-        let Some(player) = player_index::get_player(&server, data.entity_id) else {
+        let Some((player, uuid)) = player_index::get_player_with_uuid(&server, data.entity_id)
+        else {
             return;
         };
 
         let mut modified = false;
-        match data.damage_type {
-            DamageType::Fall => {
-                let experience = acrobatics::fall_damage_experience(data.damage);
-                if experience > 0
-                    && let Err(error) =
-                        SkillManager::add_exp(&player, SkillType::Acrobatics, experience)
-                {
+        if is_fall {
+            let experience = acrobatics::fall_damage_experience(data.damage);
+            let updated_level = if experience > 0 {
+                match SkillManager::add_exp_with_uuid(
+                    &player,
+                    uuid,
+                    SkillType::Acrobatics,
+                    experience,
+                ) {
+                    Ok(info) => Some(info.level),
+                    Err(error) => {
+                        tracing::error!(
+                            entity_id = data.entity_id,
+                            %error,
+                            "Failed to add acrobatics experience"
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let level = match updated_level {
+                Some(level) => Ok(level),
+                None => SkillManager::get_level_by_uuid(uuid, SkillType::Acrobatics),
+            };
+            match level {
+                Ok(level) => {
+                    let reduced = acrobatics::reduce_fall_damage(data.damage, level);
+                    if reduced <= 0.0 {
+                        data.cancelled = true;
+                        modified = true;
+                    } else if reduced != data.damage {
+                        data.damage = reduced;
+                        modified = true;
+                    }
+                }
+                Err(error) => {
                     tracing::error!(
                         entity_id = data.entity_id,
                         %error,
-                        "Failed to add acrobatics experience"
+                        "Failed to read acrobatics level"
                     );
                 }
-                match SkillManager::get_skill(&player, SkillType::Acrobatics) {
-                    Ok(skill) => {
-                        let reduced = acrobatics::reduce_fall_damage(data.damage, skill.level);
-                        if reduced <= 0.0 {
-                            data.cancelled = true;
-                            modified = true;
-                        } else if reduced != data.damage {
-                            data.damage = reduced;
-                            modified = true;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(
-                            entity_id = data.entity_id,
-                            %error,
-                            "Failed to read acrobatics level"
-                        );
+            }
+        } else {
+            match SkillManager::get_level_by_uuid(uuid, SkillType::Acrobatics) {
+                Ok(level) => {
+                    if acrobatics::should_dodge(level) {
+                        data.cancelled = true;
+                        modified = true;
                     }
                 }
-            }
-            damage_type if acrobatics::is_dodgeable(damage_type) => {
-                match SkillManager::get_skill(&player, SkillType::Acrobatics) {
-                    Ok(skill) => {
-                        if acrobatics::should_dodge(skill.level) {
-                            data.cancelled = true;
-                            modified = true;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(
-                            entity_id = data.entity_id,
-                            %error,
-                            "Failed to read acrobatics level"
-                        );
-                    }
+                Err(error) => {
+                    tracing::error!(
+                        entity_id = data.entity_id,
+                        %error,
+                        "Failed to read acrobatics level"
+                    );
                 }
             }
-            _ => {}
         }
 
         if modified && let Err(error) = event.set(data) {

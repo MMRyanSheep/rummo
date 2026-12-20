@@ -167,12 +167,19 @@ pub(crate) fn repair_experience(material: RepairMaterial, restored: i32) -> u32 
     (f64::from(restored.max(0)) * material.exp_factor()).round() as u32
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PlannedRepair {
+    pub(crate) plan: RepairPlan,
+    pub(crate) material: RepairMaterial,
+    pub(crate) material_count: u8,
+}
+
 /// Plans a tool-plus-material repair for the two forging input stacks.
 pub(crate) async fn plan_repair(
     first: &ItemStack,
     second: &ItemStack,
     level: u32,
-) -> Option<RepairPlan> {
+) -> Option<PlannedRepair> {
     if first.get_count().await != 1 {
         return None;
     }
@@ -183,32 +190,24 @@ pub(crate) async fn plan_repair(
     }
     let (damage, max_damage_override) = read_durability_components(first).await?;
     let max_damage = max_damage_override.unwrap_or(spec.max_damage);
-    calculate_repair(
-        max_damage,
-        damage,
-        second.get_count().await,
-        level,
-        fastrand::f64(),
-    )
+    let material_count = second.get_count().await;
+    let plan = calculate_repair(max_damage, damage, material_count, level, fastrand::f64())?;
+    Some(PlannedRepair {
+        plan,
+        material: spec.material,
+        material_count,
+    })
 }
 
 /// Clones `original` with all non-damage components preserved and `new_damage` applied.
 pub(crate) async fn build_repaired_stack(original: &ItemStack, new_damage: i32) -> ItemStack {
-    let registry_key = original.get_registry_key().await;
-    let components = original.get_components().await;
-    let repaired = ItemStack::new(&registry_key, 1);
-    for component in &components {
-        if component.component == DataComponent::Damage {
-            continue;
-        }
-        repaired
-            .set_component(component.component, component.value.clone())
-            .await;
-    }
+    let repaired = original.clone().await;
     if new_damage > 0 {
         repaired
             .set_component(DataComponent::Damage, encode_varint(new_damage))
             .await;
+    } else {
+        repaired.remove_component(DataComponent::Damage).await;
     }
     repaired
 }
@@ -339,7 +338,7 @@ fn decode_varint(bytes: &[u8]) -> Option<i32> {
 }
 
 fn encode_varint(mut value: i32) -> Vec<u8> {
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(5);
     while value >= 0x80 {
         bytes.push((value as u8 & 0x7f) | 0x80);
         value >>= 7;

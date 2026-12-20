@@ -7,7 +7,7 @@ use redb::{Database, Durability, ReadableDatabase, TableDefinition};
 
 use crate::skills::skill_manager::SkillType;
 
-use super::{PlayerSkills, Progress, SkillRows};
+use super::{FlushRow, PlayerSkills, Progress};
 
 // (player_uuid, skill_id) -> (level, experience)
 const SKILLS: TableDefinition<(u128, &str), (u32, u32)> = TableDefinition::new("skills");
@@ -41,7 +41,7 @@ impl SkillDatabase {
     fn read_player(&self, uuid: u128) -> Result<PlayerSkills, redb::Error> {
         let transaction = self.database.begin_read()?;
         let table = transaction.open_table(SKILLS)?;
-        let mut skills = PlayerSkills::new();
+        let mut skills = [Progress::default(); SkillType::COUNT];
         for row in table.range((uuid, "")..)? {
             let (key, value) = row?;
             let (row_uuid, id) = key.value();
@@ -50,14 +50,14 @@ impl SkillDatabase {
             }
             if let Some(skill_type) = SkillType::from_id(id) {
                 let (level, experience) = value.value();
-                skills.insert(skill_type, Progress { level, experience });
+                skills[skill_type.index()] = Progress { level, experience };
             }
         }
         Ok(skills)
     }
 
     /// Commits rows without `fsync` to avoid stalling server ticks during periodic autosave.
-    pub(super) fn commit(&self, rows: &SkillRows) -> Result<()> {
+    pub(super) fn commit(&self, rows: &[FlushRow]) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -66,23 +66,21 @@ impl SkillDatabase {
     }
 
     /// Durably commits remaining rows and flushes earlier non-durable commits to disk on shutdown.
-    pub(super) fn commit_durable(&self, rows: &SkillRows) -> Result<()> {
+    pub(super) fn commit_durable(&self, rows: &[FlushRow]) -> Result<()> {
         self.write_rows(rows, Durability::Immediate)
             .map_err(|error| format!("Cannot save {}: {error}", self.path.display()))
     }
 
-    fn write_rows(&self, rows: &SkillRows, durability: Durability) -> Result<(), redb::Error> {
+    fn write_rows(&self, rows: &[FlushRow], durability: Durability) -> Result<(), redb::Error> {
         let mut transaction = self.database.begin_write()?;
         transaction.set_durability(durability)?;
         if !rows.is_empty() {
             let mut table = transaction.open_table(SKILLS)?;
-            for (&uuid, skills) in rows {
-                for (&skill_type, progress) in skills {
-                    table.insert(
-                        (uuid, skill_type.id()),
-                        (progress.level, progress.experience),
-                    )?;
-                }
+            for &(uuid, skill_type, progress) in rows {
+                table.insert(
+                    (uuid, skill_type.id()),
+                    (progress.level, progress.experience),
+                )?;
             }
         }
         transaction.commit()?;

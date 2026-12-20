@@ -21,22 +21,28 @@ pub(crate) async fn try_disarm(target: &Player, level: u32) {
     let inventory = target.get_inventory();
     let hand_slot = u32::from(inventory.get_selected_slot());
     let storage = inventory.as_inventory();
-    if storage.get_item(hand_slot).is_none()
-        || !STORAGE_SLOTS
-            .into_iter()
-            .any(|slot| storage.get_item(slot).is_none())
-    {
+    if storage.get_item(hand_slot).is_none() {
         return;
     }
+    let Some(candidate_slot) = STORAGE_SLOTS
+        .into_iter()
+        .find(|&slot| storage.get_item(slot).is_none())
+    else {
+        return;
+    };
     // Remove from the pinned hotbar slot first so concurrent hotbar changes cannot duplicate the item
     // or clear a replacement stack, then place into a currently empty storage slot with rollback.
     let Some(stack) = storage.remove_item(hand_slot).await else {
         return;
     };
-    if let Some(slot) = STORAGE_SLOTS
-        .into_iter()
-        .find(|&slot| storage.get_item(slot).is_none())
-    {
+    let target_slot = if storage.get_item(candidate_slot).is_none() {
+        Some(candidate_slot)
+    } else {
+        STORAGE_SLOTS
+            .into_iter()
+            .find(|&slot| slot != candidate_slot && storage.get_item(slot).is_none())
+    };
+    if let Some(slot) = target_slot {
         storage.set_item(slot, Some(stack)).await;
     } else if storage.get_item(hand_slot).is_none() {
         storage.set_item(hand_slot, Some(stack)).await;

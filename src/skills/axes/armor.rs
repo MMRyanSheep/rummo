@@ -1,9 +1,42 @@
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::task::Poll;
+
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
-use pumpkin_plugin_api::{ItemStack, Player};
+use pumpkin_plugin_api::{ItemStack, Player, PlayerInventory};
 
 const DAMAGE_PER_LEVEL: f32 = 3.0;
 const MAX_LEVEL: u32 = 100;
 const MAX_CRIT_CHANCE: f64 = 0.325;
+
+#[derive(Clone, Copy)]
+enum ArmorSlot {
+    Boots,
+    Leggings,
+    Chestplate,
+    Helmet,
+}
+
+impl ArmorSlot {
+    fn get(self, inventory: &PlayerInventory) -> Option<ItemStack> {
+        match self {
+            Self::Boots => inventory.get_boots(),
+            Self::Leggings => inventory.get_leggings(),
+            Self::Chestplate => inventory.get_chestplate(),
+            Self::Helmet => inventory.get_helmet(),
+        }
+    }
+
+    async fn set(self, inventory: &PlayerInventory, item: Option<ItemStack>) {
+        match self {
+            Self::Boots => inventory.set_boots(item).await,
+            Self::Leggings => inventory.set_leggings(item).await,
+            Self::Chestplate => inventory.set_chestplate(item).await,
+            Self::Helmet => inventory.set_helmet(item).await,
+        }
+    }
+}
+
 pub(crate) async fn wear_player_armor(player: &Player, level: u32) {
     if !is_crit(level) {
         return;
@@ -14,34 +47,47 @@ pub(crate) async fn wear_player_armor(player: &Player, level: u32) {
     }
 
     let inventory = player.get_inventory();
-    if let Some(stack) = inventory.get_helmet()
-        && let Some(update) = wear_stack(&stack, durability_loss).await
-        && let Some(current) = inventory.get_helmet()
-        && stack.is_similar(current).await
-    {
-        inventory.set_helmet(update).await;
+    // WIT order: [boots, leggings, chestplate, helmet].
+    let slots = [
+        ArmorSlot::Boots,
+        ArmorSlot::Leggings,
+        ArmorSlot::Chestplate,
+        ArmorSlot::Helmet,
+    ];
+    let contents = inventory.get_armor_contents();
+    let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> = Vec::with_capacity(4);
+    for (slot, stack) in slots.into_iter().zip(contents) {
+        if let Some(stack) = stack {
+            let inventory = &inventory;
+            futures.push(Box::pin(async move {
+                if let Some(update) = wear_stack(&stack, durability_loss).await
+                    && let Some(current) = slot.get(inventory)
+                    && stack.is_similar(current).await
+                {
+                    slot.set(inventory, update).await;
+                }
+            }));
+        }
     }
-    if let Some(stack) = inventory.get_chestplate()
-        && let Some(update) = wear_stack(&stack, durability_loss).await
-        && let Some(current) = inventory.get_chestplate()
-        && stack.is_similar(current).await
-    {
-        inventory.set_chestplate(update).await;
+    if futures.is_empty() {
+        return;
     }
-    if let Some(stack) = inventory.get_leggings()
-        && let Some(update) = wear_stack(&stack, durability_loss).await
-        && let Some(current) = inventory.get_leggings()
-        && stack.is_similar(current).await
-    {
-        inventory.set_leggings(update).await;
-    }
-    if let Some(stack) = inventory.get_boots()
-        && let Some(update) = wear_stack(&stack, durability_loss).await
-        && let Some(current) = inventory.get_boots()
-        && stack.is_similar(current).await
-    {
-        inventory.set_boots(update).await;
-    }
+    poll_fn(|cx| {
+        let mut index = 0;
+        while index < futures.len() {
+            if futures[index].as_mut().poll(cx).is_ready() {
+                drop(futures.swap_remove(index));
+            } else {
+                index += 1;
+            }
+        }
+        if futures.is_empty() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
 }
 
 pub(crate) fn crit_chance(level: u32) -> f64 {
@@ -134,7 +180,7 @@ fn decode_durability(bytes: &[u8]) -> Option<i32> {
 }
 
 fn encode_durability(mut value: i32) -> Vec<u8> {
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(5);
     while value >= 0x80 {
         bytes.push((value as u8 & 0x7f) | 0x80);
         value >>= 7;

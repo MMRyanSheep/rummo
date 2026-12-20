@@ -24,10 +24,10 @@ pub(crate) fn brewing_stand_container(
     }
 }
 
-pub(crate) async fn ingredient_id(stack: &ItemStack) -> Option<String> {
+pub(crate) async fn ingredient_id(stack: &ItemStack) -> Option<&'static str> {
     let key = stack.get_registry_key().await;
     let id = vanilla_key(&key)?;
-    recipes::is_vanilla_ingredient(id).then(|| id.to_owned())
+    recipes::canonical_vanilla_ingredient(id)
 }
 
 pub(crate) async fn can_accept_ingredient(container: &ContainerBlockEntity, item_id: &str) -> bool {

@@ -27,7 +27,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
             return;
         }
         let id = placed_ore_tracker::block_id(&data.block);
-        if id == "brewing_stand" {
+        if id == "brewing_stand" && stand_tracker::has_owners() {
             stand_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
         }
         let Some(player) = data.player.as_ref() else {
@@ -45,8 +45,11 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 SkillType::Mining => {
-                    if placed_ore_tracker::can_gain_experience(player, id, data.block_pos)
-                        && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
+                    if placed_ore_tracker::can_gain_experience(
+                        &data.target_world,
+                        id,
+                        data.block_pos,
+                    ) && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
                     {
                         tracing::error!(
                             block = %data.block,
@@ -57,8 +60,14 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 }
                 SkillType::Herbalism => {
                     let harvestable = if herbalism::minimum_harvest_age(id).is_some() {
-                        let state = data.target_world.get_block_state(data.block_pos);
-                        herbalism::is_harvestable(id, &state.properties)
+                        let state_id = data.target_world.get_block_state_id(data.block_pos);
+                        match herbalism::is_mature_crop_state_id(state_id) {
+                            Some(mature) => mature,
+                            None => {
+                                let state = data.target_world.get_block_state(data.block_pos);
+                                herbalism::is_harvestable(id, &state.properties)
+                            }
+                        }
                     } else {
                         true
                     };

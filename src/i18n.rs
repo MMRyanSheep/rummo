@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::fmt::Display;
+use std::fmt::{Display, Write as _};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -11,6 +11,7 @@ use serde::Deserialize;
 use toml::{Table, Value};
 
 use crate::config;
+use crate::fast_hash::FxHashMap;
 
 const DEFAULT_CONFIG: &str = include_str!("../config/language.toml");
 const FALLBACK_LOCALE: &str = "en_us";
@@ -28,15 +29,77 @@ struct LanguageConfig {
 }
 
 struct Languages {
-    by_locale: HashMap<String, Arc<Messages>>,
+    by_locale: FxHashMap<String, Arc<Messages>>,
     default: Arc<Messages>,
     fallback: Arc<Messages>,
 }
 
+#[derive(Debug)]
+enum TemplatePart {
+    Literal(Box<str>),
+    Placeholder(Box<str>),
+}
+
+#[derive(Debug)]
+struct CompiledMessage {
+    raw: String,
+    parts: Box<[TemplatePart]>,
+    hint_len: usize,
+}
+
+impl CompiledMessage {
+    fn new(raw: String) -> Self {
+        let parts = parse_template_parts(&raw);
+        let hint_len = raw.len() + 16;
+        Self {
+            raw,
+            parts,
+            hint_len,
+        }
+    }
+}
+
+fn parse_template_parts(template: &str) -> Box<[TemplatePart]> {
+    let mut parts = Vec::new();
+    let mut literal = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        literal.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        if let Some(end) = rest.find('}') {
+            let name = &rest[..end];
+            if !name.is_empty() && !name.contains('{') {
+                if !literal.is_empty() {
+                    parts.push(TemplatePart::Literal(
+                        std::mem::take(&mut literal).into_boxed_str(),
+                    ));
+                }
+                parts.push(TemplatePart::Placeholder(name.into()));
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        literal.push('{');
+    }
+    literal.push_str(rest);
+    if !literal.is_empty() {
+        parts.push(TemplatePart::Literal(literal.into_boxed_str()));
+    }
+    parts.into_boxed_slice()
+}
+
 #[derive(Debug, Default)]
-pub(crate) struct Messages(HashMap<String, String>);
+pub(crate) struct Messages(FxHashMap<String, CompiledMessage>);
 
 impl Messages {
+    fn from_raw(raw: FxHashMap<String, String>) -> Self {
+        let mut compiled = FxHashMap::with_capacity_and_hasher(raw.len(), Default::default());
+        for (key, value) in raw {
+            compiled.insert(key, CompiledMessage::new(value));
+        }
+        Self(compiled)
+    }
+
     /// Returns the message for `key`, or the key itself if it is missing.
     pub(crate) fn text<'a>(&'a self, key: &'a str) -> &'a str {
         self.0.get(key).map_or_else(
@@ -44,19 +107,38 @@ impl Messages {
                 tracing::error!(key, "Missing translation");
                 key
             },
-            String::as_str,
+            |entry| entry.raw.as_str(),
         )
     }
 
     /// Replaces each `{name}` placeholder in the message with the matching argument.
     pub(crate) fn format(&self, key: &str, args: &[(&str, &dyn Display)]) -> String {
-        format_template(self.text(key), args)
+        let Some(entry) = self.0.get(key) else {
+            tracing::error!(key, "Missing translation");
+            return format_template(key, args);
+        };
+        let mut text = String::with_capacity(entry.hint_len);
+        for part in &entry.parts {
+            match part {
+                TemplatePart::Literal(lit) => text.push_str(lit),
+                TemplatePart::Placeholder(name) => {
+                    if let Some((_, value)) = args.iter().find(|(arg, _)| *arg == name.as_ref()) {
+                        let _ = write!(text, "{value}");
+                    } else {
+                        text.push('{');
+                        text.push_str(name);
+                        text.push('}');
+                    }
+                }
+            }
+        }
+        text
     }
 }
 
 /// Replaces each `{name}` placeholder in `template` with the matching argument in a single pass.
 pub(crate) fn format_template(template: &str, args: &[(&str, &dyn Display)]) -> String {
-    let mut text = String::new();
+    let mut text = String::with_capacity(template.len() + 16);
     let mut rest = template;
     while let Some(start) = rest.find('{') {
         text.push_str(&rest[..start]);
@@ -68,7 +150,7 @@ pub(crate) fn format_template(template: &str, args: &[(&str, &dyn Display)]) -> 
         });
         match argument {
             Some((end, value)) => {
-                text.push_str(&value.to_string());
+                let _ = write!(text, "{value}");
                 rest = &rest[end + 1..];
             }
             None => text.push('{'),
@@ -89,7 +171,7 @@ pub(crate) fn unknown_placeholder<'a>(text: &'a str, allowed: &[&str]) -> Option
 impl Messages {
     pub(crate) fn bundled(locale: &str) -> Self {
         let (_, contents) = BUNDLED.iter().find(|(name, _)| *name == locale).unwrap();
-        Self(flatten(&toml::from_str(contents).unwrap()).unwrap())
+        Self::from_raw(flatten(&toml::from_str(contents).unwrap()).unwrap())
     }
 }
 
@@ -141,7 +223,7 @@ impl Languages {
             .get(FALLBACK_LOCALE)
             .ok_or("Bundled English messages are missing")?;
 
-        let mut by_locale = HashMap::new();
+        let mut by_locale = FxHashMap::default();
         for &(locale, contents) in BUNDLED {
             let path = lang_directory.join(format!("{locale}.toml"));
             let base = &bundled[locale];
@@ -218,20 +300,34 @@ impl Languages {
     }
 
     fn select(&self, locale: Option<&str>) -> &Arc<Messages> {
-        match locale.filter(|locale| !locale.is_empty()) {
-            Some(locale) => self
-                .by_locale
-                .get(&normalize(locale))
-                .unwrap_or(&self.fallback),
-            None => &self.default,
+        let Some(locale) = locale.filter(|locale| !locale.is_empty()) else {
+            return &self.default;
+        };
+        if let Some(messages) = self.by_locale.get(locale) {
+            return messages;
         }
+        if locale.is_ascii() && locale.len() <= 32 {
+            let mut buf = [0u8; 32];
+            for (slot, byte) in buf.iter_mut().zip(locale.bytes()) {
+                *slot = match byte {
+                    b'-' => b'_',
+                    b => b.to_ascii_lowercase(),
+                };
+            }
+            if let Ok(normalized) = std::str::from_utf8(&buf[..locale.len()]) {
+                return self.by_locale.get(normalized).unwrap_or(&self.fallback);
+            }
+        }
+        self.by_locale
+            .get(&normalize(locale))
+            .unwrap_or(&self.fallback)
     }
 }
 
 /// Overlays a language file on `base`, rejecting keys and placeholders that English does not define.
 fn merge(
-    base: &HashMap<String, String>,
-    reference: &HashMap<String, String>,
+    base: &FxHashMap<String, String>,
+    reference: &FxHashMap<String, String>,
     table: &Table,
 ) -> Result<Messages> {
     let mut messages = base.clone();
@@ -245,12 +341,12 @@ fn merge(
         }
         messages.insert(key, text);
     }
-    Ok(Messages(messages))
+    Ok(Messages::from_raw(messages))
 }
 
 /// Converts nested TOML tables into dotted message keys.
-fn flatten(table: &Table) -> Result<HashMap<String, String>> {
-    fn visit(prefix: &str, table: &Table, messages: &mut HashMap<String, String>) -> Result<()> {
+fn flatten(table: &Table) -> Result<FxHashMap<String, String>> {
+    fn visit(prefix: &str, table: &Table, messages: &mut FxHashMap<String, String>) -> Result<()> {
         for (key, value) in table {
             let key = if prefix.is_empty() {
                 key.clone()
@@ -268,7 +364,7 @@ fn flatten(table: &Table) -> Result<HashMap<String, String>> {
         Ok(())
     }
 
-    let mut messages = HashMap::new();
+    let mut messages = FxHashMap::default();
     visit("", table, &mut messages)?;
     Ok(messages)
 }
@@ -304,8 +400,8 @@ mod tests {
         assert_eq!(keys, chinese_keys);
         for key in keys {
             assert_eq!(
-                placeholders(&english[key]),
-                placeholders(&chinese[key]),
+                placeholders(&english[key].raw),
+                placeholders(&chinese[key].raw),
                 "{key}"
             );
         }
@@ -334,7 +430,7 @@ mod tests {
 
     #[test]
     fn formats_each_placeholder_once() {
-        let messages = Messages(HashMap::from([(
+        let messages = Messages::from_raw(FxHashMap::from_iter([(
             "greeting".to_owned(),
             "{name} has {count} {unknown}".to_owned(),
         )]));
@@ -375,7 +471,11 @@ mod tests {
         assert_eq!(languages.select(Some("zh_cn")).text("skill.axes"), "斧技");
         assert_eq!(languages.select(Some("ja_jp")).text("skill.axes"), "Axes");
 
-        let reference = Messages::bundled(FALLBACK_LOCALE).0;
+        let reference: FxHashMap<String, String> = Messages::bundled(FALLBACK_LOCALE)
+            .0
+            .into_iter()
+            .map(|(k, v)| (k, v.raw))
+            .collect();
         for (contents, error) in [
             ("[skill]\nfishing = \"x\"\n", "unknown key `skill.fishing`"),
             (
@@ -418,6 +518,46 @@ mod tests {
             );
         }
 
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_i18n_select_and_format() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let directory = std::env::temp_dir().join(format!(
+            "rummo-i18n-bench-{}-{}",
+            std::process::id(),
+            timestamp.as_nanos()
+        ));
+        let languages = Languages::load(&directory).unwrap();
+        let locales = ["zh_CN", "en_US", "en-us", "zh-cn", "fr_FR"];
+
+        let start = Instant::now();
+        let mut total_len = 0usize;
+        for i in 0u32..50_000 {
+            let locale = locales[(i as usize) % locales.len()];
+            let messages = languages.select(Some(locale));
+            let name = messages.text(SkillType::Mining.name_key());
+            let level = (i % 100) + 1;
+            let exp = i % 2400;
+            let formatted = messages.format(
+                "bossbar.progress",
+                &[
+                    ("skill", &name),
+                    ("level", &level),
+                    ("experience", &exp),
+                    ("required", &2400u32),
+                ],
+            );
+            total_len += formatted.len();
+        }
+        black_box(total_len);
+        println!("[BENCH] i18n_50k_select+format: {:?}", start.elapsed());
         fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -33,7 +33,7 @@ impl DropProbabilities {
 }
 
 pub(crate) fn roll(player: &Player) -> Result<DropMultiplier> {
-    let level = SkillManager::get_skill(player, SkillType::Mining)?.level;
+    let level = SkillManager::get_level(player, SkillType::Mining)?;
     let probabilities = DropProbabilities::for_mining_level(level);
     let total = probabilities.triple + probabilities.double + probabilities.normal;
     Ok(classify(probabilities, fastrand::u8(..total)))

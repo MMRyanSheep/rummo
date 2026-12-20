@@ -95,6 +95,17 @@ impl AbilityLifecycleService {
         self.generation == generation && self.wakeup.take().is_some()
     }
 
+    pub(super) fn clear() {
+        let task_id = {
+            let mut lifecycle = LIFECYCLE.lock().expect("ability lifecycle lock");
+            lifecycle.generation = lifecycle.generation.wrapping_add(1);
+            lifecycle.wakeup.take().and_then(|wake| wake.task_id)
+        };
+        if let Some(task_id) = task_id {
+            cancel_task(task_id);
+        }
+    }
+
     fn wake(server: &Server, generation: u64) {
         let claimed = LIFECYCLE
             .lock()
@@ -105,10 +116,14 @@ impl AbilityLifecycleService {
         }
 
         let now = Instant::now();
-        let expired = ACTIVE_ABILITY_MANAGER
-            .lock()
-            .expect("active ability manager lock")
-            .take_expired(now);
+        let expired = {
+            let mut manager = ACTIVE_ABILITY_MANAGER
+                .lock()
+                .expect("active ability manager lock");
+            let expired = manager.take_expired(now);
+            manager.sync_active_count();
+            expired
+        };
         for entry in expired {
             let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(entry.uuid)) else {
                 continue;

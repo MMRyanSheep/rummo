@@ -7,7 +7,7 @@ use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::mining::MiningEffects;
-use crate::skills::skill_manager::SkillManager;
+use crate::skills::skill_manager::{SkillManager, player_uuid};
 use crate::ui::bossbar_manager::BossBarManager;
 
 pub(crate) fn register(
@@ -23,7 +23,7 @@ pub(crate) fn register(
             forging_sessions,
         },
         EventPriority::Highest,
-        true,
+        false,
     );
 }
 
@@ -40,14 +40,18 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         };
         // Cancellation suppresses the join message, not the player's session.
         let player = &data.player;
-        super::player_index::track(player);
-        if let Err(error) = SkillManager::on_player_join(player) {
+        let uuid = player_uuid(player);
+        let entity_id = player.as_entity().get_id() as i32;
+        super::player_index::track_ids(entity_id, uuid);
+        if let Err(error) = SkillManager::on_player_join_uuid(uuid) {
             tracing::error!(%error, "Failed to load player skills on join");
         }
-        self.boss_bars.add_player(player);
-        self.mining_effects.apply_speed(player);
-        berserk::remove_stale_speed_modifier(player);
-        super_breaker::remove_stale_speed_modifier(player);
-        self.forging_sessions.on_player_join(&server, player).await;
+        self.boss_bars.add_player_uuid(uuid);
+        self.mining_effects.apply_speed_for_uuid(player, uuid);
+        berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
+        super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
+        self.forging_sessions
+            .on_player_join_uuid(&server, player, uuid)
+            .await;
     }
 }

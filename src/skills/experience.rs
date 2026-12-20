@@ -7,13 +7,16 @@ use crate::config;
 use crate::storage::Progress;
 
 const DEFAULT_EXPERIENCE: &str = include_str!("../../config/experience.toml");
+const MAX_CACHED_LEVELS: usize = 4096;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ExperienceConfig {
     max_level: u32,
     #[serde(rename = "Exponential_Values")]
     exponential_values: ExponentialValues,
+    #[serde(skip)]
+    required_table: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -36,19 +39,32 @@ impl Default for ExponentialValues {
 
 impl Default for ExperienceConfig {
     fn default() -> Self {
-        Self {
+        let mut config = Self {
             max_level: 100,
             exponential_values: ExponentialValues::default(),
-        }
+            required_table: Vec::new(),
+        };
+        config.populate_table();
+        config
     }
 }
 
 impl ExperienceConfig {
     pub(super) fn load(path: &Path) -> Result<Self> {
-        config::load(path, DEFAULT_EXPERIENCE, |config: Self| {
+        config::load(path, DEFAULT_EXPERIENCE, |mut config: Self| {
             config.validate()?;
+            config.populate_table();
             Ok(config)
         })
+    }
+
+    fn populate_table(&mut self) {
+        let count = (self.max_level as usize).min(MAX_CACHED_LEVELS);
+        let mut table = Vec::with_capacity(count);
+        for level in 1..=count {
+            table.push(self.compute_required_experience(level as u32));
+        }
+        self.required_table = table;
     }
 
     fn raw_required_experience(&self, level: u32) -> f64 {
@@ -58,6 +74,11 @@ impl ExperienceConfig {
             base,
         } = self.exponential_values;
         (multiplier * f64::from(level).powf(exponent) + base).round()
+    }
+
+    fn compute_required_experience(&self, level: u32) -> u32 {
+        self.raw_required_experience(level)
+            .clamp(1.0, f64::from(u32::MAX)) as u32
     }
 
     fn validate(&self) -> std::result::Result<(), &'static str> {
@@ -93,9 +114,14 @@ impl ExperienceConfig {
         self.max_level
     }
 
+    #[inline]
     pub(super) fn required_experience(&self, level: u32) -> u32 {
-        self.raw_required_experience(level)
-            .clamp(1.0, f64::from(u32::MAX)) as u32
+        if let Some(index) = level.checked_sub(1).map(|i| i as usize)
+            && let Some(&cached) = self.required_table.get(index)
+        {
+            return cached;
+        }
+        self.compute_required_experience(level)
     }
 
     pub(super) fn progress_at_level(&self, level: u32, experience: u32) -> Progress {
@@ -306,5 +332,25 @@ mod tests {
                 experience: u32::MAX
             }
         );
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_experience_math() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let config = ExperienceConfig::default();
+        let start = Instant::now();
+        let mut acc = 0u64;
+        for i in 0u32..200_000 {
+            let level = (i % 99) + 1;
+            let p = config.advance(level, u64::from(i % 2500));
+            let req = config.required_experience(p.level);
+            acc = acc.wrapping_add(u64::from(p.experience) + u64::from(req));
+        }
+        black_box(acc);
+        println!("[BENCH] experience_200k_advance+req: {:?}", start.elapsed());
     }
 }

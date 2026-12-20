@@ -1,3 +1,78 @@
+use std::sync::OnceLock;
+
+use pumpkin_plugin_api::{Block, Result};
+
+const AGEABLE_CROPS: &[&str] = &[
+    "wheat",
+    "carrots",
+    "potatoes",
+    "beetroots",
+    "nether_wart",
+    "cocoa",
+    "sweet_berry_bush",
+];
+
+static MATURE_CROP_STATES: OnceLock<MatureCropTable> = OnceLock::new();
+
+struct MatureCropTable {
+    words: Box<[u64]>,
+}
+
+impl MatureCropTable {
+    fn from_state_ids(state_count: usize, state_ids: impl IntoIterator<Item = u16>) -> Self {
+        let mut words = vec![0u64; state_count.div_ceil(u64::BITS as usize)];
+        for state_id in state_ids {
+            let index = usize::from(state_id);
+            if index < state_count {
+                words[index >> 6] |= 1u64 << (index & 63);
+            }
+        }
+        Self {
+            words: words.into_boxed_slice(),
+        }
+    }
+
+    fn build() -> Result<Self> {
+        let state_count = Block::total_state_count() as usize;
+        let mut mature = Vec::new();
+        for &crop in AGEABLE_CROPS {
+            let key = format!("minecraft:{crop}");
+            let Some(block) = Block::from_name(&key) else {
+                continue;
+            };
+            for state in block.get_states() {
+                if is_harvestable(crop, &state.get_properties()) {
+                    mature.push(state.id);
+                }
+            }
+        }
+        Ok(Self::from_state_ids(state_count, mature))
+    }
+
+    #[inline]
+    fn contains(&self, state_id: u16) -> bool {
+        let index = usize::from(state_id);
+        self.words
+            .get(index >> 6)
+            .is_some_and(|word| (word & (1u64 << (index & 63))) != 0)
+    }
+}
+
+/// Precomputes mature crop block-state IDs for zero-allocation O(1) harvest checks.
+pub(crate) fn initialize() -> Result<()> {
+    let table = MatureCropTable::build()?;
+    let _ = MATURE_CROP_STATES.set(table);
+    Ok(())
+}
+
+/// Reports whether `state_id` belongs to a mature ageable crop.
+#[inline]
+pub(crate) fn is_mature_crop_state_id(state_id: u16) -> Option<bool> {
+    MATURE_CROP_STATES
+        .get()
+        .map(|table| table.contains(state_id))
+}
+
 /// Minimum `age` block-state property required before a crop awards Herbalism experience.
 pub(crate) fn minimum_harvest_age(block_id: &str) -> Option<u8> {
     match block_id {

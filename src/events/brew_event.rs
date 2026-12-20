@@ -56,6 +56,9 @@ impl EventHandler<BrewEvent> for BrewComplete {
             let Some(ingredient_name) = vanilla_key(&ingredient_key) else {
                 continue;
             };
+            if !recipes::is_vanilla_ingredient(ingredient_name) {
+                continue;
+            }
             let ingredient_count = ingredient_stack.get_count().await;
 
             let mut brewed_bottles = 0u8;

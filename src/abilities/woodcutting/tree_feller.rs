@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -11,6 +10,7 @@ use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result as Plugi
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
+use crate::fast_hash::FxHashSet;
 use crate::i18n;
 use crate::skills::axes::is_axe;
 use crate::skills::skill_manager::player_uuid;
@@ -26,6 +26,7 @@ const VISITED_WORDS: usize = VISITED_BITS.div_ceil(u64::BITS as usize);
 const CHUNK_CACHE_CAPACITY: usize = 9;
 const FELL_BATCH_SIZE: usize = 16;
 const LOG_MAX_STACK_SIZE: u16 = 64;
+const VISITED_POOL_MAX: usize = 2;
 
 const TAG_EMPTY: u8 = 0;
 const TAG_WOOD_BASE: u8 = 1;
@@ -37,11 +38,12 @@ const TREE_SPECIES_COUNT: usize = 11;
 const WOOD_KIND_COUNT: usize = 23;
 
 type ClaimedBlockKey = (Arc<str>, GridPos);
-type ClaimedBlockSet = HashSet<ClaimedBlockKey>;
+type ClaimedBlockSet = FxHashSet<ClaimedBlockKey>;
 
 static BLOCK_TABLE: OnceLock<TreeBlockTable> = OnceLock::new();
 static CLAIMED_BLOCKS: LazyLock<Mutex<ClaimedBlockSet>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+    LazyLock::new(|| Mutex::new(FxHashSet::default()));
+static VISITED_POOL: LazyLock<Mutex<Vec<VisitedGrid>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -335,6 +337,10 @@ pub(crate) fn clear() {
         .lock()
         .expect("tree feller claimed blocks lock")
         .clear();
+    VISITED_POOL
+        .lock()
+        .expect("tree feller visited pool lock")
+        .clear();
 }
 
 pub(crate) fn activate_tree_feller(player: &Player) -> bool {
@@ -411,6 +417,16 @@ pub(crate) async fn try_fell_tree(
     if !is_axe(&stack.get_registry_key().await) {
         return;
     }
+    fell_tree_verified(world, origin_kind, origin, publish).await;
+}
+
+/// Fells a tree after the caller has already verified Tree Feller is active and an axe is held.
+pub(crate) async fn fell_tree_verified(
+    world: &World,
+    origin_kind: WoodKind,
+    origin: BlockPos,
+    publish: impl FnMut(&[(WoodKind, u16)]),
+) {
     let Some(table) = BLOCK_TABLE.get() else {
         tracing::error!("Tree Feller block table is not initialized");
         return;
@@ -433,18 +449,18 @@ pub(crate) async fn try_fell_tree(
     let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
     let world_id: Arc<str> = Arc::from(world.get_id());
     let mut pending_drops = PendingDropGuard::new(publish);
-    for batch in plan.extra_blocks().chunks(FELL_BATCH_SIZE) {
+    for (batch_idx, batch) in plan.extra_blocks().chunks(FELL_BATCH_SIZE).enumerate() {
+        let mut batch_claims = BatchClaimGuard::claim(&CLAIMED_BLOCKS, &world_id, batch);
+        if batch_claims.claimed_indices.is_empty() {
+            continue;
+        }
         let mut futures: Vec<Pin<Box<dyn Future<Output = WoodKind> + '_>>> =
-            Vec::with_capacity(batch.len());
-        for block in batch {
+            Vec::with_capacity(batch_claims.claimed_indices.len());
+        for &slot in &batch_claims.claimed_indices {
+            let block = &batch[slot];
             let pos = block.pos.to_block_pos();
-            // Claim each position atomically before awaiting so concurrent fells cannot double-count it.
-            let Some(claim) =
-                BlockClaimGuard::try_claim(&CLAIMED_BLOCKS, Arc::clone(&world_id), block.pos)
-            else {
-                continue;
-            };
-            if world.get_block_state_id(pos) != block.state_id {
+            // Batch 0 runs immediately after BFS with no `.await` yet; later batches revalidate state.
+            if batch_idx > 0 && world.get_block_state_id(pos) != block.state_id {
                 continue;
             }
             let replacement = if block.waterlogged {
@@ -454,7 +470,6 @@ pub(crate) async fn try_fell_tree(
             };
             let kind = block.kind;
             futures.push(Box::pin(async move {
-                let _claim = claim;
                 world.set_block_state(pos, replacement, flags).await;
                 kind
             }));
@@ -462,6 +477,7 @@ pub(crate) async fn try_fell_tree(
         if !futures.is_empty() {
             run_concurrent_batch(futures, |kind| pending_drops.record_removed(kind)).await;
         }
+        batch_claims.release();
     }
 }
 
@@ -536,14 +552,25 @@ impl<'a> ChunkCache<'a> {
             y: pos.y,
             z: pos.z & 15,
         };
-        for (cached_x, cached_z, chunk) in &self.entries {
+        for index in 0..self.entries.len() {
+            let (cached_x, cached_z, _) = &self.entries[index];
             if *cached_x == cx && *cached_z == cz {
-                return chunk.as_ref().map(|chunk| chunk.get_block_state_id(local));
+                if index > 0 {
+                    self.entries.swap(0, index);
+                }
+                return self.entries[0]
+                    .2
+                    .as_ref()
+                    .map(|chunk| chunk.get_block_state_id(local));
             }
         }
         let chunk = self.world.get_chunk(cx, cz);
         let state_id = chunk.as_ref().map(|chunk| chunk.get_block_state_id(local));
         self.entries.push((cx, cz, chunk));
+        let last = self.entries.len() - 1;
+        if last > 0 {
+            self.entries.swap(0, last);
+        }
         state_id
     }
 }
@@ -577,12 +604,29 @@ impl From<BlockPos> for GridPos {
 
 struct VisitedGrid {
     words: Vec<u64>,
+    dirty_words: Vec<u16>,
 }
 
 impl VisitedGrid {
     fn new() -> Self {
         Self {
             words: vec![0; VISITED_WORDS],
+            dirty_words: Vec::with_capacity(64),
+        }
+    }
+
+    fn checkout() -> PooledVisitedGrid {
+        let grid = VISITED_POOL
+            .lock()
+            .expect("tree feller visited pool lock")
+            .pop()
+            .unwrap_or_else(Self::new);
+        PooledVisitedGrid { grid: Some(grid) }
+    }
+
+    fn reset(&mut self) {
+        for index in self.dirty_words.drain(..) {
+            self.words[usize::from(index)] = 0;
         }
     }
 
@@ -599,13 +643,40 @@ impl VisitedGrid {
         let z = (dz + MAX_HORIZONTAL_RADIUS) as usize;
         let y = (dy - MIN_DY) as usize;
         let bit = (y * HORIZONTAL_SPAN + z) * HORIZONTAL_SPAN + x;
-        let word = &mut self.words[bit >> 6];
+        let word_idx = bit >> 6;
+        let word = &mut self.words[word_idx];
         let mask = 1u64 << (bit & 63);
         if (*word & mask) != 0 {
             return false;
         }
+        if *word == 0 {
+            self.dirty_words.push(word_idx as u16);
+        }
         *word |= mask;
         true
+    }
+}
+
+struct PooledVisitedGrid {
+    grid: Option<VisitedGrid>,
+}
+
+impl PooledVisitedGrid {
+    #[inline]
+    fn visit(&mut self, dx: i32, dy: i32, dz: i32) -> bool {
+        self.grid.as_mut().is_some_and(|g| g.visit(dx, dy, dz))
+    }
+}
+
+impl Drop for PooledVisitedGrid {
+    fn drop(&mut self) {
+        if let Some(mut grid) = self.grid.take() {
+            grid.reset();
+            let mut pool = VISITED_POOL.lock().expect("tree feller visited pool lock");
+            if pool.len() < VISITED_POOL_MAX {
+                pool.push(grid);
+            }
+        }
     }
 }
 
@@ -656,7 +727,7 @@ fn collect_tree_blocks(
     mut sample_at: impl FnMut(GridPos) -> (u16, BlockClass),
 ) -> Option<TreeFellPlan> {
     let species = origin_kind.species();
-    let mut visited = VisitedGrid::new();
+    let mut visited = VisitedGrid::checkout();
     visited.visit(0, 0, 0);
 
     let mut queue = Vec::with_capacity(MAX_FELL_BLOCKS);
@@ -744,11 +815,61 @@ fn collect_tree_blocks(
     Some(TreeFellPlan { blocks: queue })
 }
 
+struct BatchClaimGuard<'a> {
+    claims: &'a Mutex<ClaimedBlockSet>,
+    world_id: Arc<str>,
+    positions: Vec<GridPos>,
+    claimed_indices: Vec<usize>,
+}
+
+impl<'a> BatchClaimGuard<'a> {
+    fn claim(
+        claims: &'a Mutex<ClaimedBlockSet>,
+        world_id: &Arc<str>,
+        batch: &[FelledBlock],
+    ) -> Self {
+        let mut positions = Vec::with_capacity(batch.len());
+        let mut claimed_indices = Vec::with_capacity(batch.len());
+        let mut set = claims.lock().expect("tree feller claimed blocks lock");
+        for (index, block) in batch.iter().enumerate() {
+            if set.insert((Arc::clone(world_id), block.pos)) {
+                positions.push(block.pos);
+                claimed_indices.push(index);
+            }
+        }
+        drop(set);
+        Self {
+            claims,
+            world_id: Arc::clone(world_id),
+            positions,
+            claimed_indices,
+        }
+    }
+
+    fn release(&mut self) {
+        if self.positions.is_empty() {
+            return;
+        }
+        let mut set = self.claims.lock().expect("tree feller claimed blocks lock");
+        for pos in self.positions.drain(..) {
+            set.remove(&(Arc::clone(&self.world_id), pos));
+        }
+    }
+}
+
+impl Drop for BatchClaimGuard<'_> {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+#[cfg(test)]
 struct BlockClaimGuard<'a> {
     claims: &'a Mutex<ClaimedBlockSet>,
     key: ClaimedBlockKey,
 }
 
+#[cfg(test)]
 impl<'a> BlockClaimGuard<'a> {
     fn try_claim(
         claims: &'a Mutex<ClaimedBlockSet>,
@@ -768,6 +889,7 @@ impl<'a> BlockClaimGuard<'a> {
     }
 }
 
+#[cfg(test)]
 impl Drop for BlockClaimGuard<'_> {
     fn drop(&mut self) {
         self.claims
@@ -1112,7 +1234,7 @@ mod tests {
 
     #[test]
     fn block_claim_guard_rejects_duplicates_until_released() {
-        let claims = Mutex::new(HashSet::new());
+        let claims = Mutex::new(FxHashSet::default());
         let world: Arc<str> = Arc::from("overworld");
         let target = pos(4, 65, -2);
 
@@ -1253,5 +1375,54 @@ mod tests {
         }
         assert_eq!(*partial.borrow(), [WoodKind::CherryLog]);
         assert_eq!(cancel_drops.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_tree_feller_bfs() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        // Build a synthetic oak tree with trunk + canopy.
+        let mut world = std::collections::HashMap::new();
+        for y in 64..70 {
+            world.insert(
+                (0, y, 0),
+                (
+                    2u16,
+                    BlockClass::Wood {
+                        kind: WoodKind::OakLog,
+                        waterlogged: false,
+                    },
+                ),
+            );
+        }
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                for y in 68..=71 {
+                    world
+                        .entry((dx, y, dz))
+                        .or_insert((3u16, BlockClass::Canopy(TreeSpecies::Oak)));
+                }
+            }
+        }
+
+        let start = Instant::now();
+        let mut count = 0usize;
+        for _ in 0..2_000 {
+            if let Some(plan) =
+                collect_tree_blocks(GridPos { x: 0, y: 64, z: 0 }, WoodKind::OakLog, -64, |p| {
+                    world
+                        .get(&(p.x, p.y, p.z))
+                        .copied()
+                        .unwrap_or((0, BlockClass::Empty))
+                })
+            {
+                count += plan.extra_blocks().len();
+            }
+        }
+        black_box(count);
+        println!("[BENCH] tree_feller_2000_bfs: {:?}", start.elapsed());
     }
 }

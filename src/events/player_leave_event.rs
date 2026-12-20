@@ -6,7 +6,7 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::active_ability_manager;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::forging::ForgingSessions;
-use crate::skills::skill_manager::SkillManager;
+use crate::skills::skill_manager::{SkillManager, player_uuid};
 use crate::ui::bossbar_manager::BossBarManager;
 
 pub(crate) fn register(
@@ -20,7 +20,7 @@ pub(crate) fn register(
             forging_sessions,
         },
         EventPriority::Highest,
-        true,
+        false,
     );
 }
 
@@ -34,11 +34,16 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         let Ok(data) = event.get() else {
             return;
         };
-        super::player_index::untrack(&data.player);
-        stand_tracker::clear_open(&data.player);
-        active_ability_manager::on_player_leave(&data.player);
-        self.forging_sessions.on_player_leave(&data.player).await;
-        self.boss_bars.remove_player(&data.player).await;
-        SkillManager::on_player_leave(&data.player);
+        let player = &data.player;
+        let uuid = player_uuid(player);
+        let entity_id = player.as_entity().get_id() as i32;
+        super::player_index::untrack_ids(entity_id, uuid);
+        stand_tracker::clear_open_uuid(uuid);
+        active_ability_manager::on_player_leave_uuid(player, uuid);
+        self.forging_sessions
+            .on_player_leave_uuid(player, uuid)
+            .await;
+        self.boss_bars.remove_player_uuid(uuid).await;
+        SkillManager::on_player_leave_uuid(uuid);
     }
 }
