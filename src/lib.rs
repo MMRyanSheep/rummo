@@ -31,6 +31,7 @@ use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::maces::config::MacesConfig;
 use skills::mining::{self, MiningEffects, placed_ore_tracker};
 use skills::skill_manager::SkillManager;
+use skills::spears::config::SpearsConfig;
 use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
 use ui::{bossbar_manager::BossBarManager, bossbar_scheduler, skill_panel::SkillPanelContext};
@@ -71,6 +72,7 @@ impl Plugin for Rummo {
         skills::herbalism::initialize()?;
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
+        let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
@@ -78,6 +80,7 @@ impl Plugin for Rummo {
             mining_effects: mining_effects.clone(),
             swords_config,
             maces_config,
+            spears_config,
             alchemy_config,
             ability_registry: ability_registry.clone(),
         };
@@ -95,7 +98,7 @@ impl Plugin for Rummo {
         block_break_event::register(&context, block_experience_config.clone());
         player_harvest_block_event::register(&context, block_experience_config);
         block_place_event::register(&context);
-        attact_event::register(&context, swords_config, maces_config);
+        attact_event::register(&context, swords_config, maces_config, spears_config);
         entity_damage_event::register(&context);
         block_drop_item_event::register(&context);
         right_click_air_event::register(&context, ability_registry);

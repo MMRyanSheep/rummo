@@ -1,4 +1,11 @@
+pub(crate) mod config;
+pub(crate) mod mastery;
+pub(crate) mod momentum;
+
 use crate::vanilla_key;
+
+/// Attack charge factor used until the host API exposes weapon attack cooldown progress.
+pub(crate) const FULL_ATTACK_STRENGTH: f64 = 1.0;
 
 /// Maximum per-hit damage counted toward Spears experience.
 const MAX_EXPERIENCE_DAMAGE: f32 = 100.0;

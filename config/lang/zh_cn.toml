@@ -98,6 +98,14 @@ description = "重锤命中时有概率对未处于缓慢状态的目标施加�
 name = "粉碎"
 description = "为重锤攻击附加随等级成长的固定额外伤害，并对玩家应用 PvP 倍率。"
 
+[skill_panel.sub_skill.spear_mastery]
+name = "长矛精通"
+description = "为长矛攻击附加随等级成长的固定额外伤害，并对玩家应用 PvP 倍率。"
+
+[skill_panel.sub_skill.momentum]
+name = "蓄势"
+description = "长矛命中时有概率为尚未处于速度状态的攻击者施加迅捷效果。"
+
 [skill_panel.sub_skill.berserk]
 description = "空手右键空气激活，空手伤害提升至 1.5 倍、破坏速度翻倍，潜行右键可使砖块开裂。"
 
@@ -151,6 +159,11 @@ cripple_effect = "致残效果"
 cripple_effect_value = "缓慢 {pvp_level}（{pvp_duration} PvP）/ 缓慢 {pve_level}（{pve_duration} PvE）"
 crush_bonus_damage = "粉碎额外伤害"
 crush_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
+spear_mastery_bonus_damage = "长矛精通额外伤害"
+spear_mastery_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
+momentum_chance = "蓄势概率"
+momentum_effect = "蓄势效果"
+momentum_effect_value = "速度 {level}（{duration}）"
 unarmed_bonus_damage = "空手伤害加成"
 disarm_chance = "缴械概率"
 roll_reduction = "摔落减伤"

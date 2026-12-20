@@ -98,6 +98,14 @@ description = "Chance on mace hits to inflict Slowness on targets not already sl
 name = "Crush"
 description = "Adds flat bonus damage to mace hits, scaling with level and PvP multiplier."
 
+[skill_panel.sub_skill.spear_mastery]
+name = "Spear Mastery"
+description = "Adds flat bonus damage to spear hits, scaling with level and PvP multiplier."
+
+[skill_panel.sub_skill.momentum]
+name = "Momentum"
+description = "Chance on spear hits to grant Speed if you do not already have a Speed effect."
+
 [skill_panel.sub_skill.berserk]
 description = "Increases unarmed damage by 1.5x, doubles block break speed, and cracks bricks while sneaking."
 
@@ -151,6 +159,11 @@ cripple_effect = "Cripple Effect"
 cripple_effect_value = "Slowness {pvp_level} ({pvp_duration} PvP) / Slowness {pve_level} ({pve_duration} PvE)"
 crush_bonus_damage = "Crush Bonus Damage"
 crush_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
+spear_mastery_bonus_damage = "Spear Mastery Bonus Damage"
+spear_mastery_bonus_damage_value = "+{pvp} (PvP) / +{pve} (PvE)"
+momentum_chance = "Momentum Chance"
+momentum_effect = "Momentum Effect"
+momentum_effect_value = "Speed {level} ({duration})"
 unarmed_bonus_damage = "Bonus Damage"
 disarm_chance = "Disarm Chance"
 roll_reduction = "Fall Damage Reduction"

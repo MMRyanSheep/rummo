@@ -11,6 +11,7 @@ use crate::skills::experience_for_damage;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::spears::config::SpearsConfig;
 use crate::skills::spears::{self, is_spear};
 use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
@@ -18,13 +19,27 @@ use crate::skills::swords::{self, is_sword};
 use crate::skills::unarmed;
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, swords: SwordsConfig, maces: MacesConfig) {
-    context.register_event_handler(CombatAttack { swords, maces }, EventPriority::Normal, true);
+pub(crate) fn register(
+    context: &Context,
+    swords: SwordsConfig,
+    maces: MacesConfig,
+    spears: SpearsConfig,
+) {
+    context.register_event_handler(
+        CombatAttack {
+            swords,
+            maces,
+            spears,
+        },
+        EventPriority::Normal,
+        true,
+    );
 }
 
 struct CombatAttack {
     swords: SwordsConfig,
     maces: MacesConfig,
+    spears: SpearsConfig,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -215,6 +230,24 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                         )
                         .await;
                     }
+                }
+            }
+            SkillType::Spears if valid_living_target => {
+                if let Some(level) = skill_level(SkillType::Spears) {
+                    data.damage = spears::mastery::add_bonus_damage(
+                        &self.spears.spear_mastery,
+                        data.damage,
+                        level,
+                        target_is_player,
+                        spears::FULL_ATTACK_STRENGTH,
+                    );
+                    spears::momentum::try_apply_momentum(
+                        &self.spears.momentum,
+                        &attacker,
+                        level,
+                        spears::FULL_ATTACK_STRENGTH,
+                    )
+                    .await;
                 }
             }
             SkillType::Maces

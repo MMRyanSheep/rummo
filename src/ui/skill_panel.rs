@@ -18,6 +18,8 @@ use crate::skills::maces::config::MacesConfig;
 use crate::skills::mining::MiningEffects;
 use crate::skills::mining::drop_multiplier_service::DropProbabilities;
 use crate::skills::skill_manager::{SkillInfo, SkillType};
+use crate::skills::spears;
+use crate::skills::spears::config::SpearsConfig;
 use crate::skills::swords;
 use crate::skills::swords::config::SwordsConfig;
 use crate::skills::unarmed;
@@ -34,6 +36,7 @@ pub(crate) struct SkillPanelContext {
     pub(crate) mining_effects: Arc<MiningEffects>,
     pub(crate) swords_config: SwordsConfig,
     pub(crate) maces_config: MacesConfig,
+    pub(crate) spears_config: SpearsConfig,
     pub(crate) alchemy_config: AlchemyConfig,
     pub(crate) ability_registry: Arc<AbilityRegistry>,
 }
@@ -465,10 +468,11 @@ fn skill_sections(
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
-        SkillType::Herbalism | SkillType::Spears => (Vec::new(), Vec::new()),
+        SkillType::Herbalism => (Vec::new(), Vec::new()),
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
         SkillType::Maces => maces_sections(messages, level, &context.maces_config),
+        SkillType::Spears => spears_sections(messages, level, &context.spears_config),
         SkillType::Unarmed => unarmed_sections(messages, level, &context.ability_registry),
         SkillType::Acrobatics => acrobatics_sections(messages, level),
         SkillType::Forging => forging_sections(messages, level),
@@ -755,6 +759,82 @@ fn maces_sections(
             messages.format(
                 "skill_panel.stat.crush_bonus_damage_value",
                 &[("pvp", &pvp_bonus), ("pve", &pve_bonus)],
+            ),
+        ),
+    ];
+    (sub_skills, stats)
+}
+
+fn spears_sections(
+    messages: &Messages,
+    level: u32,
+    config: &SpearsConfig,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let mastery_sub_skill = if level < config.spear_mastery.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.spear_mastery.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.spear_mastery.name",
+            "skill_panel.sub_skill.spear_mastery.description",
+        )
+    };
+    let momentum_sub_skill = if level < config.momentum.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.momentum.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.momentum.name",
+            "skill_panel.sub_skill.momentum.description",
+        )
+    };
+    let sub_skills = vec![mastery_sub_skill, momentum_sub_skill];
+
+    let pvp_bonus = format!(
+        "{:.2}",
+        spears::mastery::bonus_damage(
+            &config.spear_mastery,
+            level,
+            true,
+            spears::FULL_ATTACK_STRENGTH,
+        )
+    );
+    let pve_bonus = format!(
+        "{:.2}",
+        spears::mastery::bonus_damage(
+            &config.spear_mastery,
+            level,
+            false,
+            spears::FULL_ATTACK_STRENGTH,
+        )
+    );
+    let speed_level = format_effect_level(config.momentum.amplifier);
+    let duration =
+        format_ticks_as_seconds(spears::momentum::duration_ticks(&config.momentum, level));
+    let stats = vec![
+        stat_kv(
+            messages,
+            "skill_panel.stat.spear_mastery_bonus_damage",
+            messages.format(
+                "skill_panel.stat.spear_mastery_bonus_damage_value",
+                &[("pvp", &pvp_bonus), ("pve", &pve_bonus)],
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.momentum_chance",
+            format_percent(spears::momentum::base_chance(&config.momentum, level) * PERCENT_SCALE),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.momentum_effect",
+            messages.format(
+                "skill_panel.stat.momentum_effect_value",
+                &[("level", &speed_level), ("duration", &duration)],
             ),
         ),
     ];
@@ -1090,6 +1170,7 @@ mod tests {
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
+        let spears_config = SpearsConfig::load(&directory.join("spears.toml")).unwrap();
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml")).unwrap();
         let ability_registry =
             Arc::new(AbilityRegistry::load(&directory.join("abilities.toml")).unwrap());
@@ -1098,6 +1179,7 @@ mod tests {
             mining_effects,
             swords_config,
             maces_config,
+            spears_config,
             alchemy_config,
             ability_registry,
         }
@@ -1360,27 +1442,22 @@ mod tests {
         let context = test_context();
         let en = Messages::bundled("en_us");
 
-        for (skill, expected_title, expected_gain) in [
-            (
-                SkillType::Herbalism,
-                "Herbalism",
-                "Harvesting Plants & Crops",
-            ),
-            (SkillType::Spears, "Spears", "Attacking with Spears"),
-        ] {
-            let panel =
-                build_skill_panel(&en, skill, skill_info(skill, 1, 0, Some(1040)), &context);
-            assert_eq!(
-                plain_lines(&panel),
-                vec![
-                    String::new(),
-                    String::new(),
-                    format!("[]=====[] {expected_title} []=====[]"),
-                    format!("XP GAIN: {expected_gain}"),
-                    "LVL: 1 XP(0/1040)".to_owned(),
-                ]
-            );
-        }
+        let panel = build_skill_panel(
+            &en,
+            SkillType::Herbalism,
+            skill_info(SkillType::Herbalism, 1, 0, Some(1040)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel),
+            vec![
+                String::new(),
+                String::new(),
+                "[]=====[] Herbalism []=====[]".to_owned(),
+                "XP GAIN: Harvesting Plants & Crops".to_owned(),
+                "LVL: 1 XP(0/1040)".to_owned(),
+            ]
+        );
     }
 
     #[test]
@@ -1467,6 +1544,90 @@ mod tests {
         assert!(
             plain_lines(&lv90_zh).contains(&"粉碎额外伤害: +2.25 (PvP) / +4.50 (PvE)".to_owned())
         );
+    }
+
+    #[test]
+    fn renders_spears_panel_and_stats_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        // Level 1: Spear Mastery (unlock 5) is locked; Momentum (unlock 1) is unlocked at 5% / 2s.
+        let lv1 = build_skill_panel(
+            &en,
+            SkillType::Spears,
+            skill_info(SkillType::Spears, 1, 0, Some(1040)),
+            &context,
+        );
+        assert!(plain_lines(&lv1).contains(&"@??? @Momentum".to_owned()));
+        assert!(
+            plain_lines(&lv1)
+                .contains(&"Spear Mastery Bonus Damage: +0.00 (PvP) / +0.00 (PvE)".to_owned())
+        );
+        assert!(plain_lines(&lv1).contains(&"Momentum Chance: 5.00%".to_owned()));
+        assert!(plain_lines(&lv1).contains(&"Momentum Effect: Speed III (2s)".to_owned()));
+        let lv1_groups = hover_groups(&lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[0].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 5"]
+        );
+        assert_eq!(
+            lv1_groups[1].0[1],
+            StyledSpan::colored("Momentum", NamedColor::DarkAqua)
+        );
+
+        // Level 50: Spear Mastery = +1.75 PvE / +0.88 PvP (0.875 rounded to 2dp), Momentum = 29.50% / 11.8s.
+        let lv50 = build_skill_panel(
+            &en,
+            SkillType::Spears,
+            skill_info(SkillType::Spears, 50, 200, Some(2000)),
+            &context,
+        );
+        assert!(plain_lines(&lv50).contains(&"@Spear Mastery @Momentum".to_owned()));
+        assert!(
+            plain_lines(&lv50)
+                .contains(&"Spear Mastery Bonus Damage: +0.88 (PvP) / +1.75 (PvE)".to_owned())
+        );
+        assert!(plain_lines(&lv50).contains(&"Momentum Chance: 29.50%".to_owned()));
+        assert!(plain_lines(&lv50).contains(&"Momentum Effect: Speed III (11.8s)".to_owned()));
+        let lv50_groups = hover_groups(&lv50);
+        assert_eq!(
+            lv50_groups[0].0[1],
+            StyledSpan::colored("Spear Mastery", NamedColor::DarkAqua)
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv50_groups[0].1),
+            vec![
+                "Spear Mastery",
+                "Passive",
+                "Description:",
+                "Adds flat bonus damage to spear hits, scaling with level and PvP multiplier.",
+            ]
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv50_groups[1].1),
+            vec![
+                "Momentum",
+                "Passive",
+                "Description:",
+                "Chance on spear hits to grant Speed if you do not already have a Speed effect.",
+            ]
+        );
+
+        // Level 100 (Chinese): both passives at cap (+1.60 PvP / +3.20 PvE, 50.00%, Speed III 20s).
+        let lv100_zh = build_skill_panel(
+            &zh,
+            SkillType::Spears,
+            skill_info(SkillType::Spears, 100, 0, None),
+            &context,
+        );
+        assert!(plain_lines(&lv100_zh).contains(&"@长矛精通 @蓄势".to_owned()));
+        assert!(
+            plain_lines(&lv100_zh)
+                .contains(&"长矛精通额外伤害: +1.60 (PvP) / +3.20 (PvE)".to_owned())
+        );
+        assert!(plain_lines(&lv100_zh).contains(&"蓄势概率: 50.00%".to_owned()));
+        assert!(plain_lines(&lv100_zh).contains(&"蓄势效果: 速度 III（20s）".to_owned()));
     }
 
     #[test]
