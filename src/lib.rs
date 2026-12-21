@@ -29,8 +29,9 @@ use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::maces::config::MacesConfig;
-use skills::mining::{self, MiningEffects, placed_ore_tracker};
-use skills::skill_manager::SkillManager;
+use skills::mining::{MiningEffects, placed_ore_tracker};
+use skills::salvage::{SalvageConfig, SalvageSessions, SalvageWindowTemplate};
+use skills::skill_manager::{ChildSkillType, SkillManager, SkillType, player_uuid};
 use skills::spears::config::SpearsConfig;
 use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
@@ -74,27 +75,48 @@ impl Plugin for Rummo {
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
+        let salvage_config = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
+        let salvage_window = Arc::new(SalvageWindowTemplate::salvage().await);
+        let salvage_sessions = Arc::new(SalvageSessions::new(salvage_config.clone()));
         let panel_context = SkillPanelContext {
             mining_effects: mining_effects.clone(),
             swords_config,
             maces_config,
             spears_config,
             alchemy_config,
+            salvage_config,
             ability_registry: ability_registry.clone(),
         };
         SkillManager::initialize(&context, boss_bars.clone())?;
         commands::register(&context, SkillManager::max_level()?, panel_context).await?;
-        mining::register(mining_effects.clone())?;
+        {
+            let mining_effects = mining_effects.clone();
+            let salvage_sessions = salvage_sessions.clone();
+            SkillManager::set_level_change_handler(Arc::new(move |player, skill, level| {
+                if skill == SkillType::Mining {
+                    mining_effects.apply_speed_for_level(player, level);
+                }
+                if ChildSkillType::Salvage.parents().contains(&skill) {
+                    salvage_sessions.schedule_refresh(player_uuid(player));
+                }
+            }))?;
+        }
         player_index::initialize(&context);
         player_join_event::register(
             &context,
             mining_effects,
             boss_bars.clone(),
             forging_sessions.clone(),
+            salvage_sessions.clone(),
         );
-        player_leave_event::register(&context, boss_bars.clone(), forging_sessions.clone());
+        player_leave_event::register(
+            &context,
+            boss_bars.clone(),
+            forging_sessions.clone(),
+            salvage_sessions.clone(),
+        );
         block_break_event::register(&context, block_experience_config.clone());
         player_harvest_block_event::register(&context, block_experience_config);
         block_place_event::register(&context);
@@ -102,10 +124,20 @@ impl Plugin for Rummo {
         entity_damage_event::register(&context);
         block_drop_item_event::register(&context);
         right_click_air_event::register(&context, ability_registry);
-        right_click_block_event::register(&context, forging_window, forging_sessions.clone());
+        right_click_block_event::register(
+            &context,
+            forging_window,
+            forging_sessions.clone(),
+            salvage_window,
+            salvage_sessions.clone(),
+        );
         inventory_open_event::register(&context);
-        inventory_close_event::register(&context, forging_sessions.clone());
-        inventory_click_event::register(&context, forging_sessions);
+        inventory_close_event::register(
+            &context,
+            forging_sessions.clone(),
+            salvage_sessions.clone(),
+        );
+        inventory_click_event::register(&context, forging_sessions, salvage_sessions);
         inventory_drag_event::register(&context);
         brew_event::register(&context, alchemy_config);
         brewing_start_event::register(&context, alchemy_config);

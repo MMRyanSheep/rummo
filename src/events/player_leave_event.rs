@@ -6,6 +6,7 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::active_ability_manager;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::forging::ForgingSessions;
+use crate::skills::salvage::SalvageSessions;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
 use crate::ui::bossbar_manager::BossBarManager;
 
@@ -13,11 +14,13 @@ pub(crate) fn register(
     context: &Context,
     boss_bars: Arc<BossBarManager>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_sessions: Arc<SalvageSessions>,
 ) {
     context.register_event_handler(
         PlayerLeave {
             boss_bars,
             forging_sessions,
+            salvage_sessions,
         },
         EventPriority::Highest,
         false,
@@ -27,6 +30,7 @@ pub(crate) fn register(
 struct PlayerLeave {
     boss_bars: Arc<BossBarManager>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_sessions: Arc<SalvageSessions>,
 }
 
 impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
@@ -41,6 +45,9 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         stand_tracker::clear_open_uuid(uuid);
         active_ability_manager::on_player_leave_uuid(player, uuid);
         self.forging_sessions
+            .on_player_leave_uuid(player, uuid)
+            .await;
+        self.salvage_sessions
             .on_player_leave_uuid(player, uuid)
             .await;
         self.boss_bars.remove_player_uuid(uuid).await;

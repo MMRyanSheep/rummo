@@ -1,0 +1,435 @@
+# Scrap Collector: controls the fraction of crafting materials recovered when salvaging.
+# Yield ratio scales linearly from min_yield at level 1 to max_yield at max_level.
+# Undamaged items always yield at least 1 material (capped at item max_quantity).
+# Damaged items yield floor(max_quantity * remaining_durability_ratio * yield_ratio).
+[scrap_collector]
+# Salvage level at which Scrap Collector reaches max_yield. At least 1.
+max_level = 100
+# Yield fraction at Salvage level 1, from 0.0 to 1.0.
+min_yield = 0.25
+# Maximum yield fraction cap at max_level, from min_yield to 1.0.
+max_yield = 1.0
+
+# Advanced Salvage: unlocks salvaging damaged items.
+[advanced_salvage]
+# Minimum Salvage level required to salvage damaged items. At least 1.
+unlock_level = 35
+
+# Arcane Salvage: chance per enchantment to extract it onto an Enchanted Book.
+# Full and partial chances scale linearly from unlock_level to max_level.
+# Partial extraction reduces the enchantment level by 1 (level-1 enchants require a full roll).
+[arcane_salvage]
+# Minimum Salvage level required to unlock Arcane Salvage. At least 1.
+unlock_level = 15
+# Salvage level at which extraction chances reach their maximums. At least unlock_level.
+max_level = 100
+# Full extraction chance at unlock_level (0.0 to 1.0).
+base_full_chance = 0.05
+# Maximum full extraction chance at max_level (base_full_chance to 1.0).
+max_full_chance = 0.35
+# Partial extraction chance at unlock_level (0.0 to 1.0; base_full_chance + base_partial_chance <= 1.0).
+base_partial_chance = 0.05
+# Maximum partial extraction chance at max_level (base_partial_chance to 1.0; max_full_chance + max_partial_chance <= 1.0).
+max_partial_chance = 0.20
+# Whether curses (Binding / Vanishing) can be extracted onto books.
+extract_curses = false
+
+# Salvageable item entries: [items.<item_id>]
+# material: Minecraft item registry key returned on salvage.
+# max_quantity: base material count at 100% durability and 100% yield (1 to 64).
+# min_level: minimum Salvage level required to salvage this item (at least 1).
+
+# Wooden tools & weapons
+[items.wooden_pickaxe]
+material = "minecraft:oak_planks"
+max_quantity = 3
+min_level = 1
+
+[items.wooden_axe]
+material = "minecraft:oak_planks"
+max_quantity = 3
+min_level = 1
+
+[items.wooden_shovel]
+material = "minecraft:oak_planks"
+max_quantity = 1
+min_level = 1
+
+[items.wooden_hoe]
+material = "minecraft:oak_planks"
+max_quantity = 2
+min_level = 1
+
+[items.wooden_sword]
+material = "minecraft:oak_planks"
+max_quantity = 2
+min_level = 1
+
+[items.wooden_spear]
+material = "minecraft:oak_planks"
+max_quantity = 1
+min_level = 1
+
+# Stone tools & weapons
+[items.stone_pickaxe]
+material = "minecraft:cobblestone"
+max_quantity = 3
+min_level = 1
+
+[items.stone_axe]
+material = "minecraft:cobblestone"
+max_quantity = 3
+min_level = 1
+
+[items.stone_shovel]
+material = "minecraft:cobblestone"
+max_quantity = 1
+min_level = 1
+
+[items.stone_hoe]
+material = "minecraft:cobblestone"
+max_quantity = 2
+min_level = 1
+
+[items.stone_sword]
+material = "minecraft:cobblestone"
+max_quantity = 2
+min_level = 1
+
+[items.stone_spear]
+material = "minecraft:cobblestone"
+max_quantity = 1
+min_level = 1
+
+# Copper tools, weapons & armor
+[items.copper_pickaxe]
+material = "minecraft:copper_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.copper_axe]
+material = "minecraft:copper_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.copper_shovel]
+material = "minecraft:copper_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.copper_hoe]
+material = "minecraft:copper_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.copper_sword]
+material = "minecraft:copper_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.copper_spear]
+material = "minecraft:copper_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.copper_helmet]
+material = "minecraft:copper_ingot"
+max_quantity = 5
+min_level = 1
+
+[items.copper_chestplate]
+material = "minecraft:copper_ingot"
+max_quantity = 8
+min_level = 1
+
+[items.copper_leggings]
+material = "minecraft:copper_ingot"
+max_quantity = 7
+min_level = 1
+
+[items.copper_boots]
+material = "minecraft:copper_ingot"
+max_quantity = 4
+min_level = 1
+
+# Iron tools, weapons & armor
+[items.iron_pickaxe]
+material = "minecraft:iron_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.iron_axe]
+material = "minecraft:iron_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.iron_shovel]
+material = "minecraft:iron_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.iron_hoe]
+material = "minecraft:iron_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.iron_sword]
+material = "minecraft:iron_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.iron_spear]
+material = "minecraft:iron_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.iron_helmet]
+material = "minecraft:iron_ingot"
+max_quantity = 5
+min_level = 1
+
+[items.iron_chestplate]
+material = "minecraft:iron_ingot"
+max_quantity = 8
+min_level = 1
+
+[items.iron_leggings]
+material = "minecraft:iron_ingot"
+max_quantity = 7
+min_level = 1
+
+[items.iron_boots]
+material = "minecraft:iron_ingot"
+max_quantity = 4
+min_level = 1
+
+# Chainmail armor
+[items.chainmail_helmet]
+material = "minecraft:iron_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.chainmail_chestplate]
+material = "minecraft:iron_ingot"
+max_quantity = 4
+min_level = 1
+
+[items.chainmail_leggings]
+material = "minecraft:iron_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.chainmail_boots]
+material = "minecraft:iron_ingot"
+max_quantity = 2
+min_level = 1
+
+# Golden tools, weapons & armor
+[items.golden_pickaxe]
+material = "minecraft:gold_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.golden_axe]
+material = "minecraft:gold_ingot"
+max_quantity = 3
+min_level = 1
+
+[items.golden_shovel]
+material = "minecraft:gold_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.golden_hoe]
+material = "minecraft:gold_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.golden_sword]
+material = "minecraft:gold_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.golden_spear]
+material = "minecraft:gold_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.golden_helmet]
+material = "minecraft:gold_ingot"
+max_quantity = 5
+min_level = 1
+
+[items.golden_chestplate]
+material = "minecraft:gold_ingot"
+max_quantity = 8
+min_level = 1
+
+[items.golden_leggings]
+material = "minecraft:gold_ingot"
+max_quantity = 7
+min_level = 1
+
+[items.golden_boots]
+material = "minecraft:gold_ingot"
+max_quantity = 4
+min_level = 1
+
+# Diamond tools, weapons & armor
+[items.diamond_pickaxe]
+material = "minecraft:diamond"
+max_quantity = 3
+min_level = 5
+
+[items.diamond_axe]
+material = "minecraft:diamond"
+max_quantity = 3
+min_level = 5
+
+[items.diamond_shovel]
+material = "minecraft:diamond"
+max_quantity = 1
+min_level = 5
+
+[items.diamond_hoe]
+material = "minecraft:diamond"
+max_quantity = 2
+min_level = 5
+
+[items.diamond_sword]
+material = "minecraft:diamond"
+max_quantity = 2
+min_level = 5
+
+[items.diamond_spear]
+material = "minecraft:diamond"
+max_quantity = 1
+min_level = 5
+
+[items.diamond_helmet]
+material = "minecraft:diamond"
+max_quantity = 5
+min_level = 5
+
+[items.diamond_chestplate]
+material = "minecraft:diamond"
+max_quantity = 8
+min_level = 5
+
+[items.diamond_leggings]
+material = "minecraft:diamond"
+max_quantity = 7
+min_level = 5
+
+[items.diamond_boots]
+material = "minecraft:diamond"
+max_quantity = 4
+min_level = 5
+
+# Netherite tools, weapons & armor (capped at 1 netherite ingot to prevent duplication)
+[items.netherite_pickaxe]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_axe]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_shovel]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_hoe]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_sword]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_spear]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_helmet]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_chestplate]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_leggings]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+[items.netherite_boots]
+material = "minecraft:netherite_ingot"
+max_quantity = 1
+min_level = 10
+
+# Leather & specialty armor
+[items.leather_helmet]
+material = "minecraft:leather"
+max_quantity = 5
+min_level = 1
+
+[items.leather_chestplate]
+material = "minecraft:leather"
+max_quantity = 8
+min_level = 1
+
+[items.leather_leggings]
+material = "minecraft:leather"
+max_quantity = 7
+min_level = 1
+
+[items.leather_boots]
+material = "minecraft:leather"
+max_quantity = 4
+min_level = 1
+
+[items.turtle_helmet]
+material = "minecraft:turtle_scute"
+max_quantity = 5
+min_level = 1
+
+# Utility gear
+[items.shears]
+material = "minecraft:iron_ingot"
+max_quantity = 2
+min_level = 1
+
+[items.flint_and_steel]
+material = "minecraft:iron_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.shield]
+material = "minecraft:iron_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.bow]
+material = "minecraft:string"
+max_quantity = 3
+min_level = 1
+
+[items.crossbow]
+material = "minecraft:iron_ingot"
+max_quantity = 1
+min_level = 1
+
+[items.fishing_rod]
+material = "minecraft:string"
+max_quantity = 2
+min_level = 1

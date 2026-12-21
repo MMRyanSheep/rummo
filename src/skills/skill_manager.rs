@@ -104,6 +104,65 @@ impl SkillType {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ChildSkillType {
+    Salvage,
+}
+
+impl ChildSkillType {
+    #[cfg(test)]
+    pub(crate) const COUNT: usize = 1;
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; Self::COUNT] = [Self::Salvage];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Salvage => "salvage",
+        }
+    }
+
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "salvage" => Some(Self::Salvage),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn name_key(self) -> &'static str {
+        match self {
+            Self::Salvage => "skill.salvage",
+        }
+    }
+
+    /// Parent skills whose average level determines this child skill's derived level.
+    ///
+    /// Salvage derives from `Forging` alone until `Fishing` is added as a primary skill,
+    /// at which point adding `SkillType::Fishing` here automatically switches it to
+    /// `floor((forging + fishing) / 2)`.
+    pub(crate) const fn parents(self) -> &'static [SkillType] {
+        match self {
+            Self::Salvage => &[SkillType::Forging],
+        }
+    }
+}
+
+/// Computes a derived child skill level as `floor(sum(parent_levels) / parent_levels.len())`.
+pub(crate) fn derived_child_level(parent_levels: &[u32]) -> u32 {
+    if parent_levels.is_empty() {
+        return 0;
+    }
+    let total: u64 = parent_levels.iter().map(|&level| u64::from(level)).sum();
+    (total / parent_levels.len() as u64) as u32
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChildSkillInfo {
+    pub player_uuid: u128,
+    pub skill_id: &'static str,
+    pub level: u32,
+    pub parents: Vec<(SkillType, u32)>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SkillInfo {
     pub player_uuid: u128,
@@ -198,6 +257,36 @@ impl SkillManager {
     pub(crate) fn get_level_by_uuid(uuid: u128, skill_type: SkillType) -> Result<u32> {
         let manager = get_manager()?;
         Ok(manager.storage.progress((uuid, skill_type))?.level)
+    }
+
+    pub(crate) fn get_child_level_by_uuid(uuid: u128, child: ChildSkillType) -> Result<u32> {
+        let manager = get_manager()?;
+        let mut parent_levels = Vec::with_capacity(child.parents().len());
+        for &parent in child.parents() {
+            parent_levels.push(manager.storage.progress((uuid, parent))?.level);
+        }
+        Ok(derived_child_level(&parent_levels))
+    }
+
+    pub(crate) fn get_child_skill(
+        player: &Player,
+        child: ChildSkillType,
+    ) -> Result<ChildSkillInfo> {
+        let uuid = player_uuid(player);
+        let manager = get_manager()?;
+        let mut parents = Vec::with_capacity(child.parents().len());
+        let mut parent_levels = Vec::with_capacity(child.parents().len());
+        for &parent in child.parents() {
+            let level = manager.storage.progress((uuid, parent))?.level;
+            parents.push((parent, level));
+            parent_levels.push(level);
+        }
+        Ok(ChildSkillInfo {
+            player_uuid: uuid,
+            skill_id: child.id(),
+            level: derived_child_level(&parent_levels),
+            parents,
+        })
     }
 
     pub(crate) fn on_player_join_uuid(uuid: u128) -> Result<()> {
@@ -524,5 +613,26 @@ mod tests {
         fs::remove_file(directory.join("announcements.toml")).unwrap();
         fs::remove_file(directory.join("bossbar.toml")).unwrap();
         fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn derives_child_skill_level_as_floored_parent_average() {
+        assert_eq!(derived_child_level(&[]), 0);
+        assert_eq!(derived_child_level(&[1]), 1);
+        assert_eq!(derived_child_level(&[47]), 47);
+        assert_eq!(derived_child_level(&[1, 1]), 1);
+        assert_eq!(derived_child_level(&[1, 2]), 1);
+        assert_eq!(derived_child_level(&[35, 36]), 35);
+        assert_eq!(derived_child_level(&[100, 100]), 100);
+        assert_eq!(derived_child_level(&[u32::MAX, u32::MAX]), u32::MAX);
+
+        assert_eq!(ChildSkillType::Salvage.id(), "salvage");
+        assert_eq!(
+            ChildSkillType::from_id("salvage"),
+            Some(ChildSkillType::Salvage)
+        );
+        assert_eq!(ChildSkillType::from_id("unknown"), None);
+        assert_eq!(ChildSkillType::Salvage.name_key(), "skill.salvage");
+        assert_eq!(ChildSkillType::Salvage.parents(), &[SkillType::Forging]);
     }
 }

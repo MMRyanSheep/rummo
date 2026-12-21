@@ -9,7 +9,7 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Context, Player, Result, Server};
 
 use crate::i18n::{self, Messages};
-use crate::skills::skill_manager::{SkillInfo, SkillManager, SkillType};
+use crate::skills::skill_manager::{ChildSkillType, SkillInfo, SkillManager, SkillType};
 use crate::ui::skill_panel::{self, SkillPanelContext};
 
 use super::{AUTHORS, VERSION};
@@ -30,6 +30,7 @@ const UNARMED_PERMISSION: &str = "rummo:commands.unarmed";
 const ACROBATICS_PERMISSION: &str = "rummo:commands.acrobatics";
 const FORGING_PERMISSION: &str = "rummo:commands.forging";
 const ALCHEMY_PERMISSION: &str = "rummo:commands.alchemy";
+const SALVAGE_PERMISSION: &str = "rummo:commands.salvage";
 
 fn admin_commands(max_level: u32) -> [EditSkill; 4] {
     [
@@ -84,6 +85,8 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Forging, FORGING_PERMISSION),
     (SkillType::Alchemy, ALCHEMY_PERMISSION),
 ];
+const CHILD_SKILL_COMMANDS: &[(ChildSkillType, &str)] =
+    &[(ChildSkillType::Salvage, SALVAGE_PERMISSION)];
 
 const BANNER: &str = r"
 ██████╗ ██╗   ██╗███╗   ███╗███╗   ███╗ ██████╗ 
@@ -129,6 +132,17 @@ pub(super) async fn register(
         register_permission(context, permission, &description, PermissionDefault::Allow)?;
         let command = Command::new(&[skill.id().into()], &description).execute(ShowSkill {
             skill,
+            panel_context: panel_context.clone(),
+        });
+        context
+            .register_command(command, permission.to_owned())
+            .await;
+    }
+    for &(child, permission) in CHILD_SKILL_COMMANDS {
+        let description = child_skill_description(&messages, child);
+        register_permission(context, permission, &description, PermissionDefault::Allow)?;
+        let command = Command::new(&[child.id().into()], &description).execute(ShowChildSkill {
+            child,
             panel_context: panel_context.clone(),
         });
         context
@@ -203,11 +217,20 @@ impl CommandHandler for EditSkill {
         let Arg::Simple(skill_id) = args.get_value("skill") else {
             return Err(command_failure(messages.text("command.error.skill_id")));
         };
-        let skill = SkillType::from_id(&skill_id).ok_or_else(|| {
-            command_failure(
-                &messages.format("command.error.unknown_skill", &[("skill", &skill_id)]),
-            )
-        })?;
+        let skill = match SkillType::from_id(&skill_id) {
+            Some(skill) => skill,
+            None => {
+                if let Some(child) = ChildSkillType::from_id(&skill_id) {
+                    return Err(command_failure(&messages.format(
+                        "command.error.child_skill",
+                        &[("skill", &messages.text(child.name_key()))],
+                    )));
+                }
+                return Err(command_failure(
+                    &messages.format("command.error.unknown_skill", &[("skill", &skill_id)]),
+                ));
+            }
+        };
         let value = match args.get_value(self.argument) {
             Arg::Num(Ok(Number::Int64(value)))
                 if (i64::from(self.minimum)..=i64::from(self.maximum)).contains(&value) =>
@@ -266,6 +289,39 @@ fn skill_description(messages: &Messages, skill: SkillType) -> String {
     messages.format(
         "command.description.skill",
         &[("skill", &messages.text(skill.name_key()))],
+    )
+}
+
+struct ShowChildSkill {
+    child: ChildSkillType,
+    panel_context: SkillPanelContext,
+}
+
+impl CommandHandler for ShowChildSkill {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let Some(player) = sender.as_player() else {
+            let messages = i18n::server_default();
+            return Err(command_failure(messages.text("command.error.player_only")));
+        };
+        let messages = i18n::for_player(&player);
+        let info = SkillManager::get_child_skill(&player, self.child)
+            .map_err(|error| skill_error(&messages, error))?;
+        let panel =
+            skill_panel::build_child_skill_panel(&messages, self.child, &info, &self.panel_context);
+        skill_panel::send_skill_panel(&sender, &panel);
+        Ok(0)
+    }
+}
+
+fn child_skill_description(messages: &Messages, child: ChildSkillType) -> String {
+    messages.format(
+        "command.description.skill",
+        &[("skill", &messages.text(child.name_key()))],
     )
 }
 
@@ -361,6 +417,15 @@ impl CommandHandler for ShowHelp {
                     )));
                 }
             }
+            for &(child, permission) in CHILD_SKILL_COMMANDS {
+                if sender.has_permission(permission.to_owned()).await {
+                    sender.send_message(TextComponent::text(&format!(
+                        "/{} — {}",
+                        child.id(),
+                        child_skill_description(&messages, child),
+                    )));
+                }
+            }
         }
         if sender.has_permission_level(CommandPermissionLevel::Two) {
             for command in admin_commands(self.0) {
@@ -419,5 +484,20 @@ mod tests {
             assert_eq!(permission, format!("rummo:commands.{}", skill.id()));
         }
         assert_eq!(SKILL_COMMANDS.len(), all_skills.len());
+    }
+
+    #[test]
+    fn registers_every_child_skill_with_matching_permission_node() {
+        for child in ChildSkillType::ALL {
+            match child {
+                ChildSkillType::Salvage => {}
+            }
+            let permission = CHILD_SKILL_COMMANDS
+                .iter()
+                .find_map(|&(registered, node)| (registered == child).then_some(node))
+                .unwrap();
+            assert_eq!(permission, format!("rummo:commands.{}", child.id()));
+        }
+        assert_eq!(CHILD_SKILL_COMMANDS.len(), ChildSkillType::COUNT);
     }
 }

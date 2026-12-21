@@ -17,7 +17,8 @@ use crate::skills::maces;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::mining::MiningEffects;
 use crate::skills::mining::drop_multiplier_service::DropProbabilities;
-use crate::skills::skill_manager::{SkillInfo, SkillType};
+use crate::skills::salvage::{self, SalvageConfig};
+use crate::skills::skill_manager::{ChildSkillInfo, ChildSkillType, SkillInfo, SkillType};
 use crate::skills::spears;
 use crate::skills::spears::config::SpearsConfig;
 use crate::skills::swords;
@@ -38,6 +39,7 @@ pub(crate) struct SkillPanelContext {
     pub(crate) maces_config: MacesConfig,
     pub(crate) spears_config: SpearsConfig,
     pub(crate) alchemy_config: AlchemyConfig,
+    pub(crate) salvage_config: Arc<SalvageConfig>,
     pub(crate) ability_registry: Arc<AbilityRegistry>,
 }
 
@@ -88,13 +90,6 @@ enum SkillHeaderProgress {
         experience: u32,
         required_experience: Option<u32>,
     },
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Reserved for derived child skills such as Smelting and Salvage"
-        )
-    )]
     Child {
         level: u32,
         parents: Vec<(String, u32)>,
@@ -169,6 +164,27 @@ pub(crate) fn build_skill_panel(
         required_experience: info.required_experience,
     };
     let (sub_skills, stats) = skill_sections(messages, skill, info.level, context);
+    assemble_panel(messages, &title, &progress, &sub_skills, &stats)
+}
+
+/// Builds the vanilla mcMMO-style chat panel for a derived child skill.
+pub(crate) fn build_child_skill_panel(
+    messages: &Messages,
+    child: ChildSkillType,
+    info: &ChildSkillInfo,
+    context: &SkillPanelContext,
+) -> SkillPanel {
+    let title = messages.text(child.name_key()).to_owned();
+    let parents = info
+        .parents
+        .iter()
+        .map(|&(parent, level)| (messages.text(parent.name_key()).to_owned(), level))
+        .collect();
+    let progress = SkillHeaderProgress::Child {
+        level: info.level,
+        parents,
+    };
+    let (sub_skills, stats) = child_skill_sections(messages, child, info.level, context);
     assemble_panel(messages, &title, &progress, &sub_skills, &stats)
 }
 
@@ -996,6 +1012,92 @@ fn alchemy_sections(
     (vec![catalysis_sub_skill], stats)
 }
 
+fn child_skill_sections(
+    messages: &Messages,
+    child: ChildSkillType,
+    level: u32,
+    context: &SkillPanelContext,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    match child {
+        ChildSkillType::Salvage => salvage_sections(messages, level, &context.salvage_config),
+    }
+}
+
+fn salvage_sections(
+    messages: &Messages,
+    level: u32,
+    config: &SalvageConfig,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let scrap_collector = passive_sub_skill(
+        messages,
+        "skill_panel.sub_skill.scrap_collector.name",
+        "skill_panel.sub_skill.scrap_collector.description",
+    );
+    let advanced_salvage = if level < config.advanced_salvage.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.advanced_salvage.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.advanced_salvage.name",
+            "skill_panel.sub_skill.advanced_salvage.description",
+        )
+    };
+    let arcane_salvage = if level < config.arcane_salvage.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.arcane_salvage.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.arcane_salvage.name",
+            "skill_panel.sub_skill.arcane_salvage.description",
+        )
+    };
+    let sub_skills = vec![scrap_collector, advanced_salvage, arcane_salvage];
+
+    let max_yield =
+        salvage::calculator::yield_ratio(&config.scrap_collector, level) * PERCENT_SCALE;
+    let damaged_status = if level >= config.advanced_salvage.unlock_level {
+        messages
+            .text("skill_panel.stat.salvage_damaged_unlocked")
+            .to_owned()
+    } else {
+        messages.format(
+            "skill_panel.stat.salvage_damaged_locked",
+            &[("level", &config.advanced_salvage.unlock_level)],
+        )
+    };
+    let full_chance =
+        salvage::arcane::full_extract_chance(&config.arcane_salvage, level) * PERCENT_SCALE;
+    let partial_chance =
+        salvage::arcane::partial_extract_chance(&config.arcane_salvage, level) * PERCENT_SCALE;
+    let stats = vec![
+        stat_kv(
+            messages,
+            "skill_panel.stat.salvage_max_yield",
+            format_percent(max_yield),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.salvage_damaged_items",
+            damaged_status,
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.arcane_salvage_full",
+            format_percent(full_chance),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.arcane_salvage_partial",
+            format_percent(partial_chance),
+        ),
+    ];
+    (sub_skills, stats)
+}
+
 fn passive_sub_skill(messages: &Messages, name_key: &str, description_key: &str) -> SubSkillEntry {
     SubSkillEntry::Unlocked {
         name: messages.text(name_key).to_owned(),
@@ -1172,6 +1274,8 @@ mod tests {
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
         let spears_config = SpearsConfig::load(&directory.join("spears.toml")).unwrap();
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml")).unwrap();
+        let salvage_config =
+            Arc::new(SalvageConfig::load(&directory.join("salvage.toml")).unwrap());
         let ability_registry =
             Arc::new(AbilityRegistry::load(&directory.join("abilities.toml")).unwrap());
         fs::remove_dir_all(&directory).unwrap();
@@ -1181,6 +1285,7 @@ mod tests {
             maces_config,
             spears_config,
             alchemy_config,
+            salvage_config,
             ability_registry,
         }
     }
@@ -1866,5 +1971,59 @@ mod tests {
                 "子等级 Lv.35 : 挖矿(Lv.40), 锻造(Lv.30)",
             ]
         );
+    }
+
+    #[test]
+    fn renders_salvage_child_panel_across_unlock_thresholds() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        let info_lv1 = ChildSkillInfo {
+            player_uuid: 1,
+            skill_id: ChildSkillType::Salvage.id(),
+            level: 1,
+            parents: vec![(SkillType::Forging, 1)],
+        };
+        let panel_lv1 = build_child_skill_panel(&en, ChildSkillType::Salvage, &info_lv1, &context);
+        assert_eq!(
+            plain_lines(&panel_lv1),
+            vec![
+                "",
+                "",
+                "[]=====[] Salvage []=====[]",
+                "XP GAIN: Gains levels from Parent Skills",
+                "Child Lv. 1: Forging(Lv.1)",
+                "[]=====[] Sub-Skills []=====[]",
+                "@Scrap Collector @??? @???",
+                "[]=====[] Stats []=====[]",
+                "Max Material Yield: 25.00%",
+                "Damaged Item Salvage: Unlocks at Lv.35",
+                "Arcane Salvage (Full): 0.00%",
+                "Arcane Salvage (Partial): 0.00%",
+            ]
+        );
+
+        let info_lv100 = ChildSkillInfo {
+            player_uuid: 1,
+            skill_id: ChildSkillType::Salvage.id(),
+            level: 100,
+            parents: vec![(SkillType::Forging, 100)],
+        };
+        let panel_lv100 =
+            build_child_skill_panel(&en, ChildSkillType::Salvage, &info_lv100, &context);
+        assert!(
+            plain_lines(&panel_lv100)
+                .contains(&"@Scrap Collector @Advanced Salvage @Arcane Salvage".to_owned())
+        );
+        assert!(plain_lines(&panel_lv100).contains(&"Max Material Yield: 100.00%".to_owned()));
+        assert!(plain_lines(&panel_lv100).contains(&"Damaged Item Salvage: Unlocked".to_owned()));
+        assert!(plain_lines(&panel_lv100).contains(&"Arcane Salvage (Full): 35.00%".to_owned()));
+        assert!(plain_lines(&panel_lv100).contains(&"Arcane Salvage (Partial): 20.00%".to_owned()));
+
+        let zh_panel = build_child_skill_panel(&zh, ChildSkillType::Salvage, &info_lv100, &context);
+        assert!(plain_lines(&zh_panel).contains(&"[]=====[] 拆解 []=====[]".to_owned()));
+        assert!(plain_lines(&zh_panel).contains(&"子等级 Lv.100 : 锻造(Lv.100)".to_owned()));
+        assert!(plain_lines(&zh_panel).contains(&"@废料收集 @高级拆解 @奥术拆解".to_owned()));
     }
 }

@@ -8,6 +8,7 @@ pub(crate) mod forging;
 pub(crate) mod herbalism;
 pub(crate) mod maces;
 pub(crate) mod mining;
+pub(crate) mod salvage;
 pub mod skill_manager;
 pub(crate) mod spears;
 pub(crate) mod swords;

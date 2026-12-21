@@ -13,6 +13,7 @@ acrobatics = "杂技"
 woodcutting = "伐木"
 herbalism = "草药学"
 alchemy = "炼金"
+salvage = "拆解"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — 本级经验 {experience} / {required} XP"
 details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"
@@ -137,6 +138,18 @@ description = "修复附魔装备时有概率使一项随机附魔提升 1 级�
 name = "催化"
 description = "提升你手动放入原料的酿造台的药水酿造速度。"
 
+[skill_panel.sub_skill.scrap_collector]
+name = "废料收集"
+description = "在金块处拆解装备时按拆解等级比例返还原合成材料。"
+
+[skill_panel.sub_skill.advanced_salvage]
+name = "高级拆解"
+description = "解锁受损装备的拆解，按剩余耐久与拆解等级返还材料。"
+
+[skill_panel.sub_skill.arcane_salvage]
+name = "奥术拆解"
+description = "拆解附魔装备时，每条附魔有概率完整或降级提取到附魔书上。"
+
 [skill_panel.stat]
 double_drop_chance = "双倍掉落概率"
 triple_drop_chance = "三倍掉落概率"
@@ -173,12 +186,28 @@ repair_bonus = "修复耐久加成"
 double_repair_chance = "双倍修复概率"
 enchant_upgrade_chance = "附魔升级概率"
 catalysis_speed = "催化速度"
+salvage_max_yield = "最高材料返还比例"
+salvage_damaged_items = "受损装备拆解"
+salvage_damaged_unlocked = "已解锁"
+salvage_damaged_locked = "Lv.{level} 解锁"
+arcane_salvage_full = "奥术拆解（完整提取）"
+arcane_salvage_partial = "奥术拆解（降级提取）"
 
 [forging]
 window_title = "锻造"
 button_ready = "点击锻造"
 button_invalid = "无此配方"
 items_dropped = "背包已满，未能放入背包的锻造物品已掉落在脚下。"
+
+[salvage]
+window_title = "拆解"
+button_ready = "点击拆解"
+button_invalid = "无法拆解"
+button_level_too_low = "拆解等级不足"
+button_damaged_locked = "尚未解锁受损装备拆解"
+button_too_damaged = "装备耐久过低"
+button_output_full = "请先取走产出物品"
+items_dropped = "背包已满，未能放入背包的拆解物品已掉落在脚下。"
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
@@ -225,5 +254,6 @@ player = "请选择一名在线玩家。"
 player_only = "此指令只能由玩家执行。"
 skill_id = "请输入技能 ID。"
 unknown_skill = "未知技能「{skill}」。"
+child_skill = "「{skill}」是由父技能派生的子技能，不能直接修改等级或经验。"
 range = "请输入 {min} 到 {max} 之间的整数。"
 skill_failed = "技能操作失败，请查看服务器日志。"

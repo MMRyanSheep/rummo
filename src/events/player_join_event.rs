@@ -7,6 +7,7 @@ use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::mining::MiningEffects;
+use crate::skills::salvage::SalvageSessions;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
 use crate::ui::bossbar_manager::BossBarManager;
 
@@ -15,12 +16,14 @@ pub(crate) fn register(
     mining_effects: Arc<MiningEffects>,
     boss_bars: Arc<BossBarManager>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_sessions: Arc<SalvageSessions>,
 ) {
     context.register_event_handler(
         PlayerJoin {
             mining_effects,
             boss_bars,
             forging_sessions,
+            salvage_sessions,
         },
         EventPriority::Highest,
         false,
@@ -31,6 +34,7 @@ struct PlayerJoin {
     mining_effects: Arc<MiningEffects>,
     boss_bars: Arc<BossBarManager>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_sessions: Arc<SalvageSessions>,
 }
 
 impl EventHandler<PlayerJoinEvent> for PlayerJoin {
@@ -51,6 +55,9 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
         super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
         self.forging_sessions
+            .on_player_join_uuid(&server, player, uuid)
+            .await;
+        self.salvage_sessions
             .on_player_join_uuid(&server, player, uuid)
             .await;
     }

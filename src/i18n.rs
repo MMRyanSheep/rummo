@@ -387,7 +387,7 @@ mod tests {
 
     use super::*;
     use crate::abilities::ability_manager::AbilityId;
-    use crate::skills::skill_manager::SkillType;
+    use crate::skills::skill_manager::{ChildSkillType, SkillType};
 
     #[test]
     fn bundled_languages_define_the_same_keys_and_placeholders() {
@@ -417,9 +417,18 @@ mod tests {
             SkillType::Woodcutting.name_key(),
             SkillType::Herbalism.name_key(),
             SkillType::Alchemy.name_key(),
+            ChildSkillType::Salvage.name_key(),
             "forging.window_title",
             "forging.button_ready",
             "forging.button_invalid",
+            "salvage.window_title",
+            "salvage.button_ready",
+            "salvage.button_invalid",
+            "salvage.button_level_too_low",
+            "salvage.button_damaged_locked",
+            "salvage.button_too_damaged",
+            "salvage.button_output_full",
+            "salvage.items_dropped",
             "announcement.level_milestone",
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),

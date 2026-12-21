@@ -13,6 +13,7 @@ acrobatics = "Acrobatics"
 woodcutting = "Woodcutting"
 herbalism = "Herbalism"
 alchemy = "Alchemy"
+salvage = "Salvage"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
@@ -137,6 +138,18 @@ description = "Chance to upgrade one random enchantment on a repaired item by 1 
 name = "Catalysis"
 description = "Increases potion brewing speed in brewing stands you supply ingredients to."
 
+[skill_panel.sub_skill.scrap_collector]
+name = "Scrap Collector"
+description = "Recovers base crafting materials when breaking down gear at a Gold Block, scaling with Salvage level."
+
+[skill_panel.sub_skill.advanced_salvage]
+name = "Advanced Salvage"
+description = "Unlocks salvaging damaged gear, returning materials scaled by remaining durability."
+
+[skill_panel.sub_skill.arcane_salvage]
+name = "Arcane Salvage"
+description = "Chance per enchantment to extract enchantments onto an Enchanted Book when salvaging."
+
 [skill_panel.stat]
 double_drop_chance = "Double Drop Chance"
 triple_drop_chance = "Triple Drop Chance"
@@ -173,12 +186,28 @@ repair_bonus = "Repair Bonus"
 double_repair_chance = "Double Repair Chance"
 enchant_upgrade_chance = "Enchantment Upgrade Chance"
 catalysis_speed = "Catalysis Speed"
+salvage_max_yield = "Max Material Yield"
+salvage_damaged_items = "Damaged Item Salvage"
+salvage_damaged_unlocked = "Unlocked"
+salvage_damaged_locked = "Unlocks at Lv.{level}"
+arcane_salvage_full = "Arcane Salvage (Full)"
+arcane_salvage_partial = "Arcane Salvage (Partial)"
 
 [forging]
 window_title = "Forging"
 button_ready = "Forge"
 button_invalid = "No Recipe"
 items_dropped = "Your inventory is full. Forging items dropped at your feet."
+
+[salvage]
+window_title = "Salvage"
+button_ready = "Salvage"
+button_invalid = "No Recipe"
+button_level_too_low = "Salvage Level Too Low"
+button_damaged_locked = "Damaged Items Locked"
+button_too_damaged = "Item Too Damaged"
+button_output_full = "Take Output First"
+items_dropped = "Your inventory is full. Salvage items dropped at your feet."
 
 [bossbar]
 progress = "{skill} Lv.{level} — {experience} / {required} XP"
@@ -225,5 +254,6 @@ player = "Select one online player."
 player_only = "Only players can run this command."
 skill_id = "Enter a skill ID."
 unknown_skill = "Unknown skill \"{skill}\"."
+child_skill = "{skill} is a child skill derived from its parent skills and cannot be edited directly."
 range = "Enter a whole number from {min} to {max}."
 skill_failed = "The skill update failed. Check the server log."

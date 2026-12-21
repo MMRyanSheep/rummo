@@ -11,6 +11,7 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
 use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
+use crate::skills::salvage::{SalvageSessions, SalvageWindowTemplate};
 use crate::skills::skill_manager::player_uuid;
 use crate::vanilla_key;
 
@@ -24,11 +25,15 @@ pub(crate) fn register(
     context: &Context,
     forging_window: Arc<ChestWindowTemplate>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_window: Arc<SalvageWindowTemplate>,
+    salvage_sessions: Arc<SalvageSessions>,
 ) {
     context.register_event_handler(
         RightClickBlock {
             forging_window,
             forging_sessions,
+            salvage_window,
+            salvage_sessions,
         },
         EventPriority::Normal,
         true,
@@ -38,6 +43,8 @@ pub(crate) fn register(
 struct RightClickBlock {
     forging_window: Arc<ChestWindowTemplate>,
     forging_sessions: Arc<ForgingSessions>,
+    salvage_window: Arc<SalvageWindowTemplate>,
+    salvage_sessions: Arc<SalvageSessions>,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
@@ -55,6 +62,16 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             data.cancelled = true;
             if let Err(error) = event.set(data) {
                 tracing::error!(%error, "Failed to cancel iron block interaction");
+            }
+            return;
+        }
+        if vanilla_key(&data.block) == Some("gold_block") {
+            self.salvage_window
+                .open(&server, &data.player, &self.salvage_sessions)
+                .await;
+            data.cancelled = true;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to cancel gold block interaction");
             }
             return;
         }
