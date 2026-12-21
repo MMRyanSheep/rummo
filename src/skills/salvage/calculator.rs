@@ -86,11 +86,16 @@ pub(crate) async fn plan_salvage(
         return SalvageCheck::InvalidItem;
     }
     let key = stack.get_registry_key().await;
-    if config.item(&key).is_none() {
+    let Some(entry) = config.item(&key) else {
         return SalvageCheck::InvalidItem;
-    }
-    let damage = stack.get_damage().await;
-    let max_damage = if damage > 0 {
+    };
+    // Skip durability host calls whose result cannot change the outcome at this level.
+    let damage = if level >= entry.min_level {
+        stack.get_damage().await
+    } else {
+        0
+    };
+    let max_damage = if damage > 0 && level >= config.advanced_salvage.unlock_level {
         stack.get_max_damage().await
     } else {
         0

@@ -1,11 +1,8 @@
-use std::array;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pumpkin_plugin_api::common::{ClickType, NbtTree};
+use pumpkin_plugin_api::common::ClickType;
 use pumpkin_plugin_api::gui::Gui;
-use pumpkin_plugin_api::item_stack::DataComponentValue;
 use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
@@ -30,6 +27,7 @@ pub(crate) const BOOK_OUTPUT_SLOT: usize = 16;
 pub(crate) const OUTPUT_SLOTS: [usize; 2] = [MATERIAL_OUTPUT_SLOT, BOOK_OUTPUT_SLOT];
 pub(crate) const RESERVED_SLOTS: [usize; 3] = [INPUT_SLOT, MATERIAL_OUTPUT_SLOT, BOOK_OUTPUT_SLOT];
 
+const WINDOW_SCREEN: Screen = Screen::Generic9x3;
 const WINDOW_TITLE_KEY: &str = "salvage.window_title";
 const BUTTON_READY_KEY: &str = "salvage.button_ready";
 const BUTTON_INVALID_KEY: &str = "salvage.button_invalid";
@@ -80,67 +78,91 @@ impl From<&SalvageCheck> for ButtonState {
     }
 }
 
-struct ButtonTemplates {
-    ready: ItemTemplate,
-    invalid: ItemTemplate,
-    level_too_low: ItemTemplate,
-    damaged_locked: ItemTemplate,
-    too_damaged: ItemTemplate,
-    output_full: ItemTemplate,
+impl ButtonState {
+    /// Every state in discriminant order; `state as u32` is its slot in `WindowPrototypes::buttons`.
+    const ALL: [Self; 6] = [
+        Self::Ready,
+        Self::Invalid,
+        Self::LevelTooLow,
+        Self::DamagedLocked,
+        Self::TooDamaged,
+        Self::OutputFull,
+    ];
+
+    const fn pane_key(self) -> &'static str {
+        match self {
+            Self::Ready => GREEN_PANE_KEY,
+            _ => RED_PANE_KEY,
+        }
+    }
+
+    const fn text_key(self) -> &'static str {
+        match self {
+            Self::Ready => BUTTON_READY_KEY,
+            Self::Invalid => BUTTON_INVALID_KEY,
+            Self::LevelTooLow => BUTTON_LEVEL_TOO_LOW_KEY,
+            Self::DamagedLocked => BUTTON_DAMAGED_LOCKED_KEY,
+            Self::TooDamaged => BUTTON_TOO_DAMAGED_KEY,
+            Self::OutputFull => BUTTON_OUTPUT_FULL_KEY,
+        }
+    }
 }
 
-impl ButtonTemplates {
+/// Host-side inventories holding the pre-built items of one language, never shown to players.
+///
+/// `Inventory::get_item` and `get_all_items` return independent copies, so a whole window is
+/// stamped out in one host call instead of deserializing NBT for each slot.
+struct WindowPrototypes {
+    layout: Inventory,
+    buttons: Inventory,
+}
+
+impl WindowPrototypes {
     async fn for_messages(messages: &Messages) -> Self {
-        Self {
-            ready: ItemTemplate::named(
-                GREEN_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_READY_KEY),
-            )
-            .await,
-            invalid: ItemTemplate::named(
-                RED_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_INVALID_KEY),
-            )
-            .await,
-            level_too_low: ItemTemplate::named(
-                RED_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_LEVEL_TOO_LOW_KEY),
-            )
-            .await,
-            damaged_locked: ItemTemplate::named(
-                RED_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_DAMAGED_LOCKED_KEY),
-            )
-            .await,
-            too_damaged: ItemTemplate::named(
-                RED_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_TOO_DAMAGED_KEY),
-            )
-            .await,
-            output_full: ItemTemplate::named(
-                RED_PANE_KEY,
-                FILLER_COUNT,
-                messages.text(BUTTON_OUTPUT_FULL_KEY),
-            )
-            .await,
+        let buttons = detached_inventory(Screen::Generic9x1).await;
+        for state in ButtonState::ALL {
+            let item = named_pane(state.pane_key(), messages.text(state.text_key())).await;
+            buttons.set_item(state as u32, Some(item)).await;
         }
+
+        let filler = named_pane(GRAY_PANE_KEY, FILLER_NAME).await;
+        let layout = detached_inventory(WINDOW_SCREEN).await;
+        for slot in (0..CHEST_SIZE).filter(|&slot| is_filler_slot(slot)) {
+            let item = filler.with_count(FILLER_COUNT).await;
+            layout.set_item(slot as u32, Some(item)).await;
+        }
+        let prototypes = Self { layout, buttons };
+        let button = prototypes.button(ButtonState::Invalid);
+        prototypes
+            .layout
+            .set_item(SALVAGE_BUTTON_SLOT as u32, Some(button))
+            .await;
+        prototypes
     }
 
-    async fn instantiate(&self, state: ButtonState) -> ItemStack {
-        match state {
-            ButtonState::Ready => self.ready.instantiate().await,
-            ButtonState::Invalid => self.invalid.instantiate().await,
-            ButtonState::LevelTooLow => self.level_too_low.instantiate().await,
-            ButtonState::DamagedLocked => self.damaged_locked.instantiate().await,
-            ButtonState::TooDamaged => self.too_damaged.instantiate().await,
-            ButtonState::OutputFull => self.output_full.instantiate().await,
-        }
+    fn button(&self, state: ButtonState) -> ItemStack {
+        self.buttons.get_item(state as u32).unwrap_or_else(|| {
+            tracing::error!(?state, "Salvage button prototype is missing");
+            ItemStack::new(state.pane_key(), FILLER_COUNT)
+        })
     }
+}
+
+async fn detached_inventory(screen: Screen) -> Inventory {
+    // The inventory handle keeps the slots alive after the GUI is dropped.
+    Gui::new(screen, TextComponent::text(""))
+        .get_inventory()
+        .await
+}
+
+async fn named_pane(registry_key: &str, name: &str) -> ItemStack {
+    let item = ItemStack::new(registry_key, FILLER_COUNT);
+    item.set_custom_name(Some(TextComponent::text(name))).await;
+    item
+}
+
+fn is_filler_slot(slot: usize) -> bool {
+    slot != SALVAGE_BUTTON_SLOT && !RESERVED_SLOTS.contains(&slot)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -515,7 +537,7 @@ pub(crate) struct SalvageSessions {
     config: Arc<SalvageConfig>,
     active_count: AtomicUsize,
     pending_return_count: AtomicUsize,
-    open: Mutex<SessionTable<Arc<Inventory>, Arc<ButtonTemplates>>>,
+    open: Mutex<SessionTable<Arc<Inventory>, Arc<WindowPrototypes>>>,
 }
 
 impl SalvageSessions {
@@ -537,7 +559,7 @@ impl SalvageSessions {
         self.pending_return_count.load(Ordering::Relaxed) > 0
     }
 
-    fn sync_counts(&self, open: &SessionTable<Arc<Inventory>, Arc<ButtonTemplates>>) {
+    fn sync_counts(&self, open: &SessionTable<Arc<Inventory>, Arc<WindowPrototypes>>) {
         self.active_count.store(open.len(), Ordering::Relaxed);
         self.pending_return_count
             .store(open.pending_returns.len(), Ordering::Relaxed);
@@ -580,7 +602,7 @@ impl SalvageSessions {
         &self,
         uuid: u128,
         inventory: Arc<Inventory>,
-        buttons: Arc<ButtonTemplates>,
+        buttons: Arc<WindowPrototypes>,
     ) -> Result<u64, Arc<Inventory>> {
         let mut open = self.open.lock().expect("salvage sessions lock");
         let result = open.finish_open(uuid, inventory, buttons);
@@ -649,7 +671,7 @@ impl SalvageSessions {
         session_id: u64,
         generation: u64,
         inventory: &Inventory,
-        buttons: &ButtonTemplates,
+        buttons: &WindowPrototypes,
         state: ButtonState,
     ) {
         let should_prepare = self
@@ -660,7 +682,7 @@ impl SalvageSessions {
         if !should_prepare {
             return;
         }
-        let item = buttons.instantiate(state).await;
+        let item = buttons.button(state);
         let changed = self
             .open
             .lock()
@@ -700,15 +722,14 @@ impl SalvageSessions {
         let salvage_guard =
             SalvageGuard::new(Arc::clone(self), uuid, session_id, original_entity_id);
 
-        let mut next_button = if has_output_items(&inventory) {
+        let output_full = has_output_items(&inventory);
+        let mut next_button = if output_full {
             ButtonState::OutputFull
         } else {
             ButtonState::Invalid
         };
 
-        if !has_output_items(&inventory)
-            && let Some(input) = inventory.get_item(INPUT_SLOT as u32)
-        {
+        if !output_full && let Some(input) = inventory.get_item(INPUT_SLOT as u32) {
             match SkillManager::get_child_level_by_uuid(uuid, ChildSkillType::Salvage) {
                 Ok(level) => {
                     let check = calculator::plan_salvage(&self.config, &input, level).await;
@@ -1094,9 +1115,8 @@ async fn return_reserved_items(
     player: &Player,
     window_inventory: &Inventory,
 ) -> bool {
-    let storage = player.get_inventory().as_inventory();
-    let storage_size = storage.get_size();
-    let mut next_slot = 0;
+    let mut storage_handle: Option<Inventory> = None;
+    let mut storage_full = false;
     let mut notified = false;
 
     for &slot in &RESERVED_SLOTS {
@@ -1106,18 +1126,17 @@ async fn return_reserved_items(
         if server.is_some_and(|server| !is_same_online_player(server, player)) {
             return false;
         }
-        let empty_slot = if next_slot == 0 {
-            storage.first_empty()
-        } else if next_slot < storage_size {
-            (next_slot..storage_size).find(|&index| storage.get_item(index).is_none())
-        } else {
+        let storage = storage_handle.get_or_insert_with(|| player.get_inventory().as_inventory());
+        // The host scans every slot in one call; probing slots from here costs a call and a copy each.
+        let empty_slot = if storage_full {
             None
+        } else {
+            storage.first_empty()
         };
         if let Some(target_slot) = empty_slot {
             storage.set_item(target_slot, Some(stack)).await;
-            next_slot = target_slot + 1;
         } else {
-            next_slot = storage_size;
+            storage_full = true;
             if server.is_none() {
                 return false;
             }
@@ -1143,113 +1162,37 @@ async fn return_reserved_items(
     true
 }
 
-enum ItemTemplateBacking {
-    Nbt(NbtTree),
-    Components(Vec<DataComponentValue>),
-}
-
-struct ItemTemplate {
-    registry_key: &'static str,
-    count: u8,
-    backing: ItemTemplateBacking,
-}
-
-impl ItemTemplate {
-    async fn named(registry_key: &'static str, count: u8, name: &str) -> Self {
-        let prototype = ItemStack::new(registry_key, count);
-        prototype
-            .set_custom_name(Some(TextComponent::text(name)))
-            .await;
-        let backing = match prototype.to_nbt().await {
-            Ok(Some(nbt)) => ItemTemplateBacking::Nbt(nbt),
-            Ok(None) => {
-                tracing::warn!(
-                    item = registry_key,
-                    "Salvage item template NBT serialization returned empty; falling back to components"
-                );
-                ItemTemplateBacking::Components(prototype.get_components().await)
-            }
-            Err(error) => {
-                tracing::warn!(
-                    item = registry_key,
-                    %error,
-                    "Failed to serialize salvage item template to NBT; falling back to components"
-                );
-                ItemTemplateBacking::Components(prototype.get_components().await)
-            }
-        };
-        Self {
-            registry_key,
-            count,
-            backing,
-        }
-    }
-
-    async fn instantiate(&self) -> ItemStack {
-        match &self.backing {
-            ItemTemplateBacking::Nbt(nbt) => {
-                if let Some(stack) = ItemStack::from_nbt(nbt) {
-                    return stack;
-                }
-                tracing::error!(
-                    item = self.registry_key,
-                    "Failed to instantiate salvage item template from cached NBT"
-                );
-                ItemStack::new(self.registry_key, self.count)
-            }
-            ItemTemplateBacking::Components(components) => {
-                let stack = ItemStack::new(self.registry_key, self.count);
-                for component in components {
-                    stack
-                        .set_component(component.component, component.value.clone())
-                        .await;
-                }
-                stack
-            }
-        }
-    }
-}
-
-/// Pre-built small-chest template for the salvage menu.
+/// Caches the pre-built salvage menu for each language.
 pub(crate) struct SalvageWindowTemplate {
-    screen: Screen,
-    title_key: &'static str,
-    slots: [Option<Arc<ItemTemplate>>; CHEST_SIZE],
-    button_cache: Mutex<HashMap<usize, Arc<ButtonTemplates>>>,
+    prototypes: Mutex<FxHashMap<usize, Arc<WindowPrototypes>>>,
 }
 
 impl SalvageWindowTemplate {
-    /// Builds the salvage chest window template once, pre-serializing the filler pane's components.
+    /// Creates the cache and pre-builds the server default language.
     pub(crate) async fn salvage() -> Self {
-        let filler = Arc::new(ItemTemplate::named(GRAY_PANE_KEY, FILLER_COUNT, FILLER_NAME).await);
-        Self::from_filler(filler)
+        let template = Self {
+            prototypes: Mutex::new(FxHashMap::default()),
+        };
+        template.prototypes_for(&i18n::server_default()).await;
+        template
     }
 
-    fn from_filler(filler: Arc<ItemTemplate>) -> Self {
-        Self {
-            screen: Screen::Generic9x3,
-            title_key: WINDOW_TITLE_KEY,
-            slots: array::from_fn(|slot| {
-                (!RESERVED_SLOTS.contains(&slot) && slot != SALVAGE_BUTTON_SLOT)
-                    .then(|| Arc::clone(&filler))
-            }),
-            button_cache: Mutex::new(HashMap::new()),
-        }
-    }
-
-    async fn buttons_for(&self, messages: &Arc<Messages>) -> Arc<ButtonTemplates> {
+    async fn prototypes_for(&self, messages: &Arc<Messages>) -> Arc<WindowPrototypes> {
         let key = Arc::as_ptr(messages) as usize;
         if let Some(cached) = self
-            .button_cache
+            .prototypes
             .lock()
-            .expect("salvage button cache lock")
+            .expect("salvage prototype cache lock")
             .get(&key)
             .cloned()
         {
             return cached;
         }
-        let built = Arc::new(ButtonTemplates::for_messages(messages).await);
-        let mut cache = self.button_cache.lock().expect("salvage button cache lock");
+        let built = Arc::new(WindowPrototypes::for_messages(messages).await);
+        let mut cache = self
+            .prototypes
+            .lock()
+            .expect("salvage prototype cache lock");
         Arc::clone(cache.entry(key).or_insert(built))
     }
 
@@ -1266,22 +1209,13 @@ impl SalvageWindowTemplate {
             sessions.deliver_pending_returns(Some(server), player).await;
         }
         let messages = i18n::for_player(player);
-        let buttons = self.buttons_for(&messages).await;
-        let title = TextComponent::text(messages.text(self.title_key));
-        let gui = Gui::new(self.screen, title);
+        let prototypes = self.prototypes_for(&messages).await;
+        let title = TextComponent::text(messages.text(WINDOW_TITLE_KEY));
+        let gui = Gui::new(WINDOW_SCREEN, title);
         let inventory = Arc::new(gui.get_inventory().await);
-        let mut items = Vec::with_capacity(CHEST_SIZE);
-        for (slot, item) in self.slots.iter().enumerate() {
-            let stack = if slot == SALVAGE_BUTTON_SLOT {
-                Some(buttons.instantiate(ButtonState::Invalid).await)
-            } else if let Some(item) = item {
-                Some(item.instantiate().await)
-            } else {
-                None
-            };
-            items.push(stack);
-        }
-        inventory.set_all_items(items).await;
+        inventory
+            .set_all_items(prototypes.layout.get_all_items())
+            .await;
         if !sessions.is_opening_active(uuid) || !is_same_online_player(server, player) {
             return;
         }
@@ -1297,7 +1231,7 @@ impl SalvageWindowTemplate {
             return;
         }
         open_guard.disarm();
-        if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, buttons) {
+        if let Err(closed_inventory) = sessions.finish_open(uuid, inventory, prototypes) {
             if !has_reserved_items(&closed_inventory) {
                 return;
             }
@@ -1319,40 +1253,26 @@ impl SalvageWindowTemplate {
 mod tests {
     use super::*;
 
-    fn test_template() -> (Arc<ItemTemplate>, SalvageWindowTemplate) {
-        let filler = Arc::new(ItemTemplate {
-            registry_key: GRAY_PANE_KEY,
-            count: FILLER_COUNT,
-            backing: ItemTemplateBacking::Components(Vec::new()),
-        });
-        let window = SalvageWindowTemplate::from_filler(Arc::clone(&filler));
-        (filler, window)
+    #[test]
+    fn fills_small_chest_and_reserves_input_button_and_outputs() {
+        assert_eq!(WINDOW_SCREEN, Screen::Generic9x3);
+        assert_eq!(CHEST_SIZE, 27);
+
+        let non_filler_slots = (0..CHEST_SIZE)
+            .filter(|&slot| !is_filler_slot(slot))
+            .collect::<Vec<_>>();
+        assert_eq!(non_filler_slots, vec![10, 12, 14, 16]);
+        for slot in non_filler_slots {
+            assert_eq!(slot / CHEST_COLUMNS, 1);
+        }
     }
 
     #[test]
-    fn fills_small_chest_and_reserves_input_button_and_outputs() {
-        let (filler, window) = test_template();
-        assert_eq!(window.screen, Screen::Generic9x3);
-        assert_eq!(window.slots.len(), 27);
-
-        let non_filler_slots = window
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, item)| item.is_none().then_some(slot))
-            .collect::<Vec<_>>();
-        assert_eq!(non_filler_slots, vec![10, 12, 14, 16]);
-        for &slot in &non_filler_slots {
-            assert_eq!(slot / CHEST_COLUMNS, 1);
+    fn button_states_match_their_prototype_slots() {
+        for (slot, state) in ButtonState::ALL.into_iter().enumerate() {
+            assert_eq!(state as usize, slot);
         }
-
-        let filled_count = window
-            .slots
-            .iter()
-            .filter_map(Option::as_ref)
-            .inspect(|item| assert!(Arc::ptr_eq(item, &filler)))
-            .count();
-        assert_eq!(filled_count, CHEST_SIZE - RESERVED_SLOTS.len() - 1);
+        assert!(ButtonState::ALL.len() <= CHEST_COLUMNS);
     }
 
     #[test]

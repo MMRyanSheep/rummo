@@ -98,7 +98,9 @@ impl Plugin for Rummo {
                 if skill == SkillType::Mining {
                     mining_effects.apply_speed_for_level(player, level);
                 }
-                if ChildSkillType::Salvage.parents().contains(&skill) {
+                if salvage_sessions.has_active()
+                    && ChildSkillType::Salvage.parents().contains(&skill)
+                {
                     salvage_sessions.schedule_refresh(player_uuid(player));
                 }
             }))?;
