@@ -1,25 +1,41 @@
 use std::sync::Arc;
 
+use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, EventRef};
-use pumpkin_plugin_api::{Context, Server};
+use pumpkin_plugin_api::text::TextComponent;
+use pumpkin_plugin_api::{Context, ItemStack, Server};
 
 use crate::abilities::woodcutting::tree_feller;
+use crate::i18n;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::block_experience::BlockExperienceConfig;
-use crate::skills::herbalism;
+use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::mining::placed_ore_tracker;
-use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
+use crate::skills::swords;
 
-pub(crate) fn register(context: &Context, experience: Arc<BlockExperienceConfig>) {
-    context.register_event_handler(BlockBreak { experience }, EventPriority::Normal, false);
+pub(crate) fn register(
+    context: &Context,
+    experience: Arc<BlockExperienceConfig>,
+    herbalism_config: Arc<HerbalismConfig>,
+) {
+    context.register_event_handler(
+        BlockBreak {
+            experience,
+            herbalism_config,
+        },
+        EventPriority::Normal,
+        false,
+    );
 }
 
 struct BlockBreak {
     experience: Arc<BlockExperienceConfig>,
+    herbalism_config: Arc<HerbalismConfig>,
 }
 
 impl EventHandler<BlockBreakEvent> for BlockBreak {
-    async fn handle(&self, _server: Server, event: EventRef<'_, BlockBreakEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, BlockBreakEvent>) {
         let Ok(data) = event.get() else {
             return;
         };
@@ -82,6 +98,41 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 _ => {}
+            }
+        }
+        if data.should_drop
+            && herbalism::hylian_luck::matches_enabled_block(&self.herbalism_config.hylian_luck, id)
+        {
+            match SkillManager::get_level_by_uuid(player_uuid(player), SkillType::Herbalism) {
+                Ok(level) if level >= self.herbalism_config.hylian_luck.unlock_level => {
+                    if let Some(hand) = player.get_item_in_hand(Hand::Right)
+                        && swords::is_sword(&hand.get_registry_key().await)
+                        && let Some(drop_key) = herbalism::hylian_luck::roll_bonus_drop(
+                            &self.herbalism_config.hylian_luck,
+                            id,
+                            level,
+                        )
+                    {
+                        data.target_world
+                            .drop_stack(data.block_pos, ItemStack::new(drop_key, 1))
+                            .await;
+                        if server
+                            .get_player_by_uuid(player.get_id())
+                            .is_some_and(|online| {
+                                online.as_entity().get_id() == player.as_entity().get_id()
+                            })
+                        {
+                            let messages = i18n::for_player(player);
+                            player.show_actionbar(TextComponent::text(
+                                messages.text("herbalism.hylian_luck_found"),
+                            ));
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "Failed to read herbalism level for Hylian Luck");
+                }
             }
         }
         // When drops are enabled, fell the tree inside the corresponding drop event.

@@ -28,6 +28,7 @@ use events::{
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
+use skills::herbalism::config::HerbalismConfig;
 use skills::maces::config::MacesConfig;
 use skills::mining::{MiningEffects, placed_ore_tracker};
 use skills::salvage::{SalvageConfig, SalvageSessions, SalvageWindowTemplate};
@@ -70,7 +71,8 @@ impl Plugin for Rummo {
         let ability_registry = Arc::new(AbilityRegistry::load(&directory.join("abilities.toml"))?);
         tree_feller::initialize()?;
         placed_ore_tracker::initialize()?;
-        skills::herbalism::initialize()?;
+        skills::herbalism::initialize(&block_experience_config)?;
+        let herbalism_config = Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml"))?);
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
@@ -82,6 +84,7 @@ impl Plugin for Rummo {
         let salvage_sessions = Arc::new(SalvageSessions::new(salvage_config.clone()));
         let panel_context = SkillPanelContext {
             mining_effects: mining_effects.clone(),
+            herbalism_config: herbalism_config.clone(),
             swords_config,
             maces_config,
             spears_config,
@@ -119,12 +122,20 @@ impl Plugin for Rummo {
             forging_sessions.clone(),
             salvage_sessions.clone(),
         );
-        block_break_event::register(&context, block_experience_config.clone());
-        player_harvest_block_event::register(&context, block_experience_config);
+        block_break_event::register(
+            &context,
+            block_experience_config.clone(),
+            herbalism_config.clone(),
+        );
+        player_harvest_block_event::register(
+            &context,
+            block_experience_config,
+            herbalism_config.clone(),
+        );
         block_place_event::register(&context);
         attact_event::register(&context, swords_config, maces_config, spears_config);
         entity_damage_event::register(&context);
-        block_drop_item_event::register(&context);
+        block_drop_item_event::register(&context, herbalism_config.clone());
         right_click_air_event::register(&context, ability_registry);
         right_click_block_event::register(
             &context,
@@ -132,6 +143,7 @@ impl Plugin for Rummo {
             forging_sessions.clone(),
             salvage_window,
             salvage_sessions.clone(),
+            herbalism_config,
         );
         inventory_open_event::register(&context);
         inventory_close_event::register(
@@ -160,6 +172,7 @@ impl Plugin for Rummo {
         tree_feller::clear();
         placed_ore_tracker::clear();
         stand_tracker::clear();
+        skills::herbalism::clear();
         SkillManager::shutdown().await?;
         info!("rummo unloaded");
         Ok(())

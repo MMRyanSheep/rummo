@@ -7,6 +7,7 @@ Active abilities are manually triggered boosts. Higher skill levels increase the
 | [Super Breaker](/skills/mining#super-breaker) | Mining | Right-click air while holding a pickaxe |
 | [Berserk](/skills/unarmed#berserk) | Unarmed | Right-click air with an empty hand |
 | [Tree Feller](/skills/woodcutting#tree-feller) | Woodcutting | Right-click air while holding an axe |
+| [Green Terra](/skills/herbalism#active-ability-green-terra) | Herbalism | Right-click air while holding a hoe |
 
 Notifications appear on screen when an ability activates and when it wears off. There is currently no unlock level requirement — all active abilities can be used from level 1.
 
@@ -18,7 +19,7 @@ Right-clicking air with an empty hand may currently not be received by the serve
 
 **Duration = Base Duration × Skill Level ÷ 3**
 
-The base duration is 4 seconds for Super Breaker, and 5 seconds for Berserk and Tree Feller.
+The base duration is 4 seconds for Super Breaker, and 5 seconds for Berserk, Tree Feller, and Green Terra.
 
 ## Cooldown
 
@@ -26,7 +27,7 @@ The base duration is 4 seconds for Super Breaker, and 5 seconds for Berserk and 
 
 The cooldown starts when the ability is activated. Trying to activate an ability on cooldown displays the remaining wait time.
 
-| Skill Level | Super Breaker Duration | Berserk & Tree Feller Duration | Cooldown |
+| Skill Level | Super Breaker Duration | Berserk, Tree Feller & Green Terra Duration | Cooldown |
 | ---: | ---: | ---: | ---: |
 | 1 | ~1.3s | ~1.7s | 119.1s |
 | 10 | ~13.3s | ~16.7s | 111s |
@@ -45,16 +46,17 @@ Once an ability's duration exceeds its cooldown, it switches to **Toggle Mode**:
 | Super Breaker | Mining Lv. 54 |
 | Berserk | Unarmed Lv. 47 |
 | Tree Feller | Woodcutting Lv. 47 |
+| Green Terra | Herbalism Lv. 47 |
 
 ## Configurable Options
 
-Each active ability is configured under `[abilities.super_breaker]`, `[abilities.berserk]`, and `[abilities.tree_feller]` in `abilities.toml`. Restart the server for changes to take effect.
+Each active ability is configured under `[abilities.super_breaker]`, `[abilities.berserk]`, `[abilities.tree_feller]`, and `[abilities.green_terra]` in `abilities.toml`. Restart the server for changes to take effect.
 
-| Option | Super Breaker | Berserk | Tree Feller | Description |
-| --- | --- | --- | --- | --- |
-| `parent_skill` | `"mining"` | `"unarmed"` | `"woodcutting"` | Skill whose level scales duration and cooldown |
-| `unlock_level` | `10` | `10` | `10` | Reserved unlock level (**not enforced yet**) |
-| `base_cooldown` | `120.0` | `120.0` | `120.0` | Base cooldown (seconds) |
-| `cooldown_per_level` | `0.9` | `0.9` | `0.9` | Cooldown reduction per level (seconds) |
-| `min_cooldown` | `30.0` | `30.0` | `30.0` | Minimum cooldown (seconds), cannot exceed `base_cooldown` |
-| `base_duration` | `4.0` | `5.0` | `5.0` | Base duration (seconds), must be greater than 0 |
+| Option | Super Breaker | Berserk | Tree Feller | Green Terra | Description |
+| --- | --- | --- | --- | --- | --- |
+| `parent_skill` | `"mining"` | `"unarmed"` | `"woodcutting"` | `"herbalism"` | Skill whose level scales duration and cooldown |
+| `unlock_level` | `10` | `10` | `10` | `10` | Reserved unlock level (**not enforced yet**) |
+| `base_cooldown` | `120.0` | `120.0` | `120.0` | `120.0` | Base cooldown (seconds) |
+| `cooldown_per_level` | `0.9` | `0.9` | `0.9` | `0.9` | Cooldown reduction per level (seconds) |
+| `min_cooldown` | `30.0` | `30.0` | `30.0` | `30.0` | Minimum cooldown (seconds), cannot exceed `base_cooldown` |
+| `base_duration` | `4.0` | `5.0` | `5.0` | `5.0` | Base duration (seconds), must be greater than 0 |

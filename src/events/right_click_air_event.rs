@@ -10,6 +10,7 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::ability_registry::AbilityRegistry;
 use crate::abilities::active_ability_manager;
+use crate::abilities::herbalism::green_terra::is_hoe;
 use crate::skills::axes::is_axe;
 use crate::vanilla_key;
 
@@ -59,6 +60,7 @@ fn category_for_registry_key(key: &str) -> HeldItemCategory {
     match vanilla_key(key) {
         Some("air") => HeldItemCategory::Unarmed,
         Some(id) if is_axe(id) => HeldItemCategory::Axes,
+        Some(id) if is_hoe(id) => HeldItemCategory::Herbalism,
         Some(
             "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
             | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
@@ -71,6 +73,7 @@ fn ability_for_registry_key(key: &str) -> Option<AbilityId> {
     match category_for_registry_key(key) {
         HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
         HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
+        HeldItemCategory::Herbalism => Some(AbilityId::GreenTerra),
         HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
         HeldItemCategory::Other => None,
     }
@@ -80,6 +83,7 @@ fn ability_for_registry_key(key: &str) -> Option<AbilityId> {
 pub(crate) enum HeldItemCategory {
     Mining,
     Axes,
+    Herbalism,
     Unarmed,
     Other,
 }
@@ -96,6 +100,7 @@ impl HeldItem {
         match self.category {
             HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
             HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
+            HeldItemCategory::Herbalism => Some(AbilityId::GreenTerra),
             HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
             HeldItemCategory::Other => None,
         }
@@ -151,6 +156,25 @@ mod tests {
         }
 
         let custom = HeldItem::from_registry_key("custom:iron_axe".into());
+        assert_eq!(custom.ability_id(), None);
+    }
+
+    #[test]
+    fn maps_all_vanilla_hoes_to_green_terra() {
+        for key in [
+            "minecraft:wooden_hoe",
+            "minecraft:stone_hoe",
+            "minecraft:copper_hoe",
+            "minecraft:iron_hoe",
+            "minecraft:golden_hoe",
+            "minecraft:diamond_hoe",
+            "minecraft:netherite_hoe",
+        ] {
+            let held = HeldItem::from_registry_key(key.into());
+            assert_eq!(held.ability_id(), Some(AbilityId::GreenTerra));
+        }
+
+        let custom = HeldItem::from_registry_key("custom:diamond_hoe".into());
         assert_eq!(custom.ability_id(), None);
     }
 

@@ -71,6 +71,25 @@ description = "挖掘矿石时有概率获得三倍掉落。"
 [skill_panel.sub_skill.tree_feller]
 description = "手持斧右键空气激活，砍断原木时自动伐倒整棵天然树木。"
 
+[skill_panel.sub_skill.green_terra]
+description = "手持锄右键空气激活，采集植物与成熟作物时享受三倍掉落，并使绿拇指方块转化必定成功。"
+
+[skill_panel.sub_skill.herbalism_double_drops]
+name = "双倍掉落"
+description = "采集植物与成熟作物时有概率获得双倍掉落。"
+
+[skill_panel.sub_skill.green_thumb]
+name = "绿拇指"
+description = "收获成熟作物时有概率自动补种；手持小麦种子右键泥土、圆石、石砖或石墙可将其转化为草方块或苔藓变体。"
+
+[skill_panel.sub_skill.shroom_thumb]
+name = "菌丝培育"
+description = "背包同时携带红棕蘑菇时，潜行右键泥土或草方块有概率将其转化为菌丝。"
+
+[skill_panel.sub_skill.hylian_luck]
+name = "海拉鲁的幸运"
+description = "手持剑破坏草丛、树苗、花卉等植物时有概率获得额外战利品。"
+
 [skill_panel.sub_skill.critical_hits]
 name = "暴击"
 description = "使用斧头攻击时有概率触发暴击，造成额外伤害。"
@@ -192,6 +211,15 @@ salvage_damaged_unlocked = "已解锁"
 salvage_damaged_locked = "Lv.{level} 解锁"
 arcane_salvage_full = "奥术拆解（完整提取）"
 arcane_salvage_partial = "奥术拆解（降级提取）"
+green_thumb_crop_chance = "绿拇指自动补种概率"
+green_thumb_block_chance = "绿拇指方块转化概率"
+shroom_thumb_chance = "菌丝培育概率"
+hylian_luck_chance = "海拉鲁的幸运概率"
+
+[herbalism]
+green_thumb_failed = "绿拇指方块转化失败"
+shroom_thumb_failed = "菌丝培育失败"
+hylian_luck_found = "海拉鲁的幸运触发！发现了额外战利品"
 
 [forging]
 window_title = "锻造"
@@ -233,6 +261,11 @@ expired = "狂暴技能已结束"
 name = "伐木者"
 activated = "已激活伐木者"
 expired = "伐木者技能已结束"
+
+[ability.green_terra]
+name = "大地绿意"
+activated = "已激活大地绿意"
+expired = "大地绿意技能已结束"
 
 [command]
 info = "作者 {authors}  |  版本 {version}"

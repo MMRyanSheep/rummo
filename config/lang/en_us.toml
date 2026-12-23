@@ -71,6 +71,25 @@ description = "Chance to receive triple drops when mining ores."
 [skill_panel.sub_skill.tree_feller]
 description = "Fells an entire natural tree at once when right-clicking air with an axe."
 
+[skill_panel.sub_skill.green_terra]
+description = "Right-click air with a hoe to gain triple drops from plants and mature crops, and guaranteed Green Thumb block conversions."
+
+[skill_panel.sub_skill.herbalism_double_drops]
+name = "Double Drops"
+description = "Chance to receive double drops when harvesting plants and mature crops."
+
+[skill_panel.sub_skill.green_thumb]
+name = "Green Thumb"
+description = "Chance to automatically replant mature crops, and right-click dirt, cobblestone, stone bricks, or walls with wheat seeds to convert them."
+
+[skill_panel.sub_skill.shroom_thumb]
+name = "Shroom Thumb"
+description = "While carrying both red and brown mushrooms, sneak-right-click soil with a mushroom for a chance to turn it into Mycelium."
+
+[skill_panel.sub_skill.hylian_luck]
+name = "Hylian Luck"
+description = "Chance to discover bonus drops when breaking grass, saplings, flowers, and similar plants with a sword."
+
 [skill_panel.sub_skill.critical_hits]
 name = "Critical Hits"
 description = "Chance to deal bonus critical damage with an axe."
@@ -192,6 +211,15 @@ salvage_damaged_unlocked = "Unlocked"
 salvage_damaged_locked = "Unlocks at Lv.{level}"
 arcane_salvage_full = "Arcane Salvage (Full)"
 arcane_salvage_partial = "Arcane Salvage (Partial)"
+green_thumb_crop_chance = "Green Thumb Replant Chance"
+green_thumb_block_chance = "Green Thumb Block Chance"
+shroom_thumb_chance = "Shroom Thumb Chance"
+hylian_luck_chance = "Hylian Luck Chance"
+
+[herbalism]
+green_thumb_failed = "Green Thumb block conversion failed"
+shroom_thumb_failed = "Shroom Thumb conversion failed"
+hylian_luck_found = "Hylian Luck! You discovered a bonus drop"
 
 [forging]
 window_title = "Forging"
@@ -233,6 +261,11 @@ expired = "Berserk has worn off"
 name = "Tree Feller"
 activated = "Tree Feller activated"
 expired = "Tree Feller has worn off"
+
+[ability.green_terra]
+name = "Green Terra"
+activated = "Green Terra activated"
+expired = "Green Terra has worn off"
 
 [command]
 info = "Authors {authors}  |  Version {version}"

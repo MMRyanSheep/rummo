@@ -102,6 +102,21 @@ mod tests {
     }
 
     #[test]
+    fn registers_green_terra_from_the_default_config() {
+        let registry: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
+        registry.validate().unwrap();
+        let definition = registry.get(AbilityId::GreenTerra).unwrap();
+
+        assert_eq!(definition.parent_skill, SkillType::Herbalism);
+        assert_eq!(definition.unlock_level, 10);
+        assert_eq!(definition.base_cooldown, Duration::from_secs(120));
+        assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
+        assert_eq!(definition.min_cooldown, Duration::from_secs(30));
+        assert_eq!(definition.base_duration, Duration::from_secs(5));
+        assert_eq!(definition.toggle_level(), Some(47));
+    }
+
+    #[test]
     fn scales_duration_by_level_and_precomputes_toggle_thresholds() {
         let registry: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
 
@@ -202,6 +217,10 @@ base_duration = 6.0
         let tree_feller = registry.get(AbilityId::TreeFeller).unwrap();
         assert_eq!(tree_feller.parent_skill, SkillType::Woodcutting);
         assert_eq!(tree_feller.base_duration, Duration::from_secs(5));
+
+        let green_terra = registry.get(AbilityId::GreenTerra).unwrap();
+        assert_eq!(green_terra.parent_skill, SkillType::Herbalism);
+        assert_eq!(green_terra.base_duration, Duration::from_secs(5));
     }
 
     #[test]

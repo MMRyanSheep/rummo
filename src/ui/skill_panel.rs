@@ -13,6 +13,7 @@ use crate::skills::alchemy;
 use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::axes;
 use crate::skills::forging::repair;
+use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::maces;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::mining::MiningEffects;
@@ -35,6 +36,7 @@ const HEADER_BORDER: &str = "[]=====[]";
 #[derive(Clone)]
 pub(crate) struct SkillPanelContext {
     pub(crate) mining_effects: Arc<MiningEffects>,
+    pub(crate) herbalism_config: Arc<HerbalismConfig>,
     pub(crate) swords_config: SwordsConfig,
     pub(crate) maces_config: MacesConfig,
     pub(crate) spears_config: SpearsConfig,
@@ -484,7 +486,7 @@ fn skill_sections(
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
-        SkillType::Herbalism => (Vec::new(), Vec::new()),
+        SkillType::Herbalism => herbalism_sections(messages, level, context),
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
         SkillType::Maces => maces_sections(messages, level, &context.maces_config),
@@ -576,6 +578,105 @@ fn woodcutting_sections(
     )
     .into_iter()
     .collect();
+    (sub_skills, stats)
+}
+
+fn herbalism_sections(
+    messages: &Messages,
+    level: u32,
+    context: &SkillPanelContext,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let config = &context.herbalism_config;
+    let shroom_thumb = if level < config.shroom_thumb.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.shroom_thumb.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.shroom_thumb.name",
+            "skill_panel.sub_skill.shroom_thumb.description",
+        )
+    };
+    let hylian_luck = if level < config.hylian_luck.unlock_level {
+        SubSkillEntry::Locked {
+            unlock_level: config.hylian_luck.unlock_level,
+        }
+    } else {
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.hylian_luck.name",
+            "skill_panel.sub_skill.hylian_luck.description",
+        )
+    };
+    let sub_skills = vec![
+        ability_sub_skill(
+            messages,
+            AbilityId::GreenTerra,
+            "skill_panel.sub_skill.green_terra.description",
+            &context.ability_registry,
+            level,
+        ),
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.herbalism_double_drops.name",
+            "skill_panel.sub_skill.herbalism_double_drops.description",
+        ),
+        passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.green_thumb.name",
+            "skill_panel.sub_skill.green_thumb.description",
+        ),
+        shroom_thumb,
+        hylian_luck,
+    ];
+
+    let mut stats = vec![
+        stat_kv(
+            messages,
+            "skill_panel.stat.double_drop_chance",
+            format_percent(
+                herbalism::double_drops::double_chance(&config.double_drops, level) * PERCENT_SCALE,
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.green_thumb_crop_chance",
+            format_percent(
+                herbalism::green_thumb::crop_chance(&config.green_thumb, level) * PERCENT_SCALE,
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.green_thumb_block_chance",
+            format_percent(
+                herbalism::green_thumb::block_chance(&config.green_thumb, level, false)
+                    * PERCENT_SCALE,
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.shroom_thumb_chance",
+            format_percent(
+                herbalism::shroom_thumb::chance(&config.shroom_thumb, level) * PERCENT_SCALE,
+            ),
+        ),
+        stat_kv(
+            messages,
+            "skill_panel.stat.hylian_luck_chance",
+            format_percent(
+                herbalism::hylian_luck::chance(&config.hylian_luck, level) * PERCENT_SCALE,
+            ),
+        ),
+    ];
+    if let Some(length) = ability_length_stat(
+        messages,
+        AbilityId::GreenTerra,
+        &context.ability_registry,
+        level,
+    ) {
+        stats.push(length);
+    }
     (sub_skills, stats)
 }
 
@@ -1270,6 +1371,8 @@ mod tests {
         ));
         fs::create_dir(&directory).unwrap();
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
+        let herbalism_config =
+            Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml")).unwrap());
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
         let spears_config = SpearsConfig::load(&directory.join("spears.toml")).unwrap();
@@ -1281,6 +1384,7 @@ mod tests {
         fs::remove_dir_all(&directory).unwrap();
         SkillPanelContext {
             mining_effects,
+            herbalism_config,
             swords_config,
             maces_config,
             spears_config,
@@ -1543,26 +1647,90 @@ mod tests {
     }
 
     #[test]
-    fn omits_empty_sections_for_passive_free_skills() {
-        let context = test_context();
+    fn omits_empty_sections_when_no_sub_skills_or_stats_exist() {
         let en = Messages::bundled("en_us");
-
-        let panel = build_skill_panel(
+        let panel = assemble_panel(
             &en,
-            SkillType::Herbalism,
-            skill_info(SkillType::Herbalism, 1, 0, Some(1040)),
-            &context,
+            "Custom",
+            &SkillHeaderProgress::Primary {
+                xp_gain: "Testing".to_owned(),
+                level: 1,
+                experience: 0,
+                required_experience: Some(1040),
+            },
+            &[],
+            &[],
         );
         assert_eq!(
             plain_lines(&panel),
             vec![
                 String::new(),
                 String::new(),
-                "[]=====[] Herbalism []=====[]".to_owned(),
-                "XP GAIN: Harvesting Plants & Crops".to_owned(),
+                "[]=====[] Custom []=====[]".to_owned(),
+                "XP GAIN: Testing".to_owned(),
                 "LVL: 1 XP(0/1040)".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn renders_herbalism_panel_and_stats_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        // Level 1: Shroom Thumb (unlock 15) and Hylian Luck (unlock 10) are locked.
+        let lv1 = build_skill_panel(
+            &en,
+            SkillType::Herbalism,
+            skill_info(SkillType::Herbalism, 1, 0, Some(2000)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&lv1),
+            vec![
+                "",
+                "",
+                "[]=====[] Herbalism []=====[]",
+                "XP GAIN: Harvesting Plants & Crops",
+                "LVL: 1 XP(0/2000)",
+                "[]=====[] Sub-Skills []=====[]",
+                "@Green Terra @Double Drops @Green Thumb",
+                "@??? @???",
+                "[]=====[] Stats []=====[]",
+                "Double Drop Chance: 1.00%",
+                "Green Thumb Replant Chance: 1.00%",
+                "Green Thumb Block Chance: 1.00%",
+                "Shroom Thumb Chance: 0.00%",
+                "Hylian Luck Chance: 0.00%",
+                "Green Terra Length: 2s",
+            ]
+        );
+        let lv1_groups = hover_groups(&lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[3].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 15"]
+        );
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[4].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
+        );
+
+        // Level 50: all sub-skills unlocked and Green Terra in toggle mode (threshold Lv.47).
+        let lv50_zh = build_skill_panel(
+            &zh,
+            SkillType::Herbalism,
+            skill_info(SkillType::Herbalism, 50, 250, Some(2114)),
+            &context,
+        );
+        assert!(plain_lines(&lv50_zh).contains(&"@大地绿意 @双倍掉落 @绿拇指".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"@菌丝培育 @海拉鲁的幸运".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"双倍掉落概率: 50.00%".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"绿拇指自动补种概率: 50.00%".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"绿拇指方块转化概率: 50.00%".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"菌丝培育概率: 25.00%".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"海拉鲁的幸运概率: 5.00%".to_owned()));
+        assert!(plain_lines(&lv50_zh).contains(&"大地绿意持续时间: 切换模式".to_owned()));
     }
 
     #[test]

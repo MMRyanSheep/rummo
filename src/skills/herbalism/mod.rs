@@ -1,6 +1,14 @@
+pub(crate) mod config;
+pub(crate) mod double_drops;
+pub(crate) mod green_thumb;
+pub(crate) mod hylian_luck;
+pub(crate) mod shroom_thumb;
+
 use std::sync::OnceLock;
 
 use pumpkin_plugin_api::{Block, Result};
+
+use crate::skills::block_experience::BlockExperienceConfig;
 
 const AGEABLE_CROPS: &[&str] = &[
     "wheat",
@@ -58,11 +66,18 @@ impl MatureCropTable {
     }
 }
 
-/// Precomputes mature crop block-state IDs for zero-allocation O(1) harvest checks.
-pub(crate) fn initialize() -> Result<()> {
+/// Precomputes Herbalism block-state lookup tables for O(1) harvest, drop, replant, and conversion checks.
+pub(crate) fn initialize(experience: &BlockExperienceConfig) -> Result<()> {
     let table = MatureCropTable::build()?;
     let _ = MATURE_CROP_STATES.set(table);
+    double_drops::initialize(experience)?;
+    green_thumb::initialize()?;
     Ok(())
+}
+
+/// Clears runtime Herbalism task state on plugin unload.
+pub(crate) fn clear() {
+    green_thumb::clear();
 }
 
 /// Reports whether `state_id` belongs to a mature ageable crop.

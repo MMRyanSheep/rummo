@@ -432,6 +432,11 @@ mod tests {
             "announcement.level_milestone",
             AbilityId::SuperBreaker.name_key(),
             AbilityId::Berserk.name_key(),
+            AbilityId::TreeFeller.name_key(),
+            AbilityId::GreenTerra.name_key(),
+            "herbalism.green_thumb_failed",
+            "herbalism.shroom_thumb_failed",
+            "herbalism.hylian_luck_found",
         ] {
             assert!(english.contains_key(key), "{key}");
         }

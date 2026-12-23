@@ -7,12 +7,17 @@ pub(crate) enum AbilityId {
     SuperBreaker = 0,
     Berserk = 1,
     TreeFeller = 2,
+    GreenTerra = 3,
 }
 
 impl AbilityId {
-    pub(crate) const COUNT: usize = 3;
-    pub(crate) const ALL: [Self; Self::COUNT] =
-        [Self::SuperBreaker, Self::Berserk, Self::TreeFeller];
+    pub(crate) const COUNT: usize = 4;
+    pub(crate) const ALL: [Self; Self::COUNT] = [
+        Self::SuperBreaker,
+        Self::Berserk,
+        Self::TreeFeller,
+        Self::GreenTerra,
+    ];
 
     #[inline]
     pub(crate) const fn index(self) -> usize {
@@ -29,6 +34,7 @@ impl AbilityId {
             Self::SuperBreaker => "ability.super_breaker.name",
             Self::Berserk => "ability.berserk.name",
             Self::TreeFeller => "ability.tree_feller.name",
+            Self::GreenTerra => "ability.green_terra.name",
         }
     }
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{BlockDropItemEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, ItemStack, Server};
@@ -6,19 +8,26 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::skills::axes::is_axe;
+use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
 use crate::skills::mining::placed_ore_tracker;
-use crate::skills::skill_manager::player_uuid;
+use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context) {
-    context.register_event_handler(BlockDropItems, EventPriority::Highest, true);
+pub(crate) fn register(context: &Context, herbalism_config: Arc<HerbalismConfig>) {
+    context.register_event_handler(
+        BlockDropItems { herbalism_config },
+        EventPriority::Highest,
+        true,
+    );
 }
 
-struct BlockDropItems;
+struct BlockDropItems {
+    herbalism_config: Arc<HerbalismConfig>,
+}
 
 impl EventHandler<BlockDropItemEvent> for BlockDropItems {
-    async fn handle(&self, _server: Server, event: EventRef<'_, BlockDropItemEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, BlockDropItemEvent>) {
         let Ok(mut data) = event.get() else {
             return;
         };
@@ -63,21 +72,36 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             return;
         }
         // Only natural ores qualify: ores a player recently placed are refused.
-        if !placed_ore_tracker::can_multiply_drops_by_state_id(
+        if placed_ore_tracker::can_multiply_drops_by_state_id(
             &data.target_world,
             state_id,
             data.block_pos,
         ) {
-            return;
-        }
-        let multiplier = match drop_multiplier_service::roll(player) {
-            Ok(multiplier) => multiplier,
-            Err(error) => {
-                tracing::error!(%error, "Failed to calculate mining drop probabilities");
+            let multiplier = match drop_multiplier_service::roll(player) {
+                Ok(multiplier) => multiplier,
+                Err(error) => {
+                    tracing::error!(%error, "Failed to calculate mining drop probabilities");
+                    return;
+                }
+            };
+            if multiplier == DropMultiplier::Normal {
                 return;
             }
-        };
-        if multiplier == DropMultiplier::Normal {
+            for stack in &data.items {
+                if is_container_item(&stack.get_registry_key().await) {
+                    return;
+                }
+            }
+            multiply_stacks(&mut data.items, multiplier).await;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to apply multiplied block drops");
+            }
+            return;
+        }
+
+        let can_multiply_herbalism = herbalism::double_drops::can_multiply_state_id(state_id);
+        let replant = herbalism::green_thumb::replant_entry(state_id);
+        if !can_multiply_herbalism && replant.is_none() {
             return;
         }
         for stack in &data.items {
@@ -85,9 +109,62 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                 return;
             }
         }
-        multiply_stacks(&mut data.items, multiplier).await;
-        if let Err(error) = event.set(data) {
-            tracing::error!(%error, "Failed to apply multiplied block drops");
+        let player_id = player_uuid(player);
+        let level = match SkillManager::get_level_by_uuid(player_id, SkillType::Herbalism) {
+            Ok(level) => level,
+            Err(error) => {
+                tracing::error!(%error, "Failed to read herbalism level for block drops");
+                return;
+            }
+        };
+
+        let mut modified = false;
+        if can_multiply_herbalism {
+            let green_terra = active_ability_manager::is_active(player_id, AbilityId::GreenTerra);
+            let multiplier = herbalism::double_drops::roll_with_level(
+                &self.herbalism_config.double_drops,
+                level,
+                green_terra,
+            );
+            if multiplier != DropMultiplier::Normal {
+                multiply_stacks(&mut data.items, multiplier).await;
+                modified = true;
+            }
+        }
+
+        let mut replant_after_drops = None;
+        let mut replant_from_inventory = None;
+        if let Some(entry) = replant
+            && herbalism::green_thumb::roll_crop(&self.herbalism_config.green_thumb, level)
+        {
+            let seed_item = entry.crop.seed_item();
+            if herbalism::green_thumb::consume_seed_from_drops(&mut data.items, seed_item).await {
+                modified = true;
+                replant_after_drops = Some(entry);
+            } else {
+                replant_from_inventory = Some(entry);
+            }
+        }
+
+        let world_id = data.target_world.get_id();
+        let block_pos = data.block_pos;
+        let player_uuid_raw = player.get_id();
+        let player_entity_id = player.as_entity().get_id();
+
+        if modified && let Err(error) = event.set(data) {
+            tracing::error!(%error, "Failed to apply herbalism block drops");
+            return;
+        }
+
+        if let Some(entry) = replant_after_drops {
+            herbalism::green_thumb::schedule_replant(world_id, block_pos, entry);
+        } else if let Some(entry) = replant_from_inventory
+            && let Some(online) = server.get_player_by_uuid(player_uuid_raw)
+            && online.as_entity().get_id() == player_entity_id
+            && herbalism::green_thumb::consume_seed_from_inventory(&online, entry.crop.seed_item())
+                .await
+        {
+            herbalism::green_thumb::schedule_replant(world_id, block_pos, entry);
         }
     }
 }
@@ -110,7 +187,7 @@ fn apply_tree_drops(
     }
 }
 
-async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier) {
+pub(crate) async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier) {
     let mut overflow = Vec::new();
     for stack in items.iter() {
         let total = u16::from(stack.get_count().await) * multiplier as u16;
@@ -133,7 +210,7 @@ async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier)
     items.extend(overflow);
 }
 
-fn is_container_item(key: &str) -> bool {
+pub(crate) fn is_container_item(key: &str) -> bool {
     matches!(
         vanilla_key(key),
         Some(

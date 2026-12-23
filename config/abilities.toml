@@ -39,3 +39,17 @@ cooldown_per_level = 0.9
 min_cooldown = 30.0
 # Base active duration in seconds (actual = base_duration * level / 3; switches to toggle mode when duration exceeds cooldown).
 base_duration = 5.0
+
+[abilities.green_terra]
+# Parent skill ID.
+parent_skill = "herbalism"
+# Reserved unlock level.
+unlock_level = 10
+# Base cooldown in seconds.
+base_cooldown = 120.0
+# Cooldown reduction in seconds per parent skill level.
+cooldown_per_level = 0.9
+# Minimum cooldown in seconds.
+min_cooldown = 30.0
+# Base active duration in seconds (actual = base_duration * level / 3; switches to toggle mode when duration exceeds cooldown).
+base_duration = 5.0

@@ -19,7 +19,6 @@ Leave in-game verification to the maintainer and report what needs testing in-ga
 
 ## Hard Rules
 
-- **Commits:** AI-authored commits must include `Co-Authored-By: <model> <noreply@<company>>`.
 - **Protected scope (ask first):** Do not modify `server/`, git-ignored files, `Cargo.lock`, dependencies, toolchain, or rename public items / reorganize modules.
 - **Persistence contract:** Never change the `skills.redb` schema, key layout, or existing `SkillType` IDs without a migration and maintainer approval.
 - **Configs:** Load via `crate::config::load` with validation (invalid files are backed up and replaced with bundled defaults). Any new key in an existing config must have a default (`#[serde(default)]` or merge) so existing servers are not reset.

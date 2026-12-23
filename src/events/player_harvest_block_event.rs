@@ -3,16 +3,25 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerHarvestBlockEvent};
 use pumpkin_plugin_api::{Block, Context, Server};
 
+use super::block_drop_item_event::{is_container_item, multiply_stacks};
 use crate::skills::block_experience::BlockExperienceConfig;
-use crate::skills::herbalism;
+use crate::skills::herbalism::{self, config::HerbalismConfig};
+use crate::skills::mining::drop_multiplier_service::DropMultiplier;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 
-pub(crate) fn register(context: &Context, experience: Arc<BlockExperienceConfig>) {
+pub(crate) fn register(
+    context: &Context,
+    experience: Arc<BlockExperienceConfig>,
+    herbalism_config: Arc<HerbalismConfig>,
+) {
     let harvest_exp = build_harvest_table(&experience);
     context.register_event_handler(
-        PlayerHarvestBlock { harvest_exp },
+        PlayerHarvestBlock {
+            harvest_exp,
+            herbalism_config,
+        },
         EventPriority::Normal,
-        false,
+        true,
     );
 }
 
@@ -45,11 +54,12 @@ fn build_harvest_table(experience: &BlockExperienceConfig) -> Box<[u32]> {
 
 struct PlayerHarvestBlock {
     harvest_exp: Box<[u32]>,
+    herbalism_config: Arc<HerbalismConfig>,
 }
 
 impl EventHandler<PlayerHarvestBlockEvent> for PlayerHarvestBlock {
     async fn handle(&self, _server: Server, event: EventRef<'_, PlayerHarvestBlockEvent>) {
-        let Ok(data) = event.get() else {
+        let Ok(mut data) = event.get() else {
             return;
         };
         if data.cancelled {
@@ -61,15 +71,45 @@ impl EventHandler<PlayerHarvestBlockEvent> for PlayerHarvestBlock {
             .get(usize::from(state_id))
             .copied()
             .unwrap_or(0);
-        if exp == 0 {
-            return;
-        }
-        if let Err(error) = SkillManager::add_exp(&data.player, SkillType::Herbalism, exp) {
+        if exp != 0
+            && let Err(error) = SkillManager::add_exp(&data.player, SkillType::Herbalism, exp)
+        {
             tracing::error!(
                 state_id,
                 %error,
                 "Failed to add herbalism experience"
             );
+        }
+
+        if data.harvested_items.is_empty()
+            || !herbalism::double_drops::can_multiply_state_id(state_id)
+        {
+            return;
+        }
+        for stack in &data.harvested_items {
+            if is_container_item(&stack.get_registry_key().await) {
+                return;
+            }
+        }
+        let multiplier = match herbalism::double_drops::roll(
+            &self.herbalism_config.double_drops,
+            &data.player,
+        ) {
+            Ok(multiplier) => multiplier,
+            Err(error) => {
+                tracing::error!(
+                    %error,
+                    "Failed to calculate herbalism harvest drop multiplier"
+                );
+                return;
+            }
+        };
+        if multiplier == DropMultiplier::Normal {
+            return;
+        }
+        multiply_stacks(&mut data.harvested_items, multiplier).await;
+        if let Err(error) = event.set(data) {
+            tracing::error!(%error, "Failed to apply multiplied harvest drops");
         }
     }
 }

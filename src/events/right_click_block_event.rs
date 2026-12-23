@@ -11,6 +11,7 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
 use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
+use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::salvage::{SalvageSessions, SalvageWindowTemplate};
 use crate::skills::skill_manager::player_uuid;
 use crate::vanilla_key;
@@ -27,6 +28,7 @@ pub(crate) fn register(
     forging_sessions: Arc<ForgingSessions>,
     salvage_window: Arc<SalvageWindowTemplate>,
     salvage_sessions: Arc<SalvageSessions>,
+    herbalism_config: Arc<HerbalismConfig>,
 ) {
     context.register_event_handler(
         RightClickBlock {
@@ -34,6 +36,7 @@ pub(crate) fn register(
             forging_sessions,
             salvage_window,
             salvage_sessions,
+            herbalism_config,
         },
         EventPriority::Normal,
         true,
@@ -45,6 +48,7 @@ struct RightClickBlock {
     forging_sessions: Arc<ForgingSessions>,
     salvage_window: Arc<SalvageWindowTemplate>,
     salvage_sessions: Arc<SalvageSessions>,
+    herbalism_config: Arc<HerbalismConfig>,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
@@ -78,6 +82,38 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
         let Some(position) = data.clicked_pos else {
             return;
         };
+        if herbalism::green_thumb::try_convert_block(
+            &server,
+            &data.player,
+            data.hand,
+            position,
+            &data.block,
+            &self.herbalism_config.green_thumb,
+        )
+        .await
+        {
+            data.cancelled = true;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to cancel Green Thumb block interaction");
+            }
+            return;
+        }
+        if herbalism::shroom_thumb::try_convert_mycelium(
+            &server,
+            &data.player,
+            data.hand,
+            position,
+            &data.block,
+            &self.herbalism_config.shroom_thumb,
+        )
+        .await
+        {
+            data.cancelled = true;
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to cancel Shroom Thumb block interaction");
+            }
+            return;
+        }
         let Some(cracked) = block_cracker::cracked_variant(&data.block) else {
             return;
         };

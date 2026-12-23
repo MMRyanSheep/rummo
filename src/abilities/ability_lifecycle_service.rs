@@ -6,6 +6,7 @@ use pumpkin_plugin_api::scheduler::{cancel_task, schedule_delayed_task};
 
 use super::ability_manager::AbilityId;
 use super::active_ability_manager::ACTIVE_ABILITY_MANAGER;
+use super::herbalism::green_terra::deactivate_green_terra;
 use super::mining::super_breaker::deactivate_super_breaker;
 use super::unarmed::berserk::deactivate_berserk;
 use super::woodcutting::tree_feller::deactivate_tree_feller;
@@ -132,6 +133,7 @@ impl AbilityLifecycleService {
                 AbilityId::SuperBreaker => deactivate_super_breaker(&player),
                 AbilityId::Berserk => deactivate_berserk(&player),
                 AbilityId::TreeFeller => deactivate_tree_feller(&player),
+                AbilityId::GreenTerra => deactivate_green_terra(&player),
             }
         }
 

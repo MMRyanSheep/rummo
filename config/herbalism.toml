@@ -1,0 +1,51 @@
+# Double Drops: chance to receive extra drops when harvesting Herbalism blocks and crops.
+[double_drops]
+# Chance to trigger double drops at max_level, from 0.0 to 1.0. Grows linearly from 0 at level 0.
+max_chance = 1.0
+# Herbalism level at which double drop chance stops growing. At least 1.
+max_level = 100
+# Chance to receive triple drops instead while Green Terra is active, from 0.0 to 1.0.
+green_terra_triple_chance = 1.0
+
+# Green Thumb: automatically replants mature crops and converts blocks using wheat seeds.
+[green_thumb]
+# Chance to automatically replant a harvested mature crop at crop_max_level, from 0.0 to 1.0.
+crop_max_chance = 1.0
+# Herbalism level at which crop replant chance stops growing. At least 1.
+crop_max_level = 100
+# Chance to convert dirt/cobblestone/stone bricks/walls with wheat seeds at block_max_level, from 0.0 to 1.0.
+# Green Terra always overrides block conversion chance to 100%.
+block_max_chance = 1.0
+# Herbalism level at which block conversion chance stops growing. At least 1.
+block_max_level = 100
+
+# Shroom Thumb: sneak-right-click dirt/grass with a mushroom (holding both red and brown mushrooms) to create Mycelium.
+[shroom_thumb]
+# Minimum Herbalism level required to unlock Shroom Thumb. At least 1.
+unlock_level = 15
+# Chance to convert into Mycelium at max_level, from 0.0 to 1.0.
+max_chance = 0.50
+# Herbalism level at which Shroom Thumb chance stops growing. At least unlock_level.
+max_level = 100
+
+# Hylian Luck: chance to find bonus drops when breaking specific plants with a sword.
+[hylian_luck]
+# Minimum Herbalism level required to unlock Hylian Luck. At least 1.
+unlock_level = 10
+# Chance to trigger bonus drops at max_level, from 0.0 to 1.0.
+max_chance = 0.10
+# Herbalism level at which Hylian Luck chance stops growing. At least unlock_level.
+max_level = 100
+
+[hylian_luck.bushes]
+enabled = true
+drops = ["minecraft:melon_seeds", "minecraft:pumpkin_seeds", "minecraft:cocoa_beans"]
+
+[hylian_luck.flowers]
+enabled = true
+drops = ["minecraft:potato", "minecraft:carrot", "minecraft:apple"]
+
+# Disabled by default until general placed-block tracking is implemented to prevent farming rare gems.
+[hylian_luck.pots]
+enabled = false
+drops = ["minecraft:diamond", "minecraft:emerald", "minecraft:gold_nugget"]
