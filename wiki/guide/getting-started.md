@@ -4,7 +4,7 @@ Rummo currently adds eleven skills to Minecraft. Mine, chop, harvest, fight, rep
 
 | Skill | How to Gain XP |
 | --- | --- |
-| [Mining](/skills/mining) | Break blocks listed in the [Mining XP Table](/skills/mining-experience) |
+| [Mining](/skills/mining) | Break blocks listed in the [Mining XP Table](/skills/mining#experience-gain) |
 | [Woodcutting](/skills/woodcutting) | Chop logs and other wooden blocks |
 | [Herbalism](/skills/herbalism) | Harvest plants and mature crops |
 | [Axes](/skills/axes) | Melee attacks with an axe |

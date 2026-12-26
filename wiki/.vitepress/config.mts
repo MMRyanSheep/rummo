@@ -85,7 +85,6 @@ export default defineConfig({
             text: 'Skills',
             items: [
               { text: 'Mining', link: '/skills/mining' },
-              { text: 'Mining XP Table', link: '/skills/mining-experience' },
               { text: 'Woodcutting', link: '/skills/woodcutting' },
               { text: 'Herbalism', link: '/skills/herbalism' },
               { text: 'Axes', link: '/skills/axes' },

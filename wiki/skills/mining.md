@@ -117,7 +117,7 @@ When using a suitable tool, each Mining level adds 0.1 mining efficiency (applyi
 
 ## Double & Triple Drops
 
-Mining **ores** has a chance to yield double or triple drops. See the [Ores](/skills/mining-experience#ores) section of the XP table for eligible blocks.
+Mining **ores** has a chance to yield double or triple drops. See the [Ores](#ores) section of the XP table for eligible blocks.
 
 | Mining Level | Normal Drop | Double | Triple |
 | ---: | ---: | ---: | ---: |
@@ -140,7 +140,7 @@ Any vanilla pickaxe works: wooden, stone, copper, iron, golden, diamond, or neth
 | File | Option | Default | Description |
 | --- | --- | --- | --- |
 | `mining.toml` | `speed_bonus_per_level` | `0.1` | Mining efficiency added per level; non-negative, `0` disables |
-| `mining_experience.toml` | `block_id = xp` | See [XP Table](/skills/mining-experience) | Unlisted or `0` blocks give no XP |
+| `mining_experience.toml` | `block_id = xp` | See [XP Table](#experience-gain) | Unlisted or `0` blocks give no XP |
 | `abilities.toml` | `[abilities.super_breaker]` | See [Active Abilities](/guide/abilities#configurable-options) | Cooldown and duration settings for Super Breaker |
 
 Multiplied drop chances and Super Breaker's efficiency bonus are not configurable.
