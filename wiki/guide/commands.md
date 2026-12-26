@@ -8,7 +8,7 @@
 | `/rummo help` | List commands available to you |
 | `/<skill>` | Show your detailed panel for that skill (level, XP, sub-skills, and live stats) |
 
-Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/salvage`.
+Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/salvage`, `/smelting`.
 
 ## Admin Commands
 

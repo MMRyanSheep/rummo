@@ -10,6 +10,7 @@ pub(crate) mod maces;
 pub(crate) mod mining;
 pub(crate) mod salvage;
 pub mod skill_manager;
+pub(crate) mod smelting;
 pub(crate) mod spears;
 pub(crate) mod swords;
 pub(crate) mod unarmed;

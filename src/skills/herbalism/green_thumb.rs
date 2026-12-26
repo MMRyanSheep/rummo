@@ -305,6 +305,9 @@ fn linear_chance(level: u32, max_level: u32, max_chance: f64) -> f64 {
     (ratio * max_chance).clamp(0.0, 1.0)
 }
 
+// FIXME(pumpkin-upstream): Green Thumb crop auto-replanting is driven by
+// `BlockDropItemEvent`, which is unfinished upstream, so it does not take effect in-game
+// yet (right-click block conversion via `try_convert_block` is unaffected).
 /// Rolls whether Green Thumb auto-replants a harvested mature crop at `level`.
 pub(crate) fn roll_crop(config: &GreenThumbConfig, level: u32) -> bool {
     fastrand::f64() < crop_chance(config, level)
@@ -355,6 +358,8 @@ pub(crate) async fn consume_seed_from_inventory(player: &Player, seed_item: &str
     false
 }
 
+// FIXME(pumpkin-upstream): Only called from `BlockDropItemEvent`, which is unfinished
+// upstream, so scheduled crop replanting does not take effect in-game yet.
 /// Schedules a 1-tick delayed task to replant a crop after Pumpkin finishes replacing the broken block with air.
 pub(crate) fn schedule_replant(world_id: String, pos: BlockPos, entry: ReplantEntry) {
     let generation = REPLANT_GENERATION.load(Ordering::Relaxed);

@@ -18,6 +18,10 @@ pub(crate) fn is_hoe(key: &str) -> bool {
     )
 }
 
+// FIXME(pumpkin-upstream): Green Terra's block-break triple-drop bonus depends on
+// `BlockDropItemEvent`, which is unfinished upstream, so it does not take effect when
+// breaking plants/crops yet (Green Thumb right-click block conversion and
+// `PlayerHarvestBlockEvent` harvests are unaffected).
 pub(crate) fn activate_green_terra(player: &Player) -> bool {
     let messages = i18n::for_player(player);
     player.show_actionbar(TextComponent::text(

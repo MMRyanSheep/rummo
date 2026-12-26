@@ -31,6 +31,7 @@ const ACROBATICS_PERMISSION: &str = "rummo:commands.acrobatics";
 const FORGING_PERMISSION: &str = "rummo:commands.forging";
 const ALCHEMY_PERMISSION: &str = "rummo:commands.alchemy";
 const SALVAGE_PERMISSION: &str = "rummo:commands.salvage";
+const SMELTING_PERMISSION: &str = "rummo:commands.smelting";
 
 fn admin_commands(max_level: u32) -> [EditSkill; 4] {
     [
@@ -85,8 +86,10 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Forging, FORGING_PERMISSION),
     (SkillType::Alchemy, ALCHEMY_PERMISSION),
 ];
-const CHILD_SKILL_COMMANDS: &[(ChildSkillType, &str)] =
-    &[(ChildSkillType::Salvage, SALVAGE_PERMISSION)];
+const CHILD_SKILL_COMMANDS: &[(ChildSkillType, &str)] = &[
+    (ChildSkillType::Salvage, SALVAGE_PERMISSION),
+    (ChildSkillType::Smelting, SMELTING_PERMISSION),
+];
 
 const BANNER: &str = r"
 ██████╗ ██╗   ██╗███╗   ███╗███╗   ███╗ ██████╗ 
@@ -490,7 +493,7 @@ mod tests {
     fn registers_every_child_skill_with_matching_permission_node() {
         for child in ChildSkillType::ALL {
             match child {
-                ChildSkillType::Salvage => {}
+                ChildSkillType::Salvage | ChildSkillType::Smelting => {}
             }
             let permission = CHILD_SKILL_COMMANDS
                 .iter()

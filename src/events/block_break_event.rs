@@ -12,6 +12,7 @@ use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::mining::placed_ore_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
+use crate::skills::smelting::{self, furnace_tracker};
 use crate::skills::swords;
 
 pub(crate) fn register(
@@ -45,6 +46,9 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         let id = placed_ore_tracker::block_id(&data.block);
         if id == "brewing_stand" && stand_tracker::has_owners() {
             stand_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
+        }
+        if smelting::is_furnace_block_id(id) && furnace_tracker::has_owners() {
+            furnace_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
         }
         let Some(player) = data.player.as_ref() else {
             return;
@@ -135,6 +139,9 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 }
             }
         }
+        // FIXME(pumpkin-upstream): Survival-mode Tree Feller (`data.should_drop == true`)
+        // is deferred to `BlockDropItemEvent`, which is unfinished upstream, so Tree
+        // Feller currently only takes effect when drops are disabled (e.g., Creative mode).
         // When drops are enabled, fell the tree inside the corresponding drop event.
         if !data.should_drop
             && let Some(kind) = tree_feller::wood_kind_from_block_id(id)

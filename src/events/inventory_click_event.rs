@@ -19,6 +19,7 @@ use crate::skills::salvage::window::{
     classify_click as classify_salvage_click,
 };
 use crate::skills::skill_manager::player_uuid;
+use crate::skills::smelting::{self, FUEL_SLOT, INPUT_SLOT, furnace_tracker};
 use crate::vanilla_key;
 
 const PLAYER_INVENTORY_START_SLOT: i16 = 5;
@@ -38,6 +39,7 @@ pub(crate) fn register(
         true,
     );
     context.register_event_handler(BrewingInventoryClick, EventPriority::Normal, false);
+    context.register_event_handler(FurnaceInventoryClick, EventPriority::Normal, false);
 }
 
 struct MenuInventoryClick {
@@ -280,6 +282,74 @@ impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
 
         if placed_ingredient {
             stand_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
+        }
+    }
+}
+
+struct FurnaceInventoryClick;
+
+impl EventHandler<InventoryClickEvent> for FurnaceInventoryClick {
+    async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
+        if !furnace_tracker::has_open_furnaces() {
+            return;
+        }
+        let Ok(data) = event.get() else {
+            return;
+        };
+        if data.cancelled || !smelting::is_furnace_screen(data.window_type) {
+            return;
+        }
+        let uuid = player_uuid(&data.player);
+        let Some((world_name, pos)) = furnace_tracker::get_open_furnace_uuid(uuid) else {
+            return;
+        };
+
+        let placed_item = if data.raw_slot == INPUT_SLOT as i16 || data.raw_slot == FUEL_SLOT as i16
+        {
+            match data.click_type {
+                ClickType::Left | ClickType::Right => match data.cursor.as_ref() {
+                    Some(stack) => smelting::is_non_air(stack).await,
+                    None => false,
+                },
+                ClickType::NumberKey => {
+                    let swapped = if (0..9).contains(&data.hotbar_button) {
+                        data.player
+                            .get_inventory()
+                            .as_inventory()
+                            .get_item(data.hotbar_button as u32)
+                    } else if data.hotbar_button == OFFHAND_SWAP_BUTTON {
+                        data.player.get_inventory().get_off_hand()
+                    } else {
+                        None
+                    };
+                    match swapped.as_ref() {
+                        Some(stack) => smelting::is_non_air(stack).await,
+                        None => false,
+                    }
+                }
+                _ => false,
+            }
+        } else if data.raw_slot >= smelting::PLAYER_INVENTORY_START_SLOT
+            && matches!(
+                data.click_type,
+                ClickType::ShiftLeft | ClickType::ShiftRight
+            )
+        {
+            if let Some(clicked) = data.clicked_item.as_ref()
+                && smelting::is_non_air(clicked).await
+                && let Some(container) = smelting::furnace_container(&server, &world_name, pos)
+            {
+                let item_key = clicked.get_registry_key().await;
+                smelting::can_accept_input_or_fuel(&container, &item_key).await
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if placed_item {
+            furnace_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
         }
     }
 }

@@ -8,6 +8,7 @@ use crate::skills::alchemy::stand_tracker;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::salvage::SalvageSessions;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
+use crate::skills::smelting::furnace_tracker;
 use crate::ui::bossbar_manager::BossBarManager;
 
 pub(crate) fn register(
@@ -43,6 +44,8 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         let entity_id = player.as_entity().get_id() as i32;
         super::player_index::untrack_ids(entity_id, uuid);
         stand_tracker::clear_open_uuid(uuid);
+        furnace_tracker::clear_open_uuid(uuid);
+        furnace_tracker::clear_pending_extract_uuid(uuid);
         active_ability_manager::on_player_leave_uuid(player, uuid);
         self.forging_sessions
             .on_player_leave_uuid(player, uuid)

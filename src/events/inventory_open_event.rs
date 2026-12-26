@@ -2,6 +2,7 @@ use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, Inventor
 use pumpkin_plugin_api::{Context, Screen, Server};
 
 use crate::skills::alchemy::stand_tracker;
+use crate::skills::smelting::{self, furnace_tracker};
 
 pub(crate) fn register(context: &Context) {
     context.register_event_handler(InventoryOpen, EventPriority::Normal, false);
@@ -23,6 +24,14 @@ impl EventHandler<InventoryOpenEvent> for InventoryOpen {
             stand_tracker::record_open(&data.player, &data.target_world, pos);
         } else if stand_tracker::has_open_stands() {
             stand_tracker::clear_open(&data.player);
+        }
+
+        if smelting::is_furnace_screen(data.window_type)
+            && let Some(pos) = data.block_pos
+        {
+            furnace_tracker::record_open(&data.player, &data.target_world, pos);
+        } else if furnace_tracker::has_open_furnaces() {
+            furnace_tracker::clear_open(&data.player);
         }
     }
 }

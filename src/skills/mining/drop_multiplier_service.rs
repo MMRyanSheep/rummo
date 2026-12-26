@@ -32,6 +32,9 @@ impl DropProbabilities {
     }
 }
 
+// FIXME(pumpkin-upstream): Mining double/triple ore drops are applied in
+// `block_drop_item_event.rs`, and upstream `BlockDropItemEvent` is unfinished, so this
+// feature does not take effect in-game yet.
 pub(crate) fn roll(player: &Player) -> Result<DropMultiplier> {
     let level = SkillManager::get_level(player, SkillType::Mining)?;
     let probabilities = DropProbabilities::for_mining_level(level);

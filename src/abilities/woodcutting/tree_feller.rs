@@ -420,6 +420,9 @@ pub(crate) async fn try_fell_tree(
     fell_tree_verified(world, origin_kind, origin, publish).await;
 }
 
+// FIXME(pumpkin-upstream): Survival-mode Tree Feller invokes this from
+// `BlockDropItemEvent`, which is unfinished upstream, so survival-mode felling does not
+// take effect in-game yet (only the `!should_drop` path in `block_break_event.rs` runs).
 /// Fells a tree after the caller has already verified Tree Feller is active and an axe is held.
 pub(crate) async fn fell_tree_verified(
     world: &World,
@@ -508,6 +511,8 @@ async fn run_concurrent_batch<T>(
     .await;
 }
 
+// FIXME(pumpkin-upstream): Only used by `BlockDropItemEvent` to attach felled log drops;
+// cannot take effect until upstream finishes `BlockDropItemEvent`.
 /// Appends merged stacked log items to a block drop list.
 pub(crate) fn append_drops(items: &mut Vec<ItemStack>, drops: &[(WoodKind, u16)]) {
     for &(kind, total) in drops {

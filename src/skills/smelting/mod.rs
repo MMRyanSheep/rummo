@@ -1,0 +1,134 @@
+pub(crate) mod config;
+pub(crate) mod fuel_efficiency;
+pub(crate) mod furnace_tracker;
+pub(crate) mod second_smelt;
+pub(crate) mod understanding_the_art;
+
+use pumpkin_plugin_api::block_entity::{
+    BlastingFurnaceBlockEntity, BlockEntityType, ContainerBlockEntity, FurnaceBlockEntity,
+    SmokerBlockEntity,
+};
+use pumpkin_plugin_api::common::BlockPos;
+use pumpkin_plugin_api::{ItemStack, Screen, Server, World};
+
+use crate::vanilla_key;
+
+pub(crate) const INPUT_SLOT: u32 = 0;
+pub(crate) const FUEL_SLOT: u32 = 1;
+pub(crate) const OUTPUT_SLOT: u32 = 2;
+pub(crate) const PLAYER_INVENTORY_START_SLOT: i16 = 3;
+
+pub(crate) enum FurnaceEntity {
+    Furnace(FurnaceBlockEntity),
+    BlastFurnace(BlastingFurnaceBlockEntity),
+    Smoker(SmokerBlockEntity),
+}
+
+impl FurnaceEntity {
+    pub(crate) fn from_world(world: &World, pos: BlockPos) -> Option<Self> {
+        match world.get_block_entity(pos)? {
+            BlockEntityType::FurnaceBlockEntity(entity) => Some(Self::Furnace(entity)),
+            BlockEntityType::BlastingFurnaceBlockEntity(entity) => Some(Self::BlastFurnace(entity)),
+            BlockEntityType::SmokerBlockEntity(entity) => Some(Self::Smoker(entity)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn get_container(&self) -> ContainerBlockEntity {
+        match self {
+            Self::Furnace(entity) => entity.get_container(),
+            Self::BlastFurnace(entity) => entity.get_container(),
+            Self::Smoker(entity) => entity.get_container(),
+        }
+    }
+
+    pub(crate) fn is_burning(&self) -> bool {
+        match self {
+            Self::Furnace(entity) => entity.is_burning(),
+            Self::BlastFurnace(entity) => entity.is_burning(),
+            Self::Smoker(entity) => entity.is_burning(),
+        }
+    }
+
+    pub(crate) fn get_cooking_time_spent(&self) -> u16 {
+        match self {
+            Self::Furnace(entity) => entity.get_cooking_time_spent(),
+            Self::BlastFurnace(entity) => entity.get_cooking_time_spent(),
+            Self::Smoker(entity) => entity.get_cooking_time_spent(),
+        }
+    }
+}
+
+pub(crate) const fn is_furnace_screen(window_type: Option<Screen>) -> bool {
+    matches!(
+        window_type,
+        Some(Screen::Furnace | Screen::BlastFurnace | Screen::Smoker)
+    )
+}
+
+pub(crate) fn is_furnace_block_id(id: &str) -> bool {
+    matches!(id, "furnace" | "blast_furnace" | "smoker")
+}
+
+pub(crate) fn normalize_item_key(key: &str) -> &str {
+    vanilla_key(key).unwrap_or(key)
+}
+
+pub(crate) fn furnace_container(
+    server: &Server,
+    world_name: &str,
+    pos: BlockPos,
+) -> Option<ContainerBlockEntity> {
+    let world = server.get_world_by_name(world_name)?;
+    Some(FurnaceEntity::from_world(&world, pos)?.get_container())
+}
+
+pub(crate) async fn is_non_air(stack: &ItemStack) -> bool {
+    let key = stack.get_registry_key().await;
+    vanilla_key(&key) != Some("air") && stack.get_count().await > 0
+}
+
+pub(crate) async fn can_accept_in_slot(
+    container: &ContainerBlockEntity,
+    slot: u32,
+    item_key: &str,
+) -> bool {
+    let Some(existing) = container.get_stack(slot) else {
+        return true;
+    };
+    let existing_key = existing.get_registry_key().await;
+    if vanilla_key(&existing_key) == Some("air") || existing.get_count().await == 0 {
+        return true;
+    }
+    normalize_item_key(&existing_key) == normalize_item_key(item_key)
+        && existing.get_count().await < existing.get_max_count().await
+}
+
+pub(crate) async fn can_accept_input_or_fuel(
+    container: &ContainerBlockEntity,
+    item_key: &str,
+) -> bool {
+    can_accept_in_slot(container, INPUT_SLOT, item_key).await
+        || can_accept_in_slot(container, FUEL_SLOT, item_key).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_all_cooking_screens_and_blocks() {
+        for screen in [Screen::Furnace, Screen::BlastFurnace, Screen::Smoker] {
+            assert!(is_furnace_screen(Some(screen)));
+        }
+        assert!(!is_furnace_screen(Some(Screen::BrewingStand)));
+        assert!(!is_furnace_screen(Some(Screen::Generic9x3)));
+        assert!(!is_furnace_screen(None));
+
+        for id in ["furnace", "blast_furnace", "smoker"] {
+            assert!(is_furnace_block_id(id));
+        }
+        assert!(!is_furnace_block_id("brewing_stand"));
+        assert!(!is_furnace_block_id("campfire"));
+    }
+}

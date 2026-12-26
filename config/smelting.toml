@@ -1,0 +1,59 @@
+# Understanding the Art: multiplies vanilla XP awarded when extracting items from a furnace.
+# Multiplier from unlock_level: min(max_multiplier, min_multiplier + (max_multiplier - min_multiplier) * (level / max_level)).
+[understanding_the_art]
+# Minimum Smelting level required to unlock Understanding the Art. At least 1.
+unlock_level = 1
+# Smelting level at which Understanding the Art reaches max_multiplier. At least unlock_level.
+max_level = 100
+# Base XP multiplier used by the scaling formula. At least 1.0.
+min_multiplier = 1.0
+# Maximum XP multiplier cap. At least min_multiplier.
+max_multiplier = 4.0
+
+# Fuel Efficiency: multiplies fuel burn time in furnaces owned by the player.
+# Multiplier from unlock_level: min(max_multiplier, min_multiplier + (max_multiplier - min_multiplier) * (level / max_level)).
+# Adjusted burn time is clamped to 32767 ticks (signed 16-bit short max) to avoid client/NBT overflow.
+[fuel_efficiency]
+# Minimum Smelting level required to unlock Fuel Efficiency. At least 1.
+unlock_level = 10
+# Smelting level at which Fuel Efficiency reaches max_multiplier. At least unlock_level.
+max_level = 100
+# Base burn time multiplier used by the scaling formula. At least 1.0.
+min_multiplier = 1.0
+# Maximum burn time multiplier cap. At least min_multiplier.
+max_multiplier = 4.0
+
+# Second Smelt: chance to produce 1 extra result item when smelting whitelisted sources.
+# Chance from unlock_level: min(max_chance, max_chance * (level / max_level)).
+[second_smelt]
+# Minimum Smelting level required to unlock Second Smelt. At least 1.
+unlock_level = 1
+# Smelting level at which Second Smelt reaches max_chance. At least unlock_level.
+max_level = 100
+# Maximum extra-output chance cap (0.0 to 1.0).
+max_chance = 1.0
+# Eligible source item IDs. Vanilla item IDs may omit the minecraft: namespace.
+sources = [
+    "raw_iron",
+    "raw_copper",
+    "raw_gold",
+    "iron_ore",
+    "deepslate_iron_ore",
+    "copper_ore",
+    "deepslate_copper_ore",
+    "gold_ore",
+    "deepslate_gold_ore",
+    "nether_gold_ore",
+    "coal_ore",
+    "deepslate_coal_ore",
+    "redstone_ore",
+    "deepslate_redstone_ore",
+    "lapis_ore",
+    "deepslate_lapis_ore",
+    "diamond_ore",
+    "deepslate_diamond_ore",
+    "emerald_ore",
+    "deepslate_emerald_ore",
+    "nether_quartz_ore",
+    "ancient_debris",
+]

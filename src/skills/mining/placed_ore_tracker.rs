@@ -294,6 +294,9 @@ pub(crate) fn can_gain_experience(world: &World, block: &str, pos: BlockPos) -> 
         .is_recently_placed_at(&world_id, pos, now)
 }
 
+// FIXME(pumpkin-upstream): Only called from `BlockDropItemEvent`, which is unfinished
+// upstream, so placed-ore drop-multiplier gating and eager placement consumption on
+// break do not take effect in-game yet.
 /// Reports whether the drops of `state_id` broken at `pos` may be multiplied.
 ///
 /// Only tracked ores that were not recently placed by a player qualify. Consumes the placement.

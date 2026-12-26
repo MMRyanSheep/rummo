@@ -14,6 +14,7 @@ woodcutting = "伐木"
 herbalism = "草药学"
 alchemy = "炼金"
 salvage = "拆解"
+smelting = "冶炼"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — 本级经验 {experience} / {required} XP"
 details_max = "{skill} Lv.{level} — 已满级，当前经验 {experience} XP"
@@ -169,6 +170,18 @@ description = "解锁受损装备的拆解，按剩余耐久与拆解等级返�
 name = "奥术拆解"
 description = "拆解附魔装备时，每条附魔有概率完整或降级提取到附魔书上。"
 
+[skill_panel.sub_skill.understanding_the_art]
+name = "冶炼之道"
+description = "提升从熔炉取出成品时获得的原版经验值。"
+
+[skill_panel.sub_skill.fuel_efficiency]
+name = "燃料增效"
+description = "延长你投入原料或燃料的熔炉中燃料的燃烧时长。"
+
+[skill_panel.sub_skill.second_smelt]
+name = "二次冶炼"
+description = "冶炼矿石完成时有概率额外产出 1 份成品。"
+
 [skill_panel.stat]
 double_drop_chance = "双倍掉落概率"
 triple_drop_chance = "三倍掉落概率"
@@ -211,6 +224,9 @@ salvage_damaged_unlocked = "已解锁"
 salvage_damaged_locked = "Lv.{level} 解锁"
 arcane_salvage_full = "奥术拆解（完整提取）"
 arcane_salvage_partial = "奥术拆解（降级提取）"
+smelting_xp_multiplier = "熔炉经验倍率"
+fuel_efficiency_multiplier = "燃料燃烧倍率"
+second_smelt_chance = "二次冶炼概率"
 green_thumb_crop_chance = "绿拇指自动补种概率"
 green_thumb_block_chance = "绿拇指方块转化概率"
 shroom_thumb_chance = "菌丝培育概率"

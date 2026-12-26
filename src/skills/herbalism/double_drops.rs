@@ -99,6 +99,10 @@ pub(crate) fn roll(config: &DoubleDropsConfig, player: &Player) -> Result<DropMu
     ))
 }
 
+// FIXME(pumpkin-upstream): Block-break Herbalism double drops and Green Terra triple
+// drops call this from `BlockDropItemEvent`, which is unfinished upstream, so they do
+// not take effect when breaking blocks yet (right-click harvests use
+// `PlayerHarvestBlockEvent` via `roll`).
 /// Rolls the drop multiplier given a pre-fetched Herbalism level and Green Terra active flag.
 pub(crate) fn roll_with_level(
     config: &DoubleDropsConfig,

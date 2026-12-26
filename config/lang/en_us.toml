@@ -14,6 +14,7 @@ woodcutting = "Woodcutting"
 herbalism = "Herbalism"
 alchemy = "Alchemy"
 salvage = "Salvage"
+smelting = "Smelting"
 # Shown by staff skill commands.
 details = "{skill} Lv.{level} — {experience} / {required} XP this level"
 details_max = "{skill} Lv.{level} — max level, {experience} XP"
@@ -169,6 +170,18 @@ description = "Unlocks salvaging damaged gear, returning materials scaled by rem
 name = "Arcane Salvage"
 description = "Chance per enchantment to extract enchantments onto an Enchanted Book when salvaging."
 
+[skill_panel.sub_skill.understanding_the_art]
+name = "Understanding the Art"
+description = "Increases vanilla experience gained when extracting smelted items from a furnace."
+
+[skill_panel.sub_skill.fuel_efficiency]
+name = "Fuel Efficiency"
+description = "Increases fuel burn duration in furnaces you supply."
+
+[skill_panel.sub_skill.second_smelt]
+name = "Second Smelt"
+description = "Chance to produce an extra result item when smelting ores in furnaces you supply."
+
 [skill_panel.stat]
 double_drop_chance = "Double Drop Chance"
 triple_drop_chance = "Triple Drop Chance"
@@ -211,6 +224,9 @@ salvage_damaged_unlocked = "Unlocked"
 salvage_damaged_locked = "Unlocks at Lv.{level}"
 arcane_salvage_full = "Arcane Salvage (Full)"
 arcane_salvage_partial = "Arcane Salvage (Partial)"
+smelting_xp_multiplier = "Furnace XP Multiplier"
+fuel_efficiency_multiplier = "Fuel Efficiency"
+second_smelt_chance = "Second Smelt Chance"
 green_thumb_crop_chance = "Green Thumb Replant Chance"
 green_thumb_block_chance = "Green Thumb Block Chance"
 shroom_thumb_chance = "Shroom Thumb Chance"

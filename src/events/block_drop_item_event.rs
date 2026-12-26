@@ -26,6 +26,11 @@ struct BlockDropItems {
     herbalism_config: Arc<HerbalismConfig>,
 }
 
+// FIXME(pumpkin-upstream): Upstream Pumpkin's `BlockDropItemEvent` is not fully
+// implemented yet, so every feature driven by this handler (survival-mode Tree Feller,
+// Mining double/triple ore drops, Herbalism block-break double/triple drops, and
+// Green Thumb crop auto-replanting) does not take effect in-game until upstream
+// finishes `BlockDropItemEvent`.
 impl EventHandler<BlockDropItemEvent> for BlockDropItems {
     async fn handle(&self, server: Server, event: EventRef<'_, BlockDropItemEvent>) {
         let Ok(mut data) = event.get() else {
@@ -39,6 +44,9 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         };
         // Drops fire before replacement, so the world still holds the broken block state.
         let state_id = data.target_world.get_block_state_id(data.block_pos);
+        // FIXME(pumpkin-upstream): Survival-mode Tree Feller (when `should_drop` is true)
+        // relies on `BlockDropItemEvent`, which is unfinished upstream, so it does not
+        // take effect in-game yet.
         if let Some(kind) = tree_feller::wood_kind_from_state_id(state_id) {
             if !active_ability_manager::is_active(player_uuid(player), AbilityId::TreeFeller) {
                 return;
@@ -71,6 +79,9 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             }
             return;
         }
+        // FIXME(pumpkin-upstream): Mining double/triple ore drops rely on
+        // `BlockDropItemEvent`, which is unfinished upstream, so they do not take effect
+        // in-game yet.
         // Only natural ores qualify: ores a player recently placed are refused.
         if placed_ore_tracker::can_multiply_drops_by_state_id(
             &data.target_world,
@@ -119,6 +130,9 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         };
 
         let mut modified = false;
+        // FIXME(pumpkin-upstream): Herbalism block-break double drops and Green Terra
+        // triple drops rely on `BlockDropItemEvent`, which is unfinished upstream, so
+        // they do not take effect when breaking blocks yet.
         if can_multiply_herbalism {
             let green_terra = active_ability_manager::is_active(player_id, AbilityId::GreenTerra);
             let multiplier = herbalism::double_drops::roll_with_level(
@@ -132,6 +146,9 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             }
         }
 
+        // FIXME(pumpkin-upstream): Green Thumb crop auto-replanting relies on
+        // `BlockDropItemEvent`, which is unfinished upstream, so it does not take effect
+        // in-game yet.
         let mut replant_after_drops = None;
         let mut replant_from_inventory = None;
         if let Some(entry) = replant

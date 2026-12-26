@@ -107,23 +107,26 @@ impl SkillType {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ChildSkillType {
     Salvage,
+    Smelting,
 }
 
 impl ChildSkillType {
     #[cfg(test)]
-    pub(crate) const COUNT: usize = 1;
+    pub(crate) const COUNT: usize = 2;
     #[cfg(test)]
-    pub(crate) const ALL: [Self; Self::COUNT] = [Self::Salvage];
+    pub(crate) const ALL: [Self; Self::COUNT] = [Self::Salvage, Self::Smelting];
 
     pub const fn id(self) -> &'static str {
         match self {
             Self::Salvage => "salvage",
+            Self::Smelting => "smelting",
         }
     }
 
     pub(crate) fn from_id(id: &str) -> Option<Self> {
         match id {
             "salvage" => Some(Self::Salvage),
+            "smelting" => Some(Self::Smelting),
             _ => None,
         }
     }
@@ -131,6 +134,7 @@ impl ChildSkillType {
     pub(crate) const fn name_key(self) -> &'static str {
         match self {
             Self::Salvage => "skill.salvage",
+            Self::Smelting => "skill.smelting",
         }
     }
 
@@ -142,6 +146,7 @@ impl ChildSkillType {
     pub(crate) const fn parents(self) -> &'static [SkillType] {
         match self {
             Self::Salvage => &[SkillType::Forging],
+            Self::Smelting => &[SkillType::Mining, SkillType::Forging],
         }
     }
 }
@@ -631,8 +636,18 @@ mod tests {
             ChildSkillType::from_id("salvage"),
             Some(ChildSkillType::Salvage)
         );
+        assert_eq!(ChildSkillType::Smelting.id(), "smelting");
+        assert_eq!(
+            ChildSkillType::from_id("smelting"),
+            Some(ChildSkillType::Smelting)
+        );
         assert_eq!(ChildSkillType::from_id("unknown"), None);
         assert_eq!(ChildSkillType::Salvage.name_key(), "skill.salvage");
         assert_eq!(ChildSkillType::Salvage.parents(), &[SkillType::Forging]);
+        assert_eq!(ChildSkillType::Smelting.name_key(), "skill.smelting");
+        assert_eq!(
+            ChildSkillType::Smelting.parents(),
+            &[SkillType::Mining, SkillType::Forging]
+        );
     }
 }

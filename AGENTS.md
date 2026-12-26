@@ -25,5 +25,3 @@ Leave in-game verification to the maintainer and report what needs testing in-ga
 - **Localization:** Player-facing text lives in `config/lang/*.toml` via `crate::i18n`; logs, errors, and code comments are English.
 - **Lifecycle:** Clear any new `static` state in `on_unload` if it must not survive reload.
 - **Host APIs:** Check signatures against the `pumpkin-plugin-api` version in `Cargo.lock`, never Pumpkin's `main` branch.
-
-See [docs/pumpkin-api.md](docs/pumpkin-api.md) for Pumpkin Wasm host pitfalls and deliberate non-vanilla workarounds.

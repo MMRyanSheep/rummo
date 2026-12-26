@@ -418,6 +418,7 @@ mod tests {
             SkillType::Herbalism.name_key(),
             SkillType::Alchemy.name_key(),
             ChildSkillType::Salvage.name_key(),
+            ChildSkillType::Smelting.name_key(),
             "forging.window_title",
             "forging.button_ready",
             "forging.button_invalid",
