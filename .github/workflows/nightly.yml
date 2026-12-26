@@ -1,0 +1,108 @@
+name: Nightly Release
+
+on:
+  schedule:
+    # 21:00 JST (UTC+9) daily
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Let a running nightly release finish; only the newest queued run follows it.
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for new commits
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          head_sha=$(git rev-parse HEAD)
+          short_sha=$(git rev-parse --short HEAD)
+          prev_sha=$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' \
+            | awk '$2 == "refs/tags/nightly^{}" { peeled=$1 } $2 == "refs/tags/nightly" { raw=$1 } END { print (peeled ? peeled : raw) }')
+
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$prev_sha" ] && [ "$prev_sha" = "$head_sha" ] && gh release view nightly >/dev/null 2>&1; then
+            echo "No new commits since last nightly ($short_sha); skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "head_sha=$head_sha"
+            echo "short_sha=$short_sha"
+            echo "prev_sha=$prev_sha"
+            echo "date_jst=$(TZ='Asia/Tokyo' date '+%Y-%m-%d')"
+            echo "timestamp_jst=$(TZ='Asia/Tokyo' date '+%Y-%m-%d %H:%M JST')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        if: steps.check.outputs.should_build == 'true'
+        run: rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check.outputs.should_build == 'true'
+
+      - name: Test
+        if: steps.check.outputs.should_build == 'true'
+        run: cargo test -p rummo --locked
+
+      - name: Build plugin (release)
+        if: steps.check.outputs.should_build == 'true'
+        run: cargo build-plugin --release --locked
+
+      - name: Update nightly tag and prepare release notes
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.check.outputs.head_sha }}
+          HEAD_SHORT: ${{ steps.check.outputs.short_sha }}
+          PREV_SHA: ${{ steps.check.outputs.prev_sha }}
+          TIMESTAMP_JST: ${{ steps.check.outputs.timestamp_jst }}
+        run: |
+          set -euo pipefail
+
+          # Remove the previous nightly release so the new one gets a fresh published timestamp.
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release delete nightly --yes
+          fi
+
+          # Move the rolling nightly tag to the built commit.
+          git tag -f nightly HEAD
+          git push -f origin refs/tags/nightly
+
+          {
+            printf 'Automated nightly build from `%s` at [`%s`](https://github.com/%s/commit/%s) (%s).\n' \
+              "$GITHUB_REF_NAME" "$HEAD_SHORT" "$GITHUB_REPOSITORY" "$HEAD_SHA" "$TIMESTAMP_JST"
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$HEAD_SHA" ]; then
+              prev_short="${PREV_SHA:0:7}"
+              printf '\n**Changes since previous nightly:** [`%s...%s`](https://github.com/%s/compare/%s...%s)\n' \
+                "$prev_short" "$HEAD_SHORT" "$GITHUB_REPOSITORY" "$PREV_SHA" "$HEAD_SHA"
+            fi
+            printf '\n> [!NOTE]\n> This rolling pre-release is updated daily at 21:00 JST when `main` has new commits.\n'
+          } > target/release-notes.md
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.should_build == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nightly
+          name: Nightly (${{ steps.check.outputs.date_jst }} - ${{ steps.check.outputs.short_sha }})
+          body_path: target/release-notes.md
+          prerelease: true
+          make_latest: false
+          files: target/wasm32-wasip3/release/rummo.wasm
