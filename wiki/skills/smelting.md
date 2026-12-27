@@ -1,6 +1,6 @@
 # Smelting
 
-**Smelting** is a **child skill** that improves **Furnaces**, **Blast Furnaces**, and **Smokers** with bonus vanilla XP on extraction, longer fuel burn times, and extra ore output.
+**Smelting** is a **child skill** that improves **Furnaces**, **Blast Furnaces**, and **Smokers** with bonus vanilla XP on extraction, longer fuel burn times, and extra smelted output.
 
 ## How Smelting Levels Work
 
@@ -46,11 +46,11 @@ Starting at **level 10** (configurable), increases the burn duration of fuel con
 
 ## Second Smelt
 
-Gives a chance to produce **1 extra smelted result** when smelting whitelisted ores and raw ores in furnaces you own:
+Gives a chance to produce **1 extra smelted result** for any smelting recipe in Furnaces, Blast Furnaces, and Smokers you own:
 
 - Active from **level 1**, scaling linearly from **1.00%** at level 1 up to **100.00%** at **level 100**.
+- Applies to all smelted items across Furnaces, Blast Furnaces, and Smokers you supply.
 - The bonus item is placed directly into the output slot when space permits, or dropped naturally at the furnace when the output stack is full.
-- By default, eligible inputs cover all vanilla raw ores, overworld/deepslate ores, Nether Gold Ore, Nether Quartz Ore, and Ancient Debris.
 
 ## Configurable Options
 
@@ -58,4 +58,4 @@ Smelting is configured in `smelting.toml`:
 
 - `[understanding_the_art]`: `unlock_level`, `max_level`, `min_multiplier`, `max_multiplier`
 - `[fuel_efficiency]`: `unlock_level`, `max_level`, `min_multiplier`, `max_multiplier`
-- `[second_smelt]`: `unlock_level`, `max_level`, `max_chance`, `sources`
+- `[second_smelt]`: `unlock_level`, `max_level`, `max_chance`

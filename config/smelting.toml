@@ -23,7 +23,8 @@ min_multiplier = 1.0
 # Maximum burn time multiplier cap. At least min_multiplier.
 max_multiplier = 4.0
 
-# Second Smelt: chance to produce 1 extra result item when smelting whitelisted sources.
+# Second Smelt: chance to produce 1 extra result item for any smelting recipe in player-owned
+# furnaces, blast furnaces, and smokers.
 # Chance from unlock_level: min(max_chance, max_chance * (level / max_level)).
 [second_smelt]
 # Minimum Smelting level required to unlock Second Smelt. At least 1.
@@ -32,28 +33,3 @@ unlock_level = 1
 max_level = 100
 # Maximum extra-output chance cap (0.0 to 1.0).
 max_chance = 1.0
-# Eligible source item IDs. Vanilla item IDs may omit the minecraft: namespace.
-sources = [
-    "raw_iron",
-    "raw_copper",
-    "raw_gold",
-    "iron_ore",
-    "deepslate_iron_ore",
-    "copper_ore",
-    "deepslate_copper_ore",
-    "gold_ore",
-    "deepslate_gold_ore",
-    "nether_gold_ore",
-    "coal_ore",
-    "deepslate_coal_ore",
-    "redstone_ore",
-    "deepslate_redstone_ore",
-    "lapis_ore",
-    "deepslate_lapis_ore",
-    "diamond_ore",
-    "deepslate_diamond_ore",
-    "emerald_ore",
-    "deepslate_emerald_ore",
-    "nether_quartz_ore",
-    "ancient_debris",
-]

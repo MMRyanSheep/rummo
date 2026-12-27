@@ -52,25 +52,10 @@ pub(crate) async fn grant_bonus_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::skills::smelting::config::SmeltingConfig;
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn default_second_smelt() -> SecondSmeltConfig {
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "rummo-second-smelt-{}-{}.toml",
-            std::process::id(),
-            timestamp.as_nanos()
-        ));
-        let config = SmeltingConfig::load(&path).unwrap();
-        fs::remove_file(&path).unwrap();
-        config.second_smelt
-    }
 
     #[test]
     fn scales_chance_linearly_and_caps_at_max_level() {
-        let config = default_second_smelt();
+        let config = SecondSmeltConfig::default();
         assert_eq!(chance(&config, 0), 0.0);
         assert!((chance(&config, 1) - 0.01).abs() < 1e-12);
         assert!((chance(&config, 50) - 0.50).abs() < 1e-12);
@@ -85,9 +70,11 @@ mod tests {
 
     #[test]
     fn respects_unlock_level_and_partial_cap() {
-        let mut config = default_second_smelt();
-        config.unlock_level = 20;
-        config.max_chance = 0.5;
+        let config = SecondSmeltConfig {
+            unlock_level: 20,
+            max_chance: 0.5,
+            ..SecondSmeltConfig::default()
+        };
         assert_eq!(chance(&config, 19), 0.0);
         assert!((chance(&config, 20) - 0.10).abs() < 1e-12);
         assert!((chance(&config, 100) - 0.50).abs() < 1e-12);

@@ -1,6 +1,6 @@
 # 冶炼
 
-**冶炼（Smelting）** 是一项**子技能**，可为**普通熔炉**、**高炉**与**烟熏炉**提供提取经验加成、燃料燃烧延长以及矿石双倍产出。
+**冶炼（Smelting）** 是一项**子技能**，可为**普通熔炉**、**高炉**与**烟熏炉**提供提取经验加成、燃料燃烧延长以及烧制双倍产出。
 
 ## 等级派生规则
 
@@ -46,11 +46,11 @@
 
 ## 二次冶炼（Second Smelt）
 
-在你归属的熔炉中冶炼白名单内的矿石或粗矿完成时，有概率额外产出 **1 份成品**：
+在你归属的普通熔炉、高炉或烟熏炉中烧制任意物品完成时，有概率额外产出 **1 份成品**：
 
 - **1 级**起生效，概率从 1 级的 **1.00%** 线性成长至 100 级的 **100.00%**。
+- 适用于由玩家投入原料或燃料的普通熔炉、高炉与烟熏炉中的所有烧制配方。
 - 输出槽未满堆叠时直接追加到输出槽；输出槽已满时在熔炉位置自然掉落。
-- 默认白名单涵盖原版粗矿（粗铁/粗铜/粗金）、主世界与深板岩矿石、下界金矿、下界石英矿及远古残骸。
 
 ## 可配置项
 
@@ -58,4 +58,4 @@
 
 - `[understanding_the_art]`：`unlock_level`、`max_level`、`min_multiplier`、`max_multiplier`
 - `[fuel_efficiency]`：`unlock_level`、`max_level`、`min_multiplier`、`max_multiplier`
-- `[second_smelt]`：`unlock_level`、`max_level`、`max_chance`、`sources`
+- `[second_smelt]`：`unlock_level`、`max_level`、`max_chance`

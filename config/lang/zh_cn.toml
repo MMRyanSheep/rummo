@@ -180,7 +180,7 @@ description = "延长你投入原料或燃料的熔炉中燃料的燃烧时长�
 
 [skill_panel.sub_skill.second_smelt]
 name = "二次冶炼"
-description = "冶炼矿石完成时有概率额外产出 1 份成品。"
+description = "在你投入原料或燃料的熔炉、高炉或烟熏炉中烧制完成时，有概率额外产出 1 份成品。"
 
 [skill_panel.stat]
 double_drop_chance = "双倍掉落概率"

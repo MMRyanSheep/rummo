@@ -3,6 +3,9 @@ name: Canary Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'wiki/**'
+      - '.github/workflows/wiki.yml'
   workflow_dispatch:
 
 permissions:

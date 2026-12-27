@@ -180,7 +180,7 @@ description = "Increases fuel burn duration in furnaces you supply."
 
 [skill_panel.sub_skill.second_smelt]
 name = "Second Smelt"
-description = "Chance to produce an extra result item when smelting ores in furnaces you supply."
+description = "Chance to produce an extra result item when smelting items in furnaces, blast furnaces, or smokers you supply."
 
 [skill_panel.stat]
 double_drop_chance = "Double Drop Chance"

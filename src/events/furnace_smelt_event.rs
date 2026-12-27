@@ -23,12 +23,7 @@ impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
         let Ok(data) = event.get() else {
             return;
         };
-        if data.cancelled
-            || !self
-                .config
-                .second_smelt
-                .is_eligible_source(&data.source_item)
-        {
+        if data.cancelled {
             return;
         }
         let candidates = furnace_tracker::candidates_at(data.block_pos);
