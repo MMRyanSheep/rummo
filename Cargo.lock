@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "rummo"
-version = "0.1.0-01a"
+version = "0.1.0-01b"
 dependencies = [
  "fastrand",
  "pumpkin-plugin-api",

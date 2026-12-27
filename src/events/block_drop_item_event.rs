@@ -7,6 +7,7 @@ use pumpkin_plugin_api::{Context, ItemStack, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
+use crate::enchantments::auto_smelt;
 use crate::skills::axes::is_axe;
 use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
@@ -79,33 +80,42 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             }
             return;
         }
-        // FIXME(pumpkin-upstream): Mining double/triple ore drops rely on
-        // `BlockDropItemEvent`, which is unfinished upstream, so they do not take effect
-        // in-game yet.
-        // Only natural ores qualify: ores a player recently placed are refused.
-        if placed_ore_tracker::can_multiply_drops_by_state_id(
-            &data.target_world,
-            state_id,
-            data.block_pos,
-        ) {
-            let multiplier = match drop_multiplier_service::roll(player) {
-                Ok(multiplier) => multiplier,
-                Err(error) => {
-                    tracing::error!(%error, "Failed to calculate mining drop probabilities");
-                    return;
-                }
-            };
-            if multiplier == DropMultiplier::Normal {
-                return;
-            }
+        // FIXME(pumpkin-upstream): Mining double/triple ore drops and Auto-Smelt ore
+        // smelting rely on `BlockDropItemEvent`, which is unfinished upstream, so they do
+        // not take effect in-game yet.
+        if placed_ore_tracker::is_tracked_ore_state_id(state_id) {
             for stack in &data.items {
                 if is_container_item(&stack.get_registry_key().await) {
                     return;
                 }
             }
-            multiply_stacks(&mut data.items, multiplier).await;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to apply multiplied block drops");
+            let mut modified = false;
+            // Only natural ores qualify for Mining double/triple drops: ores a player
+            // recently placed are refused, but still qualify for Auto-Smelt below.
+            if placed_ore_tracker::can_multiply_drops_by_state_id(
+                &data.target_world,
+                state_id,
+                data.block_pos,
+            ) {
+                match drop_multiplier_service::roll(player) {
+                    Ok(multiplier) if multiplier != DropMultiplier::Normal => {
+                        multiply_stacks(&mut data.items, multiplier).await;
+                        modified = true;
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::error!(%error, "Failed to calculate mining drop probabilities");
+                    }
+                }
+            }
+            if let Some(hand) = player.get_item_in_hand(Hand::Right)
+                && auto_smelt::has_auto_smelt(&hand).await
+                && smelt_ore_drops(&mut data.items).await
+            {
+                modified = true;
+            }
+            if modified && let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to apply ore block drops");
             }
             return;
         }
@@ -202,6 +212,23 @@ fn apply_tree_drops(
     if let Err(error) = apply().or_else(|_| apply()) {
         tracing::error!(%error, "Failed to apply tree feller block drops");
     }
+}
+
+pub(crate) async fn smelt_ore_drops(items: &mut [ItemStack]) -> bool {
+    let mut smelted = false;
+    for stack in items.iter_mut() {
+        let key = stack.get_registry_key().await;
+        let Some(output_key) = auto_smelt::smelted_ore_drop(&key) else {
+            continue;
+        };
+        let count = stack.get_count().await;
+        if count == 0 {
+            continue;
+        }
+        *stack = ItemStack::new(output_key, count);
+        smelted = true;
+    }
+    smelted
 }
 
 pub(crate) async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: DropMultiplier) {

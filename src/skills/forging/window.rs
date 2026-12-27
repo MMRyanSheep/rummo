@@ -11,7 +11,8 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::{Inventory, ItemStack, Player, Screen, Server, uuid};
 
-use super::repair::{self, PlannedRepair};
+use super::recipes;
+use super::repair;
 use super::{ForgingOperation, classify_operation};
 use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::i18n::{self, Messages};
@@ -627,14 +628,57 @@ impl ForgingSessions {
             match SkillManager::get_level_by_uuid(uuid, SkillType::Forging) {
                 Ok(level) => {
                     if let Some(operation) = classify_operation(&first, &second, level).await {
-                        match operation {
+                        let (output, remaining_count, experience) = match operation {
                             ForgingOperation::ItemRepair(planned) => {
-                                self.execute_item_repair(
-                                    player, uuid, session_id, &inventory, &first, &second, planned,
-                                    level,
-                                )
-                                .await;
+                                let experience = repair::repair_experience(
+                                    planned.material,
+                                    planned.plan.restored,
+                                );
+                                let repaired =
+                                    repair::build_repaired_stack(&first, planned.plan.new_damage)
+                                        .await;
+                                repair::try_upgrade_random_enchantment(&repaired, level).await;
+                                let remaining_count =
+                                    planned.material_count.saturating_sub(planned.plan.consumed);
+                                (repaired, remaining_count, experience)
                             }
+                            ForgingOperation::AutoSmeltInfusion { remaining_coal } => {
+                                let infused = recipes::build_auto_smelt_stack(&first).await;
+                                (infused, remaining_coal, 0)
+                            }
+                        };
+                        let remaining_stack = if remaining_count > 0 {
+                            Some(second.with_count(remaining_count).await)
+                        } else {
+                            None
+                        };
+                        if self
+                            .commit_forge_output(
+                                uuid,
+                                session_id,
+                                &inventory,
+                                remaining_stack,
+                                output,
+                            )
+                            .await
+                        {
+                            if experience > 0
+                                && let Err(error) = SkillManager::add_exp_with_uuid(
+                                    player,
+                                    uuid,
+                                    SkillType::Forging,
+                                    experience,
+                                )
+                            {
+                                tracing::error!(%error, "Failed to add forging experience");
+                            }
+                            player.get_world().play_custom_sound(
+                                ANVIL_USE_SOUND,
+                                SoundCategory::Blocks,
+                                player.get_position(),
+                                ANVIL_SOUND_VOLUME,
+                                ANVIL_SOUND_PITCH,
+                            );
                         }
                     }
                 }
@@ -663,38 +707,21 @@ impl ForgingSessions {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Repair commit needs session ownership checks alongside the prepared inputs."
-    )]
-    async fn execute_item_repair(
+    async fn commit_forge_output(
         &self,
-        player: &Player,
         uuid: u128,
         session_id: u64,
         inventory: &Inventory,
-        first: &ItemStack,
-        second: &ItemStack,
-        planned: PlannedRepair,
-        level: u32,
-    ) {
-        let experience = repair::repair_experience(planned.material, planned.plan.restored);
-        let repaired = repair::build_repaired_stack(first, planned.plan.new_damage).await;
-        repair::try_upgrade_random_enchantment(&repaired, level).await;
-        let remaining_count = planned.material_count.saturating_sub(planned.plan.consumed);
-        let remaining_stack = if remaining_count > 0 {
-            Some(second.with_count(remaining_count).await)
-        } else {
-            None
-        };
-
+        remaining_second: Option<ItemStack>,
+        output: ItemStack,
+    ) -> bool {
         let can_commit = self
             .open
             .lock()
             .expect("forging sessions lock")
             .can_commit_forge(uuid, session_id);
         if !can_commit {
-            return;
+            return false;
         }
         let mut slots = inventory.get_all_items();
         if slots.len() < CHEST_SIZE
@@ -702,29 +729,15 @@ impl ForgingSessions {
             || slots[FIRST_INPUT_SLOT].is_none()
             || slots[SECOND_INPUT_SLOT].is_none()
         {
-            return;
+            return false;
         }
 
         // Apply all three slot updates in one host call so no await separates consuming inputs from writing output.
         slots[FIRST_INPUT_SLOT] = None;
-        slots[SECOND_INPUT_SLOT] = remaining_stack;
-        slots[OUTPUT_SLOT] = Some(repaired);
+        slots[SECOND_INPUT_SLOT] = remaining_second;
+        slots[OUTPUT_SLOT] = Some(output);
         inventory.set_all_items(slots).await;
-
-        if experience > 0
-            && let Err(error) =
-                SkillManager::add_exp_with_uuid(player, uuid, SkillType::Forging, experience)
-        {
-            tracing::error!(%error, "Failed to add forging experience");
-        }
-
-        player.get_world().play_custom_sound(
-            ANVIL_USE_SOUND,
-            SoundCategory::Blocks,
-            player.get_position(),
-            ANVIL_SOUND_VOLUME,
-            ANVIL_SOUND_PITCH,
-        );
+        true
     }
 
     /// Returns whether at least one forging input slot is empty.

@@ -1,6 +1,7 @@
 mod abilities;
 mod commands;
 mod config;
+mod enchantments;
 mod events;
 mod fast_hash;
 mod i18n;
@@ -83,6 +84,7 @@ impl Plugin for Rummo {
         let smelting_config = Arc::new(SmeltingConfig::load(&directory.join("smelting.toml"))?);
         let forging_window = Arc::new(ChestWindowTemplate::forging().await);
         let forging_sessions = Arc::new(ForgingSessions::default());
+        enchantments::register_all(&context).await?;
         let salvage_window = Arc::new(SalvageWindowTemplate::salvage().await);
         let salvage_sessions = Arc::new(SalvageSessions::new(salvage_config.clone()));
         let panel_context = SkillPanelContext {
