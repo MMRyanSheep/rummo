@@ -12,6 +12,7 @@ forging = "Forging"
 acrobatics = "Acrobatics"
 woodcutting = "Woodcutting"
 herbalism = "Herbalism"
+excavation = "Excavation"
 alchemy = "Alchemy"
 salvage = "Salvage"
 smelting = "Smelting"
@@ -45,6 +46,7 @@ ability_toggle = "Toggle"
 mining = "Mining Stone & Ore"
 woodcutting = "Chopping Trees"
 herbalism = "Harvesting Plants & Crops"
+excavation = "Digging Soil & Sediment with a Shovel"
 axes = "Attacking with Axes"
 swords = "Attacking with Swords"
 maces = "Attacking with Maces"
@@ -90,6 +92,13 @@ description = "While carrying both red and brown mushrooms, sneak-right-click so
 [skill_panel.sub_skill.hylian_luck]
 name = "Hylian Luck"
 description = "Chance to discover bonus drops when breaking grass, saplings, flowers, and similar plants with a sword."
+
+[skill_panel.sub_skill.giga_drill_breaker]
+description = "Right-click air with a shovel to greatly boost digging speed, triple Excavation block XP, and boost Archaeology treasure chances."
+
+[skill_panel.sub_skill.archaeology]
+name = "Archaeology"
+description = "Chance to uncover hidden treasures and bonus Excavation XP when digging soil, sand, gravel, clay, and similar blocks with a shovel."
 
 [skill_panel.sub_skill.critical_hits]
 name = "Critical Hits"
@@ -231,11 +240,19 @@ green_thumb_crop_chance = "Green Thumb Replant Chance"
 green_thumb_block_chance = "Green Thumb Block Chance"
 shroom_thumb_chance = "Shroom Thumb Chance"
 hylian_luck_chance = "Hylian Luck Chance"
+excavation_treasures = "Unlocked Treasures"
+excavation_treasures_value = "{unlocked} / {total}"
+excavation_treasures_next_value = "{unlocked} / {total} (Next: Lv.{level})"
+giga_drill_breaker_bonuses = "Giga Drill Breaker Bonuses"
+giga_drill_breaker_bonuses_value = "{treasure}x Treasure / {xp}x XP"
 
 [herbalism]
 green_thumb_failed = "Green Thumb block conversion failed"
 shroom_thumb_failed = "Shroom Thumb conversion failed"
 hylian_luck_found = "Hylian Luck! You discovered a bonus drop"
+
+[excavation]
+treasure_found = "Archaeology! You uncovered a hidden treasure"
 
 [forging]
 window_title = "Forging"
@@ -282,6 +299,11 @@ expired = "Tree Feller has worn off"
 name = "Green Terra"
 activated = "Green Terra activated"
 expired = "Green Terra has worn off"
+
+[ability.giga_drill_breaker]
+name = "Giga Drill Breaker"
+activated = "Giga Drill Breaker activated"
+expired = "Giga Drill Breaker has worn off"
 
 [command]
 info = "Authors {authors}  |  Version {version}"

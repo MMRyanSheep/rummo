@@ -22,6 +22,7 @@ const ADD_LEVEL_PERMISSION: &str = "rummo:commands.addlevel";
 const MINING_PERMISSION: &str = "rummo:commands.mining";
 const WOODCUTTING_PERMISSION: &str = "rummo:commands.woodcutting";
 const HERBALISM_PERMISSION: &str = "rummo:commands.herbalism";
+const EXCAVATION_PERMISSION: &str = "rummo:commands.excavation";
 const AXES_PERMISSION: &str = "rummo:commands.axes";
 const SWORDS_PERMISSION: &str = "rummo:commands.swords";
 const MACES_PERMISSION: &str = "rummo:commands.maces";
@@ -77,6 +78,7 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Mining, MINING_PERMISSION),
     (SkillType::Woodcutting, WOODCUTTING_PERMISSION),
     (SkillType::Herbalism, HERBALISM_PERMISSION),
+    (SkillType::Excavation, EXCAVATION_PERMISSION),
     (SkillType::Axes, AXES_PERMISSION),
     (SkillType::Swords, SWORDS_PERMISSION),
     (SkillType::Maces, MACES_PERMISSION),
@@ -456,6 +458,7 @@ mod tests {
             SkillType::Mining,
             SkillType::Woodcutting,
             SkillType::Herbalism,
+            SkillType::Excavation,
             SkillType::Axes,
             SkillType::Swords,
             SkillType::Maces,
@@ -471,6 +474,7 @@ mod tests {
                 SkillType::Mining
                 | SkillType::Woodcutting
                 | SkillType::Herbalism
+                | SkillType::Excavation
                 | SkillType::Axes
                 | SkillType::Swords
                 | SkillType::Maces

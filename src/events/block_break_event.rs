@@ -5,12 +5,16 @@ use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, E
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Context, ItemStack, Server};
 
+use crate::abilities::ability_manager::AbilityId;
+use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::i18n;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::block_experience::BlockExperienceConfig;
+use crate::skills::excavation::{self, config::ExcavationConfig};
 use crate::skills::herbalism::{self, config::HerbalismConfig};
-use crate::skills::mining::placed_ore_tracker;
+use crate::skills::mining;
+use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 use crate::skills::smelting::{self, furnace_tracker};
 use crate::skills::swords;
@@ -19,11 +23,13 @@ pub(crate) fn register(
     context: &Context,
     experience: Arc<BlockExperienceConfig>,
     herbalism_config: Arc<HerbalismConfig>,
+    excavation_config: Arc<ExcavationConfig>,
 ) {
     context.register_event_handler(
         BlockBreak {
             experience,
             herbalism_config,
+            excavation_config,
         },
         EventPriority::Normal,
         false,
@@ -33,6 +39,7 @@ pub(crate) fn register(
 struct BlockBreak {
     experience: Arc<BlockExperienceConfig>,
     herbalism_config: Arc<HerbalismConfig>,
+    excavation_config: Arc<ExcavationConfig>,
 }
 
 impl EventHandler<BlockBreakEvent> for BlockBreak {
@@ -43,7 +50,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         if data.cancelled {
             return;
         }
-        let id = placed_ore_tracker::block_id(&data.block);
+        let id = placed_block_tracker::block_id(&data.block);
         if id == "brewing_stand" && stand_tracker::has_owners() {
             stand_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
         }
@@ -65,11 +72,13 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 SkillType::Mining => {
-                    if placed_ore_tracker::can_gain_experience(
-                        &data.target_world,
-                        id,
-                        data.block_pos,
-                    ) && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
+                    let can_gain = !mining::is_tracked_ore(id)
+                        || !placed_block_tracker::is_recently_placed(
+                            &data.target_world,
+                            data.block_pos,
+                        );
+                    if can_gain
+                        && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
                     {
                         tracing::error!(
                             block = %data.block,
@@ -99,6 +108,46 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                             %error,
                             "Failed to add herbalism experience"
                         );
+                    }
+                }
+                SkillType::Excavation => {
+                    let was_placed = if data.should_drop {
+                        placed_block_tracker::is_recently_placed(&data.target_world, data.block_pos)
+                    } else {
+                        placed_block_tracker::take_recent_placement(
+                            &data.target_world,
+                            data.block_pos,
+                        )
+                    };
+                    if !was_placed
+                        && let Some(hand) = player.get_item_in_hand(Hand::Right)
+                        && excavation::is_shovel(&hand.get_registry_key().await)
+                        && server
+                            .get_player_by_uuid(player.get_id())
+                            .is_some_and(|online| {
+                                online.as_entity().get_id() == player.as_entity().get_id()
+                            })
+                    {
+                        let uuid = player_uuid(player);
+                        let giga_drill_breaker =
+                            active_ability_manager::is_active(uuid, AbilityId::GigaDrillBreaker);
+                        let final_exp = excavation::scaled_block_exp(
+                            exp,
+                            giga_drill_breaker,
+                            self.excavation_config.giga_drill_breaker.xp_multiplier,
+                        );
+                        if let Err(error) = SkillManager::add_exp_with_uuid(
+                            player,
+                            uuid,
+                            SkillType::Excavation,
+                            final_exp,
+                        ) {
+                            tracing::error!(
+                                block = %data.block,
+                                %error,
+                                "Failed to add excavation experience"
+                            );
+                        }
                     }
                 }
                 _ => {}

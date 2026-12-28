@@ -335,6 +335,7 @@ mod tests {
             SkillType::Woodcutting,
             SkillType::Herbalism,
             SkillType::Alchemy,
+            SkillType::Excavation,
         ];
 
         for player in 1u128..=300 {

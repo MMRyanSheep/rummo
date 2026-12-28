@@ -117,6 +117,21 @@ mod tests {
     }
 
     #[test]
+    fn registers_giga_drill_breaker_from_the_default_config() {
+        let registry: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
+        registry.validate().unwrap();
+        let definition = registry.get(AbilityId::GigaDrillBreaker).unwrap();
+
+        assert_eq!(definition.parent_skill, SkillType::Excavation);
+        assert_eq!(definition.unlock_level, 10);
+        assert_eq!(definition.base_cooldown, Duration::from_secs(120));
+        assert_eq!(definition.cooldown_per_level, Duration::from_millis(900));
+        assert_eq!(definition.min_cooldown, Duration::from_secs(30));
+        assert_eq!(definition.base_duration, Duration::from_secs(4));
+        assert_eq!(definition.toggle_level(), Some(54));
+    }
+
+    #[test]
     fn scales_duration_by_level_and_precomputes_toggle_thresholds() {
         let registry: AbilityRegistry = toml::from_str(DEFAULT_CONFIG).unwrap();
 
@@ -221,6 +236,10 @@ base_duration = 6.0
         let green_terra = registry.get(AbilityId::GreenTerra).unwrap();
         assert_eq!(green_terra.parent_skill, SkillType::Herbalism);
         assert_eq!(green_terra.base_duration, Duration::from_secs(5));
+
+        let giga_drill_breaker = registry.get(AbilityId::GigaDrillBreaker).unwrap();
+        assert_eq!(giga_drill_breaker.parent_skill, SkillType::Excavation);
+        assert_eq!(giga_drill_breaker.base_duration, Duration::from_secs(4));
     }
 
     #[test]

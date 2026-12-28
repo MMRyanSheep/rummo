@@ -3,6 +3,7 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerJoinEvent};
 use pumpkin_plugin_api::{Context, Server};
 
+use crate::abilities::excavation::giga_drill_breaker;
 use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
 use crate::skills::forging::ForgingSessions;
@@ -54,6 +55,7 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         self.mining_effects.apply_speed_for_uuid(player, uuid);
         berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
         super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
+        giga_drill_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
         self.forging_sessions
             .on_player_join_uuid(&server, player, uuid)
             .await;

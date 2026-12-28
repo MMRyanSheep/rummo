@@ -5,13 +5,14 @@ use pumpkin_plugin_api::Result;
 
 use crate::config;
 use crate::fast_hash::FxHashMap;
-use crate::skills::mining::placed_ore_tracker;
+use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::SkillType;
 
 const DEFAULT_MINING_EXPERIENCE: &str = include_str!("../../config/mining_experience.toml");
 const DEFAULT_WOODCUTTING_EXPERIENCE: &str =
     include_str!("../../config/woodcutting_experience.toml");
 const DEFAULT_HERBALISM_EXPERIENCE: &str = include_str!("../../config/herbalism_experience.toml");
+const DEFAULT_EXCAVATION_EXPERIENCE: &str = include_str!("../../config/excavation_experience.toml");
 
 /// Merged per-block experience lookup loaded from the gathering skill experience configs.
 pub(crate) struct BlockExperienceConfig {
@@ -19,11 +20,12 @@ pub(crate) struct BlockExperienceConfig {
 }
 
 impl BlockExperienceConfig {
-    /// Loads mining, woodcutting, and herbalism block experience tables into one lookup map.
+    /// Loads mining, woodcutting, herbalism, and excavation block experience tables into one lookup map.
     pub(crate) fn load(directory: &Path) -> Result<Self> {
         let mining_path = directory.join("mining_experience.toml");
         let woodcutting_path = directory.join("woodcutting_experience.toml");
         let herbalism_path = directory.join("herbalism_experience.toml");
+        let excavation_path = directory.join("excavation_experience.toml");
         let mining =
             load_experience_file(&mining_path, DEFAULT_MINING_EXPERIENCE, SkillType::Mining)?;
         let woodcutting = load_experience_file(
@@ -36,10 +38,16 @@ impl BlockExperienceConfig {
             DEFAULT_HERBALISM_EXPERIENCE,
             SkillType::Herbalism,
         )?;
+        let excavation = load_experience_file(
+            &excavation_path,
+            DEFAULT_EXCAVATION_EXPERIENCE,
+            SkillType::Excavation,
+        )?;
         match merge_experience_tables([
             (SkillType::Mining, mining),
             (SkillType::Woodcutting, woodcutting),
             (SkillType::Herbalism, herbalism),
+            (SkillType::Excavation, excavation),
         ]) {
             Ok(entries) => Ok(Self { entries }),
             Err(error) => {
@@ -47,6 +55,7 @@ impl BlockExperienceConfig {
                     mining = %mining_path.display(),
                     woodcutting = %woodcutting_path.display(),
                     herbalism = %herbalism_path.display(),
+                    excavation = %excavation_path.display(),
                     %error,
                     "Conflicting experience configs, overwriting with defaults"
                 );
@@ -65,14 +74,21 @@ impl BlockExperienceConfig {
                     DEFAULT_HERBALISM_EXPERIENCE,
                     SkillType::Herbalism,
                 )?;
+                let excavation = parse_default_experience(
+                    &excavation_path,
+                    DEFAULT_EXCAVATION_EXPERIENCE,
+                    SkillType::Excavation,
+                )?;
                 let entries = merge_experience_tables([
                     (SkillType::Mining, mining),
                     (SkillType::Woodcutting, woodcutting),
                     (SkillType::Herbalism, herbalism),
+                    (SkillType::Excavation, excavation),
                 ])?;
                 config::write_default(&mining_path, DEFAULT_MINING_EXPERIENCE)?;
                 config::write_default(&woodcutting_path, DEFAULT_WOODCUTTING_EXPERIENCE)?;
                 config::write_default(&herbalism_path, DEFAULT_HERBALISM_EXPERIENCE)?;
+                config::write_default(&excavation_path, DEFAULT_EXCAVATION_EXPERIENCE)?;
                 Ok(Self { entries })
             }
         }
@@ -85,6 +101,12 @@ impl BlockExperienceConfig {
     pub(crate) fn iter_herbalism(&self) -> impl Iterator<Item = (&str, u32)> {
         self.entries.iter().filter_map(|(id, &(skill, exp))| {
             (skill == SkillType::Herbalism).then_some((id.as_str(), exp))
+        })
+    }
+
+    pub(crate) fn iter_excavation(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.entries.iter().filter_map(|(id, &(skill, exp))| {
+            (skill == SkillType::Excavation).then_some((id.as_str(), exp))
         })
     }
 }
@@ -117,7 +139,7 @@ fn validate_experience_entries(
     let mut entries = HashMap::with_capacity(rewards.len());
     let mut seen = HashSet::with_capacity(rewards.len());
     for (block, exp) in rewards {
-        let id = placed_ore_tracker::block_id(&block);
+        let id = placed_block_tracker::block_id(&block);
         if !seen.insert(id.to_owned()) {
             return Err(format!("Duplicate {} experience for {id}", skill.id()));
         }
@@ -128,8 +150,8 @@ fn validate_experience_entries(
     Ok(entries)
 }
 
-fn merge_experience_tables(
-    tables: [(SkillType, HashMap<String, u32>); 3],
+fn merge_experience_tables<const N: usize>(
+    tables: [(SkillType, HashMap<String, u32>); N],
 ) -> Result<FxHashMap<String, (SkillType, u32)>> {
     let capacity = tables.iter().map(|(_, entries)| entries.len()).sum();
     let mut experience: FxHashMap<String, (SkillType, u32)> =
@@ -351,7 +373,33 @@ mod tests {
         }
         assert_eq!(config.get("diamond_ore"), Some((SkillType::Mining, 2400)));
         assert_eq!(config.get("stone"), Some((SkillType::Mining, 15)));
-        assert_eq!(config.get("dirt"), None);
+
+        let expected_excavation = [
+            ("muddy_mangrove_roots", 90),
+            ("mud", 80),
+            ("rooted_dirt", 60),
+            ("clay", 40),
+            ("coarse_dirt", 40),
+            ("dirt", 40),
+            ("grass_block", 40),
+            ("gravel", 40),
+            ("mycelium", 40),
+            ("podzol", 40),
+            ("red_sand", 40),
+            ("sand", 40),
+            ("snow_block", 40),
+            ("soul_sand", 40),
+            ("soul_soil", 40),
+            ("snow", 20),
+        ];
+        for (block, exp) in expected_excavation {
+            assert_eq!(
+                config.get(block),
+                Some((SkillType::Excavation, exp)),
+                "{block}"
+            );
+        }
+        assert_eq!(config.get("oak_planks"), None);
 
         fs::remove_dir_all(directory).unwrap();
     }
@@ -374,12 +422,18 @@ mod tests {
             "oak_log = 40\nwheat = 0\n",
         )
         .unwrap();
+        fs::write(
+            directory.join("excavation_experience.toml"),
+            "wheat = 30\ndirt = 0\n",
+        )
+        .unwrap();
 
         let config = BlockExperienceConfig::load(&directory).unwrap();
         assert_eq!(config.get("stone"), Some((SkillType::Woodcutting, 25)));
         assert_eq!(config.get("obsidian"), Some((SkillType::Mining, 150)));
         assert_eq!(config.get("oak_log"), Some((SkillType::Herbalism, 40)));
-        assert_eq!(config.get("wheat"), None);
+        assert_eq!(config.get("wheat"), Some((SkillType::Excavation, 30)));
+        assert_eq!(config.get("dirt"), None);
 
         fs::remove_dir_all(directory).unwrap();
     }
@@ -390,6 +444,7 @@ mod tests {
         let mining_path = duplicate_dir.join("mining_experience.toml");
         let woodcutting_path = duplicate_dir.join("woodcutting_experience.toml");
         let herbalism_path = duplicate_dir.join("herbalism_experience.toml");
+        let excavation_path = duplicate_dir.join("excavation_experience.toml");
         fs::write(&mining_path, "").unwrap();
         fs::write(
             &woodcutting_path,
@@ -397,29 +452,35 @@ mod tests {
         )
         .unwrap();
         fs::write(&herbalism_path, "").unwrap();
+        fs::write(&excavation_path, "").unwrap();
         let config = BlockExperienceConfig::load(&duplicate_dir).unwrap();
         assert_eq!(config.get("oak_log"), Some((SkillType::Woodcutting, 70)));
         assert_eq!(config.get("stone"), None);
         assert_eq!(config.get("wheat"), None);
+        assert_eq!(config.get("dirt"), None);
         assert_eq!(fs::read_to_string(&mining_path).unwrap(), "");
         assert_eq!(
             fs::read_to_string(&woodcutting_path).unwrap(),
             DEFAULT_WOODCUTTING_EXPERIENCE
         );
         assert_eq!(fs::read_to_string(&herbalism_path).unwrap(), "");
+        assert_eq!(fs::read_to_string(&excavation_path).unwrap(), "");
         fs::remove_dir_all(duplicate_dir).unwrap();
 
         let conflict_dir = temp_dir("conflict");
         let mining_path = conflict_dir.join("mining_experience.toml");
         let woodcutting_path = conflict_dir.join("woodcutting_experience.toml");
         let herbalism_path = conflict_dir.join("herbalism_experience.toml");
+        let excavation_path = conflict_dir.join("excavation_experience.toml");
         fs::write(&mining_path, "oak_log = 10\n").unwrap();
         fs::write(&woodcutting_path, "oak_log = 70\n").unwrap();
         fs::write(&herbalism_path, "wheat = 100\n").unwrap();
+        fs::write(&excavation_path, "dirt = 10\n").unwrap();
         let config = BlockExperienceConfig::load(&conflict_dir).unwrap();
         assert_eq!(config.get("oak_log"), Some((SkillType::Woodcutting, 70)));
         assert_eq!(config.get("stone"), Some((SkillType::Mining, 15)));
         assert_eq!(config.get("wheat"), Some((SkillType::Herbalism, 50)));
+        assert_eq!(config.get("dirt"), Some((SkillType::Excavation, 40)));
         assert_eq!(
             fs::read_to_string(&mining_path).unwrap(),
             DEFAULT_MINING_EXPERIENCE
@@ -433,6 +494,10 @@ mod tests {
             DEFAULT_HERBALISM_EXPERIENCE
         );
         assert_eq!(
+            fs::read_to_string(&excavation_path).unwrap(),
+            DEFAULT_EXCAVATION_EXPERIENCE
+        );
+        assert_eq!(
             fs::read_to_string(mining_path.with_added_extension("bak")).unwrap(),
             "oak_log = 10\n"
         );
@@ -443,6 +508,10 @@ mod tests {
         assert_eq!(
             fs::read_to_string(herbalism_path.with_added_extension("bak")).unwrap(),
             "wheat = 100\n"
+        );
+        assert_eq!(
+            fs::read_to_string(excavation_path.with_added_extension("bak")).unwrap(),
+            "dirt = 10\n"
         );
         fs::remove_dir_all(conflict_dir).unwrap();
     }

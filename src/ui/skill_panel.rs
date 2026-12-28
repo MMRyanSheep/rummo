@@ -12,6 +12,7 @@ use crate::skills::acrobatics;
 use crate::skills::alchemy;
 use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::axes;
+use crate::skills::excavation::config::ExcavationConfig;
 use crate::skills::forging::repair;
 use crate::skills::herbalism::{self, config::HerbalismConfig};
 use crate::skills::maces;
@@ -38,6 +39,7 @@ const HEADER_BORDER: &str = "[]=====[]";
 pub(crate) struct SkillPanelContext {
     pub(crate) mining_effects: Arc<MiningEffects>,
     pub(crate) herbalism_config: Arc<HerbalismConfig>,
+    pub(crate) excavation_config: Arc<ExcavationConfig>,
     pub(crate) swords_config: SwordsConfig,
     pub(crate) maces_config: MacesConfig,
     pub(crate) spears_config: SpearsConfig,
@@ -489,6 +491,7 @@ fn skill_sections(
         SkillType::Mining => mining_sections(messages, level, context),
         SkillType::Woodcutting => woodcutting_sections(messages, level, context),
         SkillType::Herbalism => herbalism_sections(messages, level, context),
+        SkillType::Excavation => excavation_sections(messages, level, context),
         SkillType::Axes => axes_sections(messages, level),
         SkillType::Swords => swords_sections(messages, level, &context.swords_config),
         SkillType::Maces => maces_sections(messages, level, &context.maces_config),
@@ -679,6 +682,82 @@ fn herbalism_sections(
     ) {
         stats.push(length);
     }
+    (sub_skills, stats)
+}
+
+fn excavation_sections(
+    messages: &Messages,
+    level: u32,
+    context: &SkillPanelContext,
+) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
+    let config = &context.excavation_config;
+    let archaeology = match config.min_unlock_level() {
+        Some(unlock_level) if level < unlock_level => SubSkillEntry::Locked { unlock_level },
+        _ => passive_sub_skill(
+            messages,
+            "skill_panel.sub_skill.archaeology.name",
+            "skill_panel.sub_skill.archaeology.description",
+        ),
+    };
+    let sub_skills = vec![
+        ability_sub_skill(
+            messages,
+            AbilityId::GigaDrillBreaker,
+            "skill_panel.sub_skill.giga_drill_breaker.description",
+            &context.ability_registry,
+            level,
+        ),
+        archaeology,
+    ];
+
+    let (unlocked, total, next_unlock) = config.unlocked_summary(level);
+    let treasures_value = match next_unlock {
+        Some(next_level) => messages.format(
+            "skill_panel.stat.excavation_treasures_next_value",
+            &[
+                ("unlocked", &unlocked),
+                ("total", &total),
+                ("level", &next_level),
+            ],
+        ),
+        None => messages.format(
+            "skill_panel.stat.excavation_treasures_value",
+            &[("unlocked", &unlocked), ("total", &total)],
+        ),
+    };
+    let mut stats = vec![stat_kv(
+        messages,
+        "skill_panel.stat.excavation_treasures",
+        treasures_value,
+    )];
+    if let Some(length) = ability_length_stat(
+        messages,
+        AbilityId::GigaDrillBreaker,
+        &context.ability_registry,
+        level,
+    ) {
+        stats.push(length);
+    }
+    stats.push(stat_kv(
+        messages,
+        "skill_panel.stat.giga_drill_breaker_bonuses",
+        messages.format(
+            "skill_panel.stat.giga_drill_breaker_bonuses_value",
+            &[
+                (
+                    "treasure",
+                    &format!(
+                        "{:.1}",
+                        config.giga_drill_breaker.treasure_chance_multiplier
+                    ),
+                ),
+                (
+                    "xp",
+                    &format!("{:.1}", config.giga_drill_breaker.xp_multiplier),
+                ),
+            ],
+        ),
+    ));
     (sub_skills, stats)
 }
 
@@ -1363,6 +1442,7 @@ const fn xp_gain_key(skill: SkillType) -> &'static str {
         SkillType::Mining => "skill_panel.xp_gain.mining",
         SkillType::Woodcutting => "skill_panel.xp_gain.woodcutting",
         SkillType::Herbalism => "skill_panel.xp_gain.herbalism",
+        SkillType::Excavation => "skill_panel.xp_gain.excavation",
         SkillType::Axes => "skill_panel.xp_gain.axes",
         SkillType::Swords => "skill_panel.xp_gain.swords",
         SkillType::Maces => "skill_panel.xp_gain.maces",
@@ -1442,6 +1522,8 @@ mod tests {
         let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
         let herbalism_config =
             Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml")).unwrap());
+        let excavation_config =
+            Arc::new(ExcavationConfig::load(&directory.join("excavation_treasures.toml")).unwrap());
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
         let spears_config = SpearsConfig::load(&directory.join("spears.toml")).unwrap();
@@ -1456,6 +1538,7 @@ mod tests {
         SkillPanelContext {
             mining_effects,
             herbalism_config,
+            excavation_config,
             swords_config,
             maces_config,
             spears_config,
@@ -2343,6 +2426,71 @@ mod tests {
                 "熔炉经验倍率: 4.00x",
                 "燃料燃烧倍率: 4.00x",
                 "二次冶炼概率: 100.00%",
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_excavation_panel_across_unlocks_and_toggle_mode() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        let panel_lv1 = build_skill_panel(
+            &en,
+            SkillType::Excavation,
+            skill_info(SkillType::Excavation, 1, 40, Some(2000)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_lv1),
+            vec![
+                "",
+                "",
+                "[]=====[] Excavation []=====[]",
+                "XP GAIN: Digging Soil & Sediment with a Shovel",
+                "LVL: 1 XP(40/2000)",
+                "[]=====[] Sub-Skills []=====[]",
+                "@Giga Drill Breaker @Archaeology",
+                "[]=====[] Stats []=====[]",
+                "Unlocked Treasures: 1 / 20 (Next: Lv.3)",
+                "Giga Drill Breaker Length: 1s",
+                "Giga Drill Breaker Bonuses: 3.0x Treasure / 3.0x XP",
+            ]
+        );
+
+        let panel_lv54 = build_skill_panel(
+            &en,
+            SkillType::Excavation,
+            skill_info(SkillType::Excavation, 54, 120, Some(2131)),
+            &context,
+        );
+        assert!(
+            plain_lines(&panel_lv54)
+                .contains(&"Unlocked Treasures: 16 / 20 (Next: Lv.75)".to_owned())
+        );
+        assert!(plain_lines(&panel_lv54).contains(&"Giga Drill Breaker Length: Toggle".to_owned()));
+
+        let panel_lv100_zh = build_skill_panel(
+            &zh,
+            SkillType::Excavation,
+            skill_info(SkillType::Excavation, 100, 0, None),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_lv100_zh),
+            vec![
+                "",
+                "",
+                "[]=====[] 挖掘 []=====[]",
+                "经验来源: 使用铲子挖掘泥土、沙砾等方块",
+                "等级: 100 XP (满级)",
+                "[]=====[] 子技能 []=====[]",
+                "@超级钻头 @考古学",
+                "[]=====[] 统计 []=====[]",
+                "已解锁宝藏: 20 / 20",
+                "超级钻头持续时间: 切换模式",
+                "超级钻头加成: 3.0倍 宝藏概率 / 3.0倍 方块经验",
             ]
         );
     }

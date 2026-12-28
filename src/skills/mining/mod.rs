@@ -1,5 +1,182 @@
 pub(crate) mod drop_multiplier_service;
 mod effects;
-pub(crate) mod placed_ore_tracker;
+
+use std::sync::OnceLock;
+
+use pumpkin_plugin_api::{Block, BlockTypeExt, Result as PluginResult};
+
+use crate::skills::placed_block_tracker;
 
 pub(crate) use effects::MiningEffects;
+
+const TRACKED_ORES: &[&str] = &[
+    "ancient_debris",
+    "deepslate_diamond_ore",
+    "diamond_ore",
+    "deepslate_copper_ore",
+    "deepslate_gold_ore",
+    "deepslate_emerald_ore",
+    "copper_ore",
+    "deepslate_lapis_ore",
+    "deepslate_iron_ore",
+    "gold_ore",
+    "nether_gold_ore",
+    "emerald_ore",
+    "iron_ore",
+    "deepslate_redstone_ore",
+    "lapis_ore",
+    "deepslate_coal_ore",
+    "redstone_ore",
+    "coal_ore",
+    "nether_quartz_ore",
+    "gilded_blackstone",
+];
+
+static ORE_STATE_TABLE: OnceLock<OreStateTable> = OnceLock::new();
+
+struct OreStateTable {
+    words: Box<[u64]>,
+}
+
+impl OreStateTable {
+    fn from_state_ids(state_count: usize, state_ids: impl IntoIterator<Item = u16>) -> Self {
+        let mut words = vec![0u64; state_count.div_ceil(u64::BITS as usize)];
+        for state_id in state_ids {
+            let index = usize::from(state_id);
+            if index < state_count {
+                words[index >> 6] |= 1u64 << (index & 63);
+            }
+        }
+        Self {
+            words: words.into_boxed_slice(),
+        }
+    }
+
+    fn build() -> PluginResult<Self> {
+        let state_count = Block::total_state_count() as usize;
+        let mut state_ids = Vec::new();
+        for &ore in TRACKED_ORES {
+            let key = format!("minecraft:{ore}");
+            let block =
+                Block::of(&key).ok_or_else(|| format!("Missing vanilla block definition {key}"))?;
+            state_ids.extend(block.state_ids);
+        }
+        Ok(Self::from_state_ids(state_count, state_ids))
+    }
+
+    #[inline]
+    fn contains(&self, state_id: u16) -> bool {
+        let index = usize::from(state_id);
+        self.words
+            .get(index >> 6)
+            .is_some_and(|word| (word & (1u64 << (index & 63))) != 0)
+    }
+}
+
+/// Returns the list of unnamespaced `# Ores` block IDs tracked for Mining anti-exploit checks.
+pub(crate) const fn tracked_ores() -> &'static [&'static str] {
+    TRACKED_ORES
+}
+
+/// Precomputes the flat block-state bitset for tracked ores.
+pub(crate) fn initialize() -> PluginResult<()> {
+    let table = OreStateTable::build()?;
+    let _ = ORE_STATE_TABLE.set(table);
+    Ok(())
+}
+
+/// Returns whether a block belongs to the tracked `# Ores` list.
+#[inline]
+pub(crate) fn is_tracked_ore(block: &str) -> bool {
+    matches!(
+        placed_block_tracker::block_id(block),
+        "ancient_debris"
+            | "deepslate_diamond_ore"
+            | "diamond_ore"
+            | "deepslate_copper_ore"
+            | "deepslate_gold_ore"
+            | "deepslate_emerald_ore"
+            | "copper_ore"
+            | "deepslate_lapis_ore"
+            | "deepslate_iron_ore"
+            | "gold_ore"
+            | "nether_gold_ore"
+            | "emerald_ore"
+            | "iron_ore"
+            | "deepslate_redstone_ore"
+            | "lapis_ore"
+            | "deepslate_coal_ore"
+            | "redstone_ore"
+            | "coal_ore"
+            | "nether_quartz_ore"
+            | "gilded_blackstone"
+    )
+}
+
+/// Returns whether a block state ID belongs to a tracked `# Ores` block.
+pub(crate) fn is_tracked_ore_state_id(state_id: u16) -> bool {
+    let Some(table) = ORE_STATE_TABLE.get() else {
+        tracing::error!("Mining ore state table is not initialized");
+        return false;
+    };
+    table.contains(state_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracked_ores_match_ores_section_only() {
+        for ore in [
+            "ancient_debris",
+            "minecraft:ancient_debris",
+            "deepslate_diamond_ore",
+            "diamond_ore",
+            "minecraft:diamond_ore",
+            "deepslate_copper_ore",
+            "deepslate_gold_ore",
+            "deepslate_emerald_ore",
+            "copper_ore",
+            "deepslate_lapis_ore",
+            "deepslate_iron_ore",
+            "gold_ore",
+            "nether_gold_ore",
+            "emerald_ore",
+            "iron_ore",
+            "deepslate_redstone_ore",
+            "lapis_ore",
+            "deepslate_coal_ore",
+            "redstone_ore",
+            "coal_ore",
+            "nether_quartz_ore",
+            "gilded_blackstone",
+        ] {
+            assert!(is_tracked_ore(ore), "{ore} should be tracked");
+        }
+
+        for non_ore in [
+            "stone",
+            "minecraft:stone",
+            "deepslate",
+            "obsidian",
+            "amethyst_block",
+            "stone_bricks",
+            "dirt",
+        ] {
+            assert!(!is_tracked_ore(non_ore), "{non_ore} should not be tracked");
+        }
+    }
+
+    #[test]
+    fn ore_state_table_matches_only_recorded_in_bounds_states() {
+        let table = OreStateTable::from_state_ids(130, [0, 63, 64, 129, 130, 500]);
+
+        for expected in [0, 63, 64, 129] {
+            assert!(table.contains(expected), "{expected}");
+        }
+        for unexpected in [1, 62, 65, 128, 130, 191, 500, u16::MAX] {
+            assert!(!table.contains(unexpected), "{unexpected}");
+        }
+    }
+}

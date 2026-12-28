@@ -12,6 +12,7 @@ use crate::abilities::ability_registry::AbilityRegistry;
 use crate::abilities::active_ability_manager;
 use crate::abilities::herbalism::green_terra::is_hoe;
 use crate::skills::axes::is_axe;
+use crate::skills::excavation::is_shovel;
 use crate::vanilla_key;
 
 pub(crate) fn register(context: &Context, ability_registry: Arc<AbilityRegistry>) {
@@ -61,6 +62,7 @@ fn category_for_registry_key(key: &str) -> HeldItemCategory {
         Some("air") => HeldItemCategory::Unarmed,
         Some(id) if is_axe(id) => HeldItemCategory::Axes,
         Some(id) if is_hoe(id) => HeldItemCategory::Herbalism,
+        Some(id) if is_shovel(id) => HeldItemCategory::Excavation,
         Some(
             "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
             | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
@@ -74,6 +76,7 @@ fn ability_for_registry_key(key: &str) -> Option<AbilityId> {
         HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
         HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
         HeldItemCategory::Herbalism => Some(AbilityId::GreenTerra),
+        HeldItemCategory::Excavation => Some(AbilityId::GigaDrillBreaker),
         HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
         HeldItemCategory::Other => None,
     }
@@ -84,6 +87,7 @@ pub(crate) enum HeldItemCategory {
     Mining,
     Axes,
     Herbalism,
+    Excavation,
     Unarmed,
     Other,
 }
@@ -101,6 +105,7 @@ impl HeldItem {
             HeldItemCategory::Mining => Some(AbilityId::SuperBreaker),
             HeldItemCategory::Axes => Some(AbilityId::TreeFeller),
             HeldItemCategory::Herbalism => Some(AbilityId::GreenTerra),
+            HeldItemCategory::Excavation => Some(AbilityId::GigaDrillBreaker),
             HeldItemCategory::Unarmed => Some(AbilityId::Berserk),
             HeldItemCategory::Other => None,
         }
@@ -175,6 +180,25 @@ mod tests {
         }
 
         let custom = HeldItem::from_registry_key("custom:diamond_hoe".into());
+        assert_eq!(custom.ability_id(), None);
+    }
+
+    #[test]
+    fn maps_all_vanilla_shovels_to_giga_drill_breaker() {
+        for key in [
+            "minecraft:wooden_shovel",
+            "minecraft:stone_shovel",
+            "minecraft:copper_shovel",
+            "minecraft:iron_shovel",
+            "minecraft:golden_shovel",
+            "minecraft:diamond_shovel",
+            "minecraft:netherite_shovel",
+        ] {
+            let held = HeldItem::from_registry_key(key.into());
+            assert_eq!(held.ability_id(), Some(AbilityId::GigaDrillBreaker));
+        }
+
+        let custom = HeldItem::from_registry_key("custom:diamond_shovel".into());
         assert_eq!(custom.ability_id(), None);
     }
 

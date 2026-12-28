@@ -1,0 +1,20 @@
+# Excavation experience awarded per block when broken with a shovel.
+# Unlisted blocks and zero values give no experience.
+# Vanilla block IDs may omit the minecraft: namespace.
+
+muddy_mangrove_roots = 90
+mud = 80
+rooted_dirt = 60
+clay = 40
+coarse_dirt = 40
+dirt = 40
+grass_block = 40
+gravel = 40
+mycelium = 40
+podzol = 40
+red_sand = 40
+sand = 40
+snow_block = 40
+soul_sand = 40
+soul_soil = 40
+snow = 20

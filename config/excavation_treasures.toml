@@ -1,0 +1,272 @@
+# Giga Drill Breaker multipliers while the active ability is running.
+[giga_drill_breaker]
+# Multiplier applied to Archaeology treasure drop chances. At least 1.0.
+treasure_chance_multiplier = 3.0
+# Multiplier applied to Excavation block break XP (treasure bonus XP is unaffected). At least 1.0.
+xp_multiplier = 3.0
+
+# Archaeology / Treasure Hunt drop table.
+# Each matching entry at or below the player's Excavation level is rolled independently when
+# breaking a natural listed block with a vanilla shovel.
+#
+# Fields:
+# - item: Minecraft item key (e.g. "minecraft:diamond").
+# - amount: Stack size dropped (1..=64, default 1).
+# - level: Minimum Excavation level required (at least 1, default 1).
+# - chance: Drop probability from 0.0 to 1.0 (e.g. 0.05 = 5%).
+# - xp: Bonus Excavation XP granted when this treasure drops (default 0).
+# - blocks: Vanilla block IDs that can drop this treasure (minecraft: prefix optional).
+
+[[treasures]]
+item = "minecraft:string"
+amount = 1
+level = 1
+chance = 0.05
+xp = 20
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:glowstone_dust"
+amount = 1
+level = 3
+chance = 0.05
+xp = 80
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:gunpowder"
+amount = 1
+level = 10
+chance = 0.05
+xp = 30
+blocks = ["gravel"]
+
+[[treasures]]
+item = "minecraft:slime_ball"
+amount = 1
+level = 15
+chance = 0.05
+xp = 100
+blocks = ["clay", "mud", "muddy_mangrove_roots"]
+
+[[treasures]]
+item = "minecraft:bone"
+amount = 1
+level = 18
+chance = 0.05
+xp = 30
+blocks = ["gravel", "soul_sand", "soul_soil"]
+
+[[treasures]]
+item = "minecraft:egg"
+amount = 1
+level = 25
+chance = 0.01
+xp = 100
+blocks = ["grass_block"]
+
+[[treasures]]
+item = "minecraft:apple"
+amount = 1
+level = 25
+chance = 0.01
+xp = 100
+blocks = ["grass_block"]
+
+[[treasures]]
+item = "minecraft:music_disc_13"
+amount = 1
+level = 25
+chance = 0.0005
+xp = 3000
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:music_disc_cat"
+amount = 1
+level = 25
+chance = 0.0005
+xp = 3000
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:name_tag"
+amount = 1
+level = 25
+chance = 0.0005
+xp = 3000
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:cocoa_beans"
+amount = 1
+level = 35
+chance = 0.0133
+xp = 100
+blocks = [
+    "dirt",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:diamond"
+amount = 1
+level = 35
+chance = 0.0013
+xp = 1000
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "soul_sand",
+    "soul_soil",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:red_mushroom"
+amount = 1
+level = 50
+chance = 0.005
+xp = 80
+blocks = ["dirt", "grass_block", "podzol", "mycelium"]
+
+[[treasures]]
+item = "minecraft:brown_mushroom"
+amount = 1
+level = 50
+chance = 0.005
+xp = 80
+blocks = ["dirt", "grass_block", "podzol", "mycelium"]
+
+[[treasures]]
+item = "minecraft:clock"
+amount = 1
+level = 50
+chance = 0.001
+xp = 100
+blocks = ["clay"]
+
+[[treasures]]
+item = "minecraft:bucket"
+amount = 1
+level = 50
+chance = 0.001
+xp = 100
+blocks = ["clay"]
+
+[[treasures]]
+item = "minecraft:cobweb"
+amount = 1
+level = 75
+chance = 0.005
+xp = 150
+blocks = ["clay"]
+
+[[treasures]]
+item = "minecraft:cake"
+amount = 1
+level = 75
+chance = 0.0005
+xp = 3000
+blocks = [
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "mud",
+    "muddy_mangrove_roots",
+]
+
+[[treasures]]
+item = "minecraft:quartz"
+amount = 1
+level = 85
+chance = 0.005
+xp = 100
+blocks = ["soul_sand", "soul_soil"]
+
+[[treasures]]
+item = "minecraft:heart_of_the_sea"
+amount = 1
+level = 85
+chance = 0.0002
+xp = 5000
+blocks = ["sand", "red_sand", "gravel", "clay"]

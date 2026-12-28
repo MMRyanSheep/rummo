@@ -8,7 +8,7 @@
 | `/rummo help` | 列出你可以使用的指令 |
 | `/<技能>` | 查看自己对应技能的详细面板（等级、经验、子技能与实时数值） |
 
-可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/salvage`、`/smelting`。
+可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/salvage`、`/smelting`。
 
 ## 管理员指令
 
@@ -28,6 +28,7 @@
 | `mining` | 挖矿 |
 | `woodcutting` | 伐木 |
 | `herbalism` | 草药学 |
+| `excavation` | 挖掘 |
 | `axes` | 斧技 |
 | `swords` | 剑术 |
 | `maces` | 重锤 |

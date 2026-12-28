@@ -257,7 +257,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Acrobatics
             | SkillType::Woodcutting
             | SkillType::Herbalism
-            | SkillType::Alchemy => {}
+            | SkillType::Alchemy
+            | SkillType::Excavation => {}
         }
 
         if data.damage != original_damage

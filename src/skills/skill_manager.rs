@@ -26,10 +26,11 @@ pub enum SkillType {
     Woodcutting = 8,
     Herbalism = 9,
     Alchemy = 10,
+    Excavation = 11,
 }
 
 impl SkillType {
-    pub(crate) const COUNT: usize = 11;
+    pub(crate) const COUNT: usize = 12;
     pub(crate) const ALL: [Self; Self::COUNT] = [
         Self::Mining,
         Self::Axes,
@@ -42,6 +43,7 @@ impl SkillType {
         Self::Woodcutting,
         Self::Herbalism,
         Self::Alchemy,
+        Self::Excavation,
     ];
 
     #[inline]
@@ -67,6 +69,7 @@ impl SkillType {
             Self::Woodcutting => "woodcutting",
             Self::Herbalism => "herbalism",
             Self::Alchemy => "alchemy",
+            Self::Excavation => "excavation",
         }
     }
 
@@ -83,6 +86,7 @@ impl SkillType {
             "woodcutting" => Some(Self::Woodcutting),
             "herbalism" => Some(Self::Herbalism),
             "alchemy" => Some(Self::Alchemy),
+            "excavation" => Some(Self::Excavation),
             _ => None,
         }
     }
@@ -100,6 +104,7 @@ impl SkillType {
             Self::Woodcutting => "skill.woodcutting",
             Self::Herbalism => "skill.herbalism",
             Self::Alchemy => "skill.alchemy",
+            Self::Excavation => "skill.excavation",
         }
     }
 }
@@ -557,6 +562,12 @@ mod tests {
         );
         assert_eq!(SkillType::Alchemy.id(), "alchemy");
         assert_eq!(SkillType::Alchemy.name_key(), "skill.alchemy");
+        assert_eq!(
+            SkillType::from_id(SkillType::Excavation.id()),
+            Some(SkillType::Excavation)
+        );
+        assert_eq!(SkillType::Excavation.id(), "excavation");
+        assert_eq!(SkillType::Excavation.name_key(), "skill.excavation");
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 2005).unwrap();

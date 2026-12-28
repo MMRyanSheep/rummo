@@ -2,22 +2,35 @@ use std::sync::Arc;
 
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{BlockDropItemEvent, EventHandler, EventPriority, EventRef};
+use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Context, ItemStack, Server};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::enchantments::auto_smelt;
+use crate::i18n;
 use crate::skills::axes::is_axe;
+use crate::skills::excavation::{self, treasures::ExcavationTreasureIndex};
 use crate::skills::herbalism::{self, config::HerbalismConfig};
-use crate::skills::mining::drop_multiplier_service::{self, DropMultiplier};
-use crate::skills::mining::placed_ore_tracker;
+use crate::skills::mining::{
+    self,
+    drop_multiplier_service::{self, DropMultiplier},
+};
+use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, herbalism_config: Arc<HerbalismConfig>) {
+pub(crate) fn register(
+    context: &Context,
+    herbalism_config: Arc<HerbalismConfig>,
+    excavation_treasures: Arc<ExcavationTreasureIndex>,
+) {
     context.register_event_handler(
-        BlockDropItems { herbalism_config },
+        BlockDropItems {
+            herbalism_config,
+            excavation_treasures,
+        },
         EventPriority::Highest,
         true,
     );
@@ -25,13 +38,14 @@ pub(crate) fn register(context: &Context, herbalism_config: Arc<HerbalismConfig>
 
 struct BlockDropItems {
     herbalism_config: Arc<HerbalismConfig>,
+    excavation_treasures: Arc<ExcavationTreasureIndex>,
 }
 
 // FIXME(pumpkin-upstream): Upstream Pumpkin's `BlockDropItemEvent` is not fully
 // implemented yet, so every feature driven by this handler (survival-mode Tree Feller,
-// Mining double/triple ore drops, Herbalism block-break double/triple drops, and
-// Green Thumb crop auto-replanting) does not take effect in-game until upstream
-// finishes `BlockDropItemEvent`.
+// Mining double/triple ore drops, Herbalism block-break double/triple drops, Green Thumb
+// crop auto-replanting, and Excavation Archaeology treasure drops) does not take effect
+// in-game until upstream finishes `BlockDropItemEvent`.
 impl EventHandler<BlockDropItemEvent> for BlockDropItems {
     async fn handle(&self, server: Server, event: EventRef<'_, BlockDropItemEvent>) {
         let Ok(mut data) = event.get() else {
@@ -83,7 +97,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         // FIXME(pumpkin-upstream): Mining double/triple ore drops and Auto-Smelt ore
         // smelting rely on `BlockDropItemEvent`, which is unfinished upstream, so they do
         // not take effect in-game yet.
-        if placed_ore_tracker::is_tracked_ore_state_id(state_id) {
+        if mining::is_tracked_ore_state_id(state_id) {
             for stack in &data.items {
                 if is_container_item(&stack.get_registry_key().await) {
                     return;
@@ -92,11 +106,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             let mut modified = false;
             // Only natural ores qualify for Mining double/triple drops: ores a player
             // recently placed are refused, but still qualify for Auto-Smelt below.
-            if placed_ore_tracker::can_multiply_drops_by_state_id(
-                &data.target_world,
-                state_id,
-                data.block_pos,
-            ) {
+            if !placed_block_tracker::take_recent_placement(&data.target_world, data.block_pos) {
                 match drop_multiplier_service::roll(player) {
                     Ok(multiplier) if multiplier != DropMultiplier::Normal => {
                         multiply_stacks(&mut data.items, multiplier).await;
@@ -116,6 +126,73 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             }
             if modified && let Err(error) = event.set(data) {
                 tracing::error!(%error, "Failed to apply ore block drops");
+            }
+            return;
+        }
+
+        // FIXME(pumpkin-upstream): Excavation Archaeology / Treasure Hunt drops rely on
+        // `BlockDropItemEvent`, which is unfinished upstream, so treasures do not drop
+        // in-game yet.
+        if self.excavation_treasures.is_excavation_state_id(state_id) {
+            if placed_block_tracker::take_recent_placement(&data.target_world, data.block_pos) {
+                return;
+            }
+            for stack in &data.items {
+                if is_container_item(&stack.get_registry_key().await) {
+                    return;
+                }
+            }
+            let Some(hand) = player.get_item_in_hand(Hand::Right) else {
+                return;
+            };
+            if !excavation::is_shovel(&hand.get_registry_key().await) {
+                return;
+            }
+            let player_id = player_uuid(player);
+            let level = match SkillManager::get_level_by_uuid(player_id, SkillType::Excavation) {
+                Ok(level) => level,
+                Err(error) => {
+                    tracing::error!(%error, "Failed to read excavation level for block drops");
+                    return;
+                }
+            };
+            let giga_drill_breaker =
+                active_ability_manager::is_active(player_id, AbilityId::GigaDrillBreaker);
+            let rolled =
+                self.excavation_treasures
+                    .roll_for_state_id(state_id, level, giga_drill_breaker);
+            if rolled.is_empty() {
+                return;
+            }
+            let mut bonus_xp = 0u32;
+            for treasure in &rolled {
+                data.items
+                    .push(ItemStack::new(treasure.item, treasure.amount));
+                bonus_xp = bonus_xp.saturating_add(treasure.xp);
+            }
+            let player_uuid_raw = player.get_id();
+            let player_entity_id = player.as_entity().get_id();
+            if let Err(error) = event.set(data) {
+                tracing::error!(%error, "Failed to apply excavation treasure drops");
+                return;
+            }
+            if let Some(online) = server.get_player_by_uuid(player_uuid_raw)
+                && online.as_entity().get_id() == player_entity_id
+            {
+                if bonus_xp > 0
+                    && let Err(error) = SkillManager::add_exp_with_uuid(
+                        &online,
+                        player_id,
+                        SkillType::Excavation,
+                        bonus_xp,
+                    )
+                {
+                    tracing::error!(%error, "Failed to add excavation treasure experience");
+                }
+                let messages = i18n::for_player(&online);
+                online.show_actionbar(TextComponent::text(
+                    messages.text("excavation.treasure_found"),
+                ));
             }
             return;
         }

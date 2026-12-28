@@ -11,6 +11,9 @@ use super::ability_lifecycle_service::AbilityLifecycleService;
 use super::ability_manager::AbilityId;
 use super::ability_registry::AbilityRegistry;
 use super::cooldown_manager::CooldownManager;
+use super::excavation::giga_drill_breaker::{
+    self, activate_giga_drill_breaker, deactivate_giga_drill_breaker,
+};
 use super::herbalism::green_terra::{activate_green_terra, deactivate_green_terra};
 use super::mining::super_breaker::{self, activate_super_breaker, deactivate_super_breaker};
 use super::unarmed::berserk::{self, activate_berserk, deactivate_berserk};
@@ -276,8 +279,10 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
         }
     };
 
-    if matches!(ability_id, AbilityId::SuperBreaker | AbilityId::Berserk)
-        && player.as_entity().as_living().is_none()
+    if matches!(
+        ability_id,
+        AbilityId::SuperBreaker | AbilityId::Berserk | AbilityId::GigaDrillBreaker
+    ) && player.as_entity().as_living().is_none()
     {
         return;
     }
@@ -346,6 +351,7 @@ pub(crate) fn on_player_leave_uuid(player: &Player, player_id: u128) {
             match ability_id {
                 AbilityId::SuperBreaker => super_breaker::remove_speed_modifier(player),
                 AbilityId::Berserk => berserk::remove_speed_modifier(player),
+                AbilityId::GigaDrillBreaker => giga_drill_breaker::remove_speed_modifier(player),
                 AbilityId::TreeFeller | AbilityId::GreenTerra => {}
             }
         }
@@ -367,6 +373,7 @@ fn apply_ability(player: &Player, ability_id: AbilityId) -> bool {
         AbilityId::Berserk => activate_berserk(player),
         AbilityId::TreeFeller => activate_tree_feller(player),
         AbilityId::GreenTerra => activate_green_terra(player),
+        AbilityId::GigaDrillBreaker => activate_giga_drill_breaker(player),
     }
 }
 
@@ -376,6 +383,7 @@ fn deactivate_ability(player: &Player, ability_id: AbilityId) {
         AbilityId::Berserk => deactivate_berserk(player),
         AbilityId::TreeFeller => deactivate_tree_feller(player),
         AbilityId::GreenTerra => deactivate_green_terra(player),
+        AbilityId::GigaDrillBreaker => deactivate_giga_drill_breaker(player),
     }
 }
 

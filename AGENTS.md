@@ -16,12 +16,3 @@ cargo build-plugin
 ```
 
 Leave in-game verification to the maintainer and report what needs testing in-game.
-
-## Hard Rules
-
-- **Protected scope (ask first):** Do not modify `server/`, git-ignored files, `Cargo.lock`, dependencies, toolchain, or rename public items / reorganize modules.
-- **Persistence contract:** Never change the `skills.redb` schema, key layout, or existing `SkillType` IDs without a migration and maintainer approval.
-- **Configs:** Load via `crate::config::load` with validation (invalid files are backed up and replaced with bundled defaults). Any new key in an existing config must have a default (`#[serde(default)]` or merge) so existing servers are not reset.
-- **Localization:** Player-facing text lives in `config/lang/*.toml` via `crate::i18n`; logs, errors, and code comments are English.
-- **Lifecycle:** Clear any new `static` state in `on_unload` if it must not survive reload.
-- **Host APIs:** Check signatures against the `pumpkin-plugin-api` version in `Cargo.lock`, never Pumpkin's `main` branch.

@@ -12,6 +12,7 @@ forging = "锻造"
 acrobatics = "杂技"
 woodcutting = "伐木"
 herbalism = "草药学"
+excavation = "挖掘"
 alchemy = "炼金"
 salvage = "拆解"
 smelting = "冶炼"
@@ -45,6 +46,7 @@ ability_toggle = "切换模式"
 mining = "挖掘石头和矿物"
 woodcutting = "砍伐树木"
 herbalism = "采集植物与成熟作物"
+excavation = "使用铲子挖掘泥土、沙砾等方块"
 axes = "使用斧头攻击"
 swords = "使用剑攻击"
 maces = "使用重锤攻击"
@@ -90,6 +92,13 @@ description = "背包同时携带红棕蘑菇时，潜行右键泥土或草方�
 [skill_panel.sub_skill.hylian_luck]
 name = "海拉鲁的幸运"
 description = "手持剑破坏草丛、树苗、花卉等植物时有概率获得额外战利品。"
+
+[skill_panel.sub_skill.giga_drill_breaker]
+description = "手持铲子右键空气激活，大幅提升挖掘速度，并提高方块挖掘经验与考古宝藏掉落概率。"
+
+[skill_panel.sub_skill.archaeology]
+name = "考古学"
+description = "手持铲子挖掘泥土、沙子、砂砾、黏土等天然方块时，按等级解锁并有概率挖出隐藏宝藏与额外经验。"
 
 [skill_panel.sub_skill.critical_hits]
 name = "暴击"
@@ -231,11 +240,19 @@ green_thumb_crop_chance = "绿拇指自动补种概率"
 green_thumb_block_chance = "绿拇指方块转化概率"
 shroom_thumb_chance = "菌丝培育概率"
 hylian_luck_chance = "海拉鲁的幸运概率"
+excavation_treasures = "已解锁宝藏"
+excavation_treasures_value = "{unlocked} / {total}"
+excavation_treasures_next_value = "{unlocked} / {total}（下个解锁：Lv.{level}）"
+giga_drill_breaker_bonuses = "超级钻头加成"
+giga_drill_breaker_bonuses_value = "{treasure}倍 宝藏概率 / {xp}倍 方块经验"
 
 [herbalism]
 green_thumb_failed = "绿拇指方块转化失败"
 shroom_thumb_failed = "菌丝培育失败"
 hylian_luck_found = "海拉鲁的幸运触发！发现了额外战利品"
+
+[excavation]
+treasure_found = "考古发现！你挖掘到了隐藏宝藏"
 
 [forging]
 window_title = "锻造"
@@ -282,6 +299,11 @@ expired = "伐木者技能已结束"
 name = "大地绿意"
 activated = "已激活大地绿意"
 expired = "大地绿意技能已结束"
+
+[ability.giga_drill_breaker]
+name = "超级钻头"
+activated = "已激活超级钻头"
+expired = "超级钻头技能已结束"
 
 [command]
 info = "作者 {authors}  |  版本 {version}"

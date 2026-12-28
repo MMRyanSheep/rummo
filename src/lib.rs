@@ -29,10 +29,12 @@ use events::{
 };
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
+use skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
 use skills::herbalism::config::HerbalismConfig;
 use skills::maces::config::MacesConfig;
-use skills::mining::{MiningEffects, placed_ore_tracker};
+use skills::mining::MiningEffects;
+use skills::placed_block_tracker;
 use skills::salvage::{SalvageConfig, SalvageSessions, SalvageWindowTemplate};
 use skills::skill_manager::{ChildSkillType, SkillManager, SkillType, player_uuid};
 use skills::smelting::{config::SmeltingConfig, furnace_tracker};
@@ -73,9 +75,24 @@ impl Plugin for Rummo {
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = Arc::new(AbilityRegistry::load(&directory.join("abilities.toml"))?);
         tree_feller::initialize()?;
-        placed_ore_tracker::initialize()?;
+        skills::mining::initialize()?;
         skills::herbalism::initialize(&block_experience_config)?;
         let herbalism_config = Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml"))?);
+        let excavation_config = Arc::new(ExcavationConfig::load(
+            &directory.join("excavation_treasures.toml"),
+        )?);
+        let excavation_treasures = Arc::new(ExcavationTreasureIndex::build(
+            excavation_config.clone(),
+            &block_experience_config,
+        ));
+        placed_block_tracker::initialize(
+            skills::mining::tracked_ores()
+                .iter()
+                .copied()
+                .chain(block_experience_config.iter_excavation().map(|(id, _)| id))
+                .chain(excavation_config.referenced_blocks())
+                .map(str::to_owned),
+        );
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
@@ -90,6 +107,7 @@ impl Plugin for Rummo {
         let panel_context = SkillPanelContext {
             mining_effects: mining_effects.clone(),
             herbalism_config: herbalism_config.clone(),
+            excavation_config: excavation_config.clone(),
             swords_config,
             maces_config,
             spears_config,
@@ -132,6 +150,7 @@ impl Plugin for Rummo {
             &context,
             block_experience_config.clone(),
             herbalism_config.clone(),
+            excavation_config,
         );
         player_harvest_block_event::register(
             &context,
@@ -143,7 +162,7 @@ impl Plugin for Rummo {
         entity_damage_event::register(&context);
         // FIXME(pumpkin-upstream): Upstream `BlockDropItemEvent` is unfinished, so
         // features driven by this handler do not take effect in-game yet.
-        block_drop_item_event::register(&context, herbalism_config.clone());
+        block_drop_item_event::register(&context, herbalism_config.clone(), excavation_treasures);
         right_click_air_event::register(&context, ability_registry);
         right_click_block_event::register(
             &context,
@@ -168,7 +187,7 @@ impl Plugin for Rummo {
         furnace_extract_event::register(&context);
         player_exp_change_event::register(&context, smelting_config);
         CooldownManager::schedule_cleanup();
-        placed_ore_tracker::schedule_cleanup();
+        placed_block_tracker::schedule_cleanup();
         stand_tracker::schedule_cleanup();
         furnace_tracker::schedule_cleanup();
         bossbar_scheduler::register(&context, &boss_bars);
@@ -183,7 +202,7 @@ impl Plugin for Rummo {
         rupture_manager::clear();
         player_index::clear();
         tree_feller::clear();
-        placed_ore_tracker::clear();
+        placed_block_tracker::clear();
         stand_tracker::clear();
         furnace_tracker::clear();
         skills::herbalism::clear();
@@ -267,6 +286,7 @@ mod tests {
             (SkillType::Woodcutting, "woodcutting"),
             (SkillType::Herbalism, "herbalism"),
             (SkillType::Alchemy, "alchemy"),
+            (SkillType::Excavation, "excavation"),
         ];
         for (skill, expected_id) in persisted {
             assert_eq!(skill.id(), expected_id);

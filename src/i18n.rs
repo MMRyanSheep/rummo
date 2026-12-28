@@ -416,6 +416,7 @@ mod tests {
             SkillType::Acrobatics.name_key(),
             SkillType::Woodcutting.name_key(),
             SkillType::Herbalism.name_key(),
+            SkillType::Excavation.name_key(),
             SkillType::Alchemy.name_key(),
             ChildSkillType::Salvage.name_key(),
             ChildSkillType::Smelting.name_key(),
@@ -435,9 +436,11 @@ mod tests {
             AbilityId::Berserk.name_key(),
             AbilityId::TreeFeller.name_key(),
             AbilityId::GreenTerra.name_key(),
+            AbilityId::GigaDrillBreaker.name_key(),
             "herbalism.green_thumb_failed",
             "herbalism.shroom_thumb_failed",
             "herbalism.hylian_luck_found",
+            "excavation.treasure_found",
         ] {
             assert!(english.contains_key(key), "{key}");
         }
