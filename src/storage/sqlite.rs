@@ -56,7 +56,8 @@ impl SkillDatabase {
         Ok(skills)
     }
 
-    /// Commits rows without `fsync` to avoid stalling server ticks during periodic autosave.
+    /// Commits rows to redb's in-memory write buffer only: they survive a clean close, but a crash
+    /// loses them unless a later [`Self::commit_durable`] succeeds.
     pub(super) fn commit(&self, rows: &[FlushRow]) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
@@ -65,7 +66,7 @@ impl SkillDatabase {
             .map_err(|error| format!("Cannot save {}: {error}", self.path.display()))
     }
 
-    /// Durably commits remaining rows and flushes earlier non-durable commits to disk on shutdown.
+    /// Commits rows, which may be empty, and persists them with all earlier non-durable commits.
     pub(super) fn commit_durable(&self, rows: &[FlushRow]) -> Result<()> {
         self.write_rows(rows, Durability::Immediate)
             .map_err(|error| format!("Cannot save {}: {error}", self.path.display()))

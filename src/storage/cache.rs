@@ -101,14 +101,25 @@ impl SkillCache {
         (previous, progress)
     }
 
-    pub(super) fn begin_flush(&mut self) -> Option<FlushBatch> {
-        if self.flushing || self.pending.is_empty() {
+    /// Players with unflushed progress, in redb key order so consecutive batches touch nearby pages.
+    pub(super) fn dirty_players(&self) -> Vec<u128> {
+        let mut players: Vec<u128> = self.pending.keys().copied().collect();
+        players.sort_unstable();
+        players
+    }
+
+    /// Moves the dirty rows of `players` in flight, or returns `None` while another flush is running.
+    pub(super) fn begin_flush(&mut self, players: &[u128]) -> Option<FlushBatch> {
+        if self.flushing {
             return None;
         }
         self.flushing = true;
-        let pending = mem::take(&mut self.pending);
-        let batch = self.build_sorted_batch(&pending);
-        self.in_flight = pending;
+        let in_flight = players
+            .iter()
+            .filter_map(|uuid| self.pending.remove_entry(uuid))
+            .collect();
+        let batch = self.build_sorted_batch(&in_flight);
+        self.in_flight = in_flight;
         Some(batch)
     }
 
@@ -188,20 +199,43 @@ mod tests {
         cache.mark_online(1);
         cache.finish_load(1, [Progress::default(); SkillType::COUNT]);
         cache.update_loaded(key, |_| first);
-        let _batch = cache.begin_flush().unwrap();
-        assert!(cache.begin_flush().is_none());
+        let _batch = cache.begin_flush(&[1]).unwrap();
+        assert!(cache.begin_flush(&[1]).is_none());
         cache.finish_flush(false);
-        let retry = cache.begin_flush().unwrap();
+        let retry = cache.begin_flush(&[1]).unwrap();
         assert_eq!(pending_progress(&retry, key), Some(first));
 
         cache.update_loaded(key, |_| newer);
         cache.finish_flush(false);
-        let retry = cache.begin_flush().unwrap();
+        let retry = cache.begin_flush(&[1]).unwrap();
         assert_eq!(pending_progress(&retry, key), Some(newer));
 
         cache.update_loaded(key, |_| first);
         cache.finish_flush(true);
         assert_eq!(pending_progress(&cache.take_pending(), key), Some(first));
+    }
+
+    #[test]
+    fn flushes_only_the_requested_players() {
+        let mut cache = SkillCache::default();
+        let progress = Progress {
+            level: 3,
+            experience: 1,
+        };
+        for uuid in [3, 1, 2] {
+            cache.mark_online(uuid);
+            cache.finish_load(uuid, [Progress::default(); SkillType::COUNT]);
+            cache.update_loaded((uuid, SkillType::Mining), |_| progress);
+        }
+        assert_eq!(cache.dirty_players(), [1, 2, 3]);
+
+        let batch = cache.begin_flush(&[1, 2]).unwrap();
+        assert_eq!(batch.iter().map(|row| row.0).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(cache.dirty_players(), [3]);
+
+        // A failed batch rejoins the players that were never attempted.
+        cache.finish_flush(false);
+        assert_eq!(cache.dirty_players(), [1, 2, 3]);
     }
 
     #[test]
@@ -230,11 +264,11 @@ mod tests {
         cache.mark_offline(1);
         assert!(cache.is_loaded(1));
 
-        let _batch = cache.begin_flush().unwrap();
+        let _batch = cache.begin_flush(&[1]).unwrap();
         cache.finish_flush(false);
         assert!(cache.is_loaded(1));
 
-        let retry = cache.begin_flush().unwrap();
+        let retry = cache.begin_flush(&[1]).unwrap();
         assert_eq!(pending_progress(&retry, key), Some(progress));
         cache.finish_flush(true);
         assert!(!cache.is_loaded(1));
@@ -253,14 +287,14 @@ mod tests {
         cache.finish_load(1, [Progress::default(); SkillType::COUNT]);
         cache.update_loaded(key, |_| progress);
 
-        let _batch = cache.begin_flush().unwrap();
+        let _batch = cache.begin_flush(&[1]).unwrap();
         cache.mark_offline(1);
         assert!(cache.is_loaded(1));
 
         cache.finish_flush(false);
         assert!(cache.is_loaded(1));
 
-        let _retry = cache.begin_flush().unwrap();
+        let _retry = cache.begin_flush(&[1]).unwrap();
         cache.finish_flush(true);
         assert!(!cache.is_loaded(1));
     }
@@ -282,7 +316,7 @@ mod tests {
         cache.finish_load(1, [Progress::default(); SkillType::COUNT]);
         cache.update_loaded(key, |_| first);
 
-        let _first_batch = cache.begin_flush().unwrap();
+        let _first_batch = cache.begin_flush(&[1]).unwrap();
         cache.update_loaded(key, |_| second);
         cache.mark_offline(1);
         assert!(cache.is_loaded(1));
@@ -291,7 +325,7 @@ mod tests {
         assert!(cache.is_loaded(1));
         assert_eq!(cache.progress_if_loaded(key), Some(second));
 
-        let second_batch = cache.begin_flush().unwrap();
+        let second_batch = cache.begin_flush(&[1]).unwrap();
         assert_eq!(pending_progress(&second_batch, key), Some(second));
         cache.finish_flush(true);
         assert!(!cache.is_loaded(1));
@@ -311,7 +345,7 @@ mod tests {
         cache.update_loaded(key, |_| progress);
         cache.mark_offline(1);
 
-        let _batch = cache.begin_flush().unwrap();
+        let _batch = cache.begin_flush(&[1]).unwrap();
         assert!(cache.mark_online(1));
         cache.finish_flush(true);
 
@@ -354,7 +388,7 @@ mod tests {
             (saved, updated)
         );
         assert!(cache.is_loaded(1));
-        let _batch = cache.begin_flush().unwrap();
+        let _batch = cache.begin_flush(&[1]).unwrap();
         cache.finish_flush(true);
         assert!(!cache.is_loaded(1));
     }

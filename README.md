@@ -42,7 +42,7 @@ See the [Wiki](https://mmryansheep.github.io/rummo/) for gameplay guides, skill 
 - **Gameplay Depth**: Classic MMO-style skill progression, passive effects, and active abilities designed to fit vanilla Minecraft survival.
 - **Configurability**: Tune experience curves, skill effects, ability cooldowns and durations, boss bar styling, and translations through TOML files.
 - **Localization**: Automatic per-player client language selection with bundled `en_us` and `zh_cn` translations and extensible `lang/*.toml` files.
-- **Reliability**: Embedded `redb` storage (`skills.redb`) with automatic periodic saves and a final flush on plugin unload.
+- **Reliability**: Embedded `redb` storage (`skills.redb`) with batched autosaves every minute, a durable sync about every five minutes, and a final flush on plugin unload.
 
 ## Features
 

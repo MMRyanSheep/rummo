@@ -1,11 +1,12 @@
 mod cache;
 mod sqlite;
 
+use std::mem;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use pumpkin_plugin_api::Result;
-use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
+use pumpkin_plugin_api::scheduler::{cancel_task, schedule_delayed_task, schedule_repeating_task};
 
 use crate::skills::skill_manager::SkillType;
 
@@ -14,6 +15,10 @@ use self::sqlite::SkillDatabase;
 
 // Coalesce high-concurrency dirty updates over 60 seconds; shutdown performs a durable flush.
 const FLUSH_INTERVAL_TICKS: u64 = 20 * 60;
+// Spread each autosave over consecutive ticks so one batch cannot stall queued plugin events.
+const PLAYERS_PER_BATCH: usize = 32;
+// Fsync only every fifth autosave, bounding what a crash can lose to about five minutes.
+const AUTOSAVES_PER_SYNC: u32 = 5;
 
 pub(crate) type SkillKey = (u128, SkillType);
 pub(super) type PlayerSkills = [Progress; SkillType::COUNT];
@@ -35,10 +40,21 @@ impl Default for Progress {
     }
 }
 
+#[derive(Default)]
+struct Autosave {
+    repeating_task: Option<u32>,
+    batch_task: Option<u32>,
+    /// Dirty players the current autosave has yet to write.
+    queue: Vec<u128>,
+    autosaves_since_sync: u32,
+    /// Whether redb holds commits that a crash would lose.
+    unsynced: bool,
+}
+
 pub(crate) struct SkillStorage {
     database: SkillDatabase,
     cache: Mutex<SkillCache>,
-    autosave_task: Mutex<Option<u32>>,
+    autosave: Mutex<Autosave>,
 }
 
 impl SkillStorage {
@@ -47,7 +63,7 @@ impl SkillStorage {
         Ok(Self {
             database,
             cache: Mutex::new(SkillCache::default()),
-            autosave_task: Mutex::new(None),
+            autosave: Mutex::new(Autosave::default()),
         })
     }
 
@@ -123,50 +139,125 @@ impl SkillStorage {
             schedule_repeating_task(FLUSH_INTERVAL_TICKS, FLUSH_INTERVAL_TICKS, move |_| {
                 let storage = storage.clone();
                 async move {
-                    if let Some(storage) = storage.upgrade()
-                        && let Err(error) = storage.flush_pending()
-                    {
-                        tracing::error!("Failed to save skill experience: {error}");
+                    if let Some(storage) = storage.upgrade() {
+                        storage.begin_autosave();
+                        storage.run_autosave_batch();
                     }
                 }
             });
-        let previous = self
-            .autosave_task
-            .lock()
-            .expect("skill autosave task lock")
-            .replace(task_id);
+        let previous = self.lock_autosave().repeating_task.replace(task_id);
         if let Some(previous) = previous {
             cancel_task(previous);
         }
     }
 
-    pub(crate) fn flush_pending(&self) -> Result<()> {
-        let batch = self.cache.lock().expect("skill cache lock").begin_flush();
+    fn run_autosave_batch(self: &Arc<Self>) {
+        match self.flush_next_batch() {
+            Ok(true) => self.schedule_next_batch(),
+            Ok(false) => {}
+            Err(error) => tracing::error!("Failed to save skill experience: {error}"),
+        }
+    }
+
+    fn schedule_next_batch(self: &Arc<Self>) {
+        let storage = Arc::downgrade(self);
+        let task_id = schedule_delayed_task(1, move |_| async move {
+            if let Some(storage) = storage.upgrade() {
+                storage.lock_autosave().batch_task = None;
+                storage.run_autosave_batch();
+            }
+        });
+        let previous = self.lock_autosave().batch_task.replace(task_id);
+        if let Some(previous) = previous {
+            cancel_task(previous);
+        }
+    }
+
+    /// Queues the currently dirty players. Players dirtied later wait for the next autosave, so
+    /// constant activity cannot keep one autosave running forever.
+    fn begin_autosave(&self) {
+        let queue = self.cache.lock().expect("skill cache lock").dirty_players();
+        let mut autosave = self.lock_autosave();
+        // Anything an unfinished autosave left behind is still dirty and therefore queued again.
+        autosave.queue = queue;
+        autosave.autosaves_since_sync = autosave.autosaves_since_sync.saturating_add(1);
+    }
+
+    /// Writes the next queued players and reports whether more remain.
+    fn flush_next_batch(&self) -> Result<bool> {
+        let (players, more, sync) = {
+            let mut autosave = self.lock_autosave();
+            let batch_len = autosave.queue.len().min(PLAYERS_PER_BATCH);
+            let rest = autosave.queue.split_off(batch_len);
+            let players = mem::replace(&mut autosave.queue, rest);
+            let more = !autosave.queue.is_empty();
+            // Syncing with the last batch persists the whole autosave in a single fsync.
+            let sync = !more && autosave.autosaves_since_sync >= AUTOSAVES_PER_SYNC;
+            (players, more, sync)
+        };
+        let result = self.flush_players(&players, sync);
+        if result.is_err() {
+            // Unwritten players stay dirty; retry them on the next autosave instead of every tick.
+            self.lock_autosave().queue.clear();
+        }
+        result.map(|()| more)
+    }
+
+    fn flush_players(&self, players: &[u128], sync: bool) -> Result<()> {
+        let batch = self
+            .cache
+            .lock()
+            .expect("skill cache lock")
+            .begin_flush(players);
         let Some(batch) = batch else {
             return Ok(());
         };
 
         // Filesystem calls can yield to the host while the cache remains accessible.
-        let result = self.database.commit(&batch);
+        let sync = sync && (!batch.is_empty() || self.lock_autosave().unsynced);
+        let result = if sync {
+            self.database.commit_durable(&batch)
+        } else {
+            self.database.commit(&batch)
+        };
         self.cache
             .lock()
             .expect("skill cache lock")
             .finish_flush(result.is_ok());
+        if result.is_ok() {
+            let mut autosave = self.lock_autosave();
+            if sync {
+                autosave.unsynced = false;
+                autosave.autosaves_since_sync = 0;
+            } else if !batch.is_empty() {
+                autosave.unsynced = true;
+            }
+        }
         result
     }
 
     pub(crate) fn shutdown(&self) -> Result<()> {
-        let task_id = self
-            .autosave_task
-            .lock()
-            .expect("skill autosave task lock")
-            .take();
-        if let Some(task_id) = task_id {
+        let autosave = mem::take(&mut *self.lock_autosave());
+        for task_id in [autosave.repeating_task, autosave.batch_task]
+            .into_iter()
+            .flatten()
+        {
             cancel_task(task_id);
         }
         // Pumpkin drains guest callbacks before invoking on_unload.
         let pending = self.cache.lock().expect("skill cache lock").take_pending();
         self.database.commit_durable(&pending)
+    }
+
+    fn lock_autosave(&self) -> MutexGuard<'_, Autosave> {
+        self.autosave.lock().expect("skill autosave lock")
+    }
+
+    /// Writes every dirty player at once, without syncing.
+    #[cfg(test)]
+    pub(crate) fn flush_pending(&self) -> Result<()> {
+        let players = self.cache.lock().expect("skill cache lock").dirty_players();
+        self.flush_players(&players, false)
     }
 
     #[cfg(test)]
@@ -314,6 +405,93 @@ mod tests {
         fs::remove_dir(directory).unwrap();
     }
 
+    /// Runs one autosave to completion and returns how many batches it took.
+    fn autosave(storage: &SkillStorage) -> usize {
+        storage.begin_autosave();
+        let mut batches = 1;
+        while storage.flush_next_batch().unwrap() {
+            batches += 1;
+        }
+        batches
+    }
+
+    /// Reads progress from a copy of the live file, which holds only what a crash would leave.
+    fn progress_after_crash(directory: &Path, key: SkillKey) -> Progress {
+        let crashed = temp_dir("crash-copy");
+        fs::copy(directory.join("skills.redb"), crashed.join("skills.redb")).unwrap();
+        let storage = SkillStorage::open(&crashed).unwrap();
+        let progress = storage.persisted_progress(key).unwrap();
+        drop(storage);
+        fs::remove_dir_all(crashed).unwrap();
+        progress
+    }
+
+    #[test]
+    fn autosave_splits_dirty_players_into_batches() {
+        let directory = temp_dir("batches");
+        let storage = SkillStorage::open(&directory).unwrap();
+        let progress = Progress {
+            level: 2,
+            experience: 1,
+        };
+        let players = PLAYERS_PER_BATCH as u128 * 2 + 1;
+        for player in 1..=players {
+            storage
+                .update((player, SkillType::Mining), |_| progress)
+                .unwrap();
+        }
+
+        storage.begin_autosave();
+        assert!(storage.flush_next_batch().unwrap());
+        // Players dirtied mid-autosave wait for the next one instead of extending this one.
+        let late = (players + 1, SkillType::Mining);
+        storage.update(late, |_| progress).unwrap();
+        assert!(storage.flush_next_batch().unwrap());
+        assert!(!storage.flush_next_batch().unwrap());
+        for player in 1..=players {
+            let key = (player, SkillType::Mining);
+            assert_eq!(storage.persisted_progress(key).unwrap(), progress);
+        }
+        assert_eq!(
+            storage.persisted_progress(late).unwrap(),
+            Progress::default()
+        );
+
+        assert_eq!(autosave(&storage), 1);
+        assert_eq!(storage.persisted_progress(late).unwrap(), progress);
+        drop(storage);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn periodic_sync_survives_a_crash() {
+        let directory = temp_dir("sync");
+        let storage = SkillStorage::open(&directory).unwrap();
+        let key = (1, SkillType::Mining);
+        let progress = Progress {
+            level: 4,
+            experience: 9,
+        };
+        // More players than one batch, so the sync must also cover earlier unsynced batches.
+        for player in 1..=PLAYERS_PER_BATCH as u128 + 1 {
+            storage
+                .update((player, SkillType::Mining), |_| progress)
+                .unwrap();
+        }
+
+        for _ in 1..AUTOSAVES_PER_SYNC {
+            autosave(&storage);
+        }
+        assert_eq!(progress_after_crash(&directory, key), Progress::default());
+
+        // Nothing is dirty any more, yet the due sync still persists the earlier autosaves.
+        autosave(&storage);
+        assert_eq!(progress_after_crash(&directory, key), progress);
+        assert!(!storage.lock_autosave().unsynced);
+        drop(storage);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
     #[test]
     #[ignore]
     #[allow(clippy::print_stdout)]
@@ -378,11 +556,49 @@ mod tests {
             storage.flush_pending().unwrap();
         }
         let flush_elapsed = t_flush.elapsed();
+
+        let mut plain_batches = Vec::new();
+        let mut sync_batches = Vec::new();
+        for round in 0u32..20 {
+            for player in 1u128..=300 {
+                for &skill in &all_skills[..5] {
+                    storage
+                        .update((player, skill), |p| Progress {
+                            level: p.level,
+                            experience: p.experience + round + 1,
+                        })
+                        .unwrap();
+                }
+            }
+            storage.begin_autosave();
+            loop {
+                let started = Instant::now();
+                let more = storage.flush_next_batch().unwrap();
+                let synced = !storage.lock_autosave().unsynced;
+                if synced {
+                    sync_batches.push(started.elapsed());
+                } else {
+                    plain_batches.push(started.elapsed());
+                }
+                if !more {
+                    break;
+                }
+            }
+        }
+        plain_batches.sort_unstable();
+        sync_batches.sort_unstable();
         drop(storage);
 
         println!(
             "[BENCH] storage_300ccu: join_300={:?}, 100k_update+read={:?}, 10x_1500row_flush={:?}",
             join_elapsed, hot_elapsed, flush_elapsed
+        );
+        println!(
+            "[BENCH] autosave_batch: plain median={:?} max={:?}, sync median={:?} max={:?}",
+            plain_batches[plain_batches.len() / 2],
+            plain_batches[plain_batches.len() - 1],
+            sync_batches[sync_batches.len() / 2],
+            sync_batches[sync_batches.len() - 1]
         );
 
         fs::remove_file(directory.join("skills.redb")).unwrap();
