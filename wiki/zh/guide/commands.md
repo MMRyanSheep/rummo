@@ -6,6 +6,9 @@
 | --- | --- |
 | `/rummo` | 查看插件作者与版本 |
 | `/rummo help` | 列出你可以使用的指令 |
+| `/rummo settings` | 列出所有个人可配置项及可点击的 `[true]` / `[false]` 按钮 |
+| `/rummo settings <setting>` | 查看该设置的简介与当前状态 |
+| `/rummo settings <setting> <true\|false>` | 更改该个人设置（当前支持 `showBossBar`） |
 | `/<技能>` | 查看自己对应技能的详细面板（等级、经验、子技能与实时数值） |
 
 可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/salvage`、`/smelting`。

@@ -311,9 +311,20 @@ info = "Authors {authors}  |  Version {version}"
 help = "List available commands"
 updated = "Updated {player}'s skill: {details}"
 
+[settings]
+title = "Settings"
+usage_label = "Usage: "
+current_label = "Current: "
+click_to_set = "Click to set {setting} to {value}"
+updated = "Set {setting} to {value}."
+
+[settings.show_boss_bar]
+description = "Show the skill experience boss bar when gaining XP."
+
 # Command and permission descriptions use the server default language.
 [command.description]
 rummo = "Show Rummo information and command help"
+settings = "View or change your personal Rummo settings"
 skill = "Show your {skill} skill details"
 setexp = "Set a player's skill experience"
 setlevel = "Set a player's skill level"
@@ -322,6 +333,7 @@ addlevel = "Add skill levels to a player"
 
 [command.error]
 permission = "This command requires OP level 2 and the matching permission."
+no_permission = "You do not have permission to run this command."
 player = "Select one online player."
 player_only = "Only players can run this command."
 skill_id = "Enter a skill ID."
@@ -329,3 +341,5 @@ unknown_skill = "Unknown skill \"{skill}\"."
 child_skill = "{skill} is a child skill derived from its parent skills and cannot be edited directly."
 range = "Enter a whole number from {min} to {max}."
 skill_failed = "The skill update failed. Check the server log."
+invalid_setting_value = "Invalid value for {setting}. Expected: {expected}."
+settings_failed = "The setting update failed. Check the server log."

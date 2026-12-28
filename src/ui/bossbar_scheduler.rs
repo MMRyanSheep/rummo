@@ -6,6 +6,8 @@ use pumpkin_plugin_api::{Context, Server};
 
 use super::bossbar_manager::BossBarManager;
 use super::bossbar_render;
+use crate::settings::{SettingId, SettingsManager};
+use crate::skills::skill_manager::player_uuid;
 
 const TICK_DURATION: Duration = Duration::from_millis(50);
 
@@ -115,7 +117,9 @@ impl BossBarScheduler {
 
 pub(crate) fn register(context: &Context, manager: &Arc<BossBarManager>) {
     for player in context.get_server().get_all_players() {
-        manager.add_player(&player);
+        let uuid = player_uuid(&player);
+        let enabled = SettingsManager::get_bool_for_uuid(uuid, SettingId::ShowBossBar);
+        manager.add_player_uuid(uuid, enabled);
     }
 
     let previous_task = {

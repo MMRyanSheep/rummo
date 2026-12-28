@@ -6,6 +6,7 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::excavation::giga_drill_breaker;
 use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
+use crate::settings::SettingsManager;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::mining::MiningEffects;
 use crate::skills::salvage::SalvageSessions;
@@ -51,7 +52,14 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         if let Err(error) = SkillManager::on_player_join_uuid(uuid) {
             tracing::error!(%error, "Failed to load player skills on join");
         }
-        self.boss_bars.add_player_uuid(uuid);
+        let show_boss_bar = match SettingsManager::on_player_join_uuid(uuid) {
+            Ok(settings) => settings.show_boss_bar(),
+            Err(error) => {
+                tracing::error!(%error, "Failed to load player settings on join");
+                true
+            }
+        };
+        self.boss_bars.add_player_uuid(uuid, show_boss_bar);
         self.mining_effects.apply_speed_for_uuid(player, uuid);
         berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
         super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);

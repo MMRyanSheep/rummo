@@ -16,7 +16,7 @@ use serde::Deserialize;
 use super::bossbar_scheduler;
 use crate::config;
 use crate::fast_hash::{FxHashMap, FxHashSet};
-use crate::skills::skill_manager::{SkillInfo, SkillType, player_uuid, to_pumpkin_uuid};
+use crate::skills::skill_manager::{SkillInfo, SkillType, to_pumpkin_uuid};
 
 const DEFAULT_CONFIG: &str = include_str!("../../config/bossbar.toml");
 const RENDER_DELAY_TICKS: u64 = 4;
@@ -61,6 +61,7 @@ impl PartialOrd for ExpirationEntry {
 #[derive(Default)]
 struct BossBarState {
     online_players: FxHashSet<u128>,
+    disabled_players: FxHashSet<u128>,
     bars: FxHashMap<u128, Arc<PlayerBossBar>>,
     dirty: FxHashMap<u128, (SkillType, SkillInfo)>,
     render_at: Option<Instant>,
@@ -70,12 +71,34 @@ struct BossBarState {
 }
 
 impl BossBarState {
-    fn mark_online(&mut self, uuid: u128) {
+    fn mark_online(&mut self, uuid: u128, enabled: bool) {
         self.online_players.insert(uuid);
+        if enabled {
+            self.disabled_players.remove(&uuid);
+        } else {
+            self.disabled_players.insert(uuid);
+        }
+    }
+
+    fn set_enabled(&mut self, uuid: u128, enabled: bool) -> Option<Arc<PlayerBossBar>> {
+        if enabled {
+            self.disabled_players.remove(&uuid);
+            return None;
+        }
+        if self.online_players.contains(&uuid) {
+            self.disabled_players.insert(uuid);
+        }
+        self.dirty.remove(&uuid);
+        if self.dirty.is_empty() {
+            self.render_at = None;
+        }
+        self.expires_at.remove(&uuid);
+        self.bars.remove(&uuid)
     }
 
     fn mark_offline(&mut self, uuid: u128) -> Option<Arc<PlayerBossBar>> {
         self.online_players.remove(&uuid);
+        self.disabled_players.remove(&uuid);
         self.dirty.remove(&uuid);
         if self.dirty.is_empty() {
             self.render_at = None;
@@ -91,7 +114,7 @@ impl BossBarState {
         now: Instant,
     ) -> bool {
         let uuid = info.player_uuid;
-        if !self.online_players.contains(&uuid) {
+        if !self.online_players.contains(&uuid) || self.disabled_players.contains(&uuid) {
             return false;
         }
         self.dirty.insert(uuid, (skill, info));
@@ -225,15 +248,25 @@ impl BossBarManager {
         })
     }
 
-    pub(crate) fn add_player(&self, player: &Player) {
-        self.add_player_uuid(player_uuid(player));
-    }
-
-    pub(crate) fn add_player_uuid(&self, uuid: u128) {
+    pub(crate) fn add_player_uuid(&self, uuid: u128, enabled: bool) {
         self.state
             .lock()
             .expect("boss bar state lock")
-            .mark_online(uuid);
+            .mark_online(uuid, enabled);
+    }
+
+    pub(crate) async fn set_player_enabled_uuid(&self, uuid: u128, enabled: bool) {
+        let removed = self
+            .state
+            .lock()
+            .expect("boss bar state lock")
+            .set_enabled(uuid, enabled);
+        if !enabled {
+            bossbar_scheduler::schedule_next();
+        }
+        if let Some(bar) = removed {
+            bar.remove_all().await;
+        }
     }
 
     pub(crate) async fn remove_player_uuid(&self, uuid: u128) {
@@ -284,7 +317,7 @@ impl BossBarManager {
     ) -> Option<Arc<PlayerBossBar>> {
         {
             let state = self.state.lock().expect("boss bar state lock");
-            if !state.online_players.contains(&uuid) {
+            if !state.online_players.contains(&uuid) || state.disabled_players.contains(&uuid) {
                 return None;
             }
             if let Some(bar) = state.bars.get(&uuid) {
@@ -295,7 +328,7 @@ impl BossBarManager {
         let created = Arc::new(PlayerBossBar::new(initial_title, self.color));
 
         let mut state = self.state.lock().expect("boss bar state lock");
-        if !state.online_players.contains(&uuid) {
+        if !state.online_players.contains(&uuid) || state.disabled_players.contains(&uuid) {
             return None;
         }
         Some(Arc::clone(
@@ -568,7 +601,7 @@ mod tests {
         assert!(!state.record_experience_update(SkillType::Mining, skill_info(1, 10), t0));
         assert_eq!(state.next_wakeup(), None);
 
-        state.mark_online(1);
+        state.mark_online(1, true);
         assert!(state.record_experience_update(SkillType::Mining, skill_info(1, 10), t0));
         assert_eq!(state.next_wakeup(), Some(t0 + RENDER_DELAY));
 
@@ -590,8 +623,8 @@ mod tests {
     fn re_queues_extended_expiration_and_prunes_offline_players() {
         let mut state = BossBarState::default();
         let t0 = Instant::now();
-        state.mark_online(1);
-        state.mark_online(2);
+        state.mark_online(1, true);
+        state.mark_online(2, true);
 
         state.record_experience_update(SkillType::Mining, skill_info(1, 10), t0);
         state.record_experience_update(
@@ -630,12 +663,12 @@ mod tests {
     fn ignores_stale_generation_after_reconnect() {
         let mut state = BossBarState::default();
         let t0 = Instant::now();
-        state.mark_online(1);
+        state.mark_online(1, true);
         state.record_experience_update(SkillType::Mining, skill_info(1, 10), t0);
         state.mark_offline(1);
 
         let t3 = t0 + Duration::from_secs(3);
-        state.mark_online(1);
+        state.mark_online(1, true);
         state.record_experience_update(SkillType::Mining, skill_info(1, 20), t3);
 
         // Old session's entry at t0 + 5s is discarded without affecting the reconnected session.
@@ -643,6 +676,30 @@ mod tests {
         assert_eq!(state.expires_at.len(), 1);
         assert_eq!(state.take_expired_uuids(t3 + HIDE_AFTER), vec![1]);
         assert_eq!(state.next_wakeup(), None);
+    }
+
+    #[test]
+    fn suppresses_updates_and_clears_pending_state_when_player_disables_boss_bar() {
+        let mut state = BossBarState::default();
+        let t0 = Instant::now();
+
+        state.mark_online(1, false);
+        assert!(!state.record_experience_update(SkillType::Mining, skill_info(1, 10), t0));
+        assert_eq!(state.next_wakeup(), None);
+
+        state.set_enabled(1, true);
+        assert!(state.record_experience_update(SkillType::Mining, skill_info(1, 20), t0));
+        assert_eq!(state.next_wakeup(), Some(t0 + RENDER_DELAY));
+
+        state.set_enabled(1, false);
+        assert!(state.dirty.is_empty());
+        assert!(state.expires_at.is_empty());
+        assert_eq!(state.render_at, None);
+        assert_eq!(state.next_wakeup(), None);
+        assert!(!state.record_experience_update(SkillType::Mining, skill_info(1, 30), t0));
+
+        state.mark_offline(1);
+        assert!(!state.disabled_players.contains(&1));
     }
 
     #[test]
@@ -678,7 +735,7 @@ mod tests {
         let mut state = BossBarState::default();
         let t0 = Instant::now();
         for p in 1u128..=300 {
-            state.mark_online(p);
+            state.mark_online(p, true);
         }
 
         // Warm up 300 staggered players across 5 seconds (100 ticks).

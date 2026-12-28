@@ -6,6 +6,9 @@
 | --- | --- |
 | `/rummo` | Show plugin authors and version |
 | `/rummo help` | List commands available to you |
+| `/rummo settings` | List your personal settings with clickable `[true]` / `[false]` toggles |
+| `/rummo settings <setting>` | Show a setting's description and current value |
+| `/rummo settings <setting> <true\|false>` | Change a personal setting (currently `showBossBar`) |
 | `/<skill>` | Show your detailed panel for that skill (level, XP, sub-skills, and live stats) |
 
 Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/excavation`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/salvage`, `/smelting`.

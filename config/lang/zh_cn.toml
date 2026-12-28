@@ -311,9 +311,20 @@ info = "作者 {authors}  |  版本 {version}"
 help = "列出可用指令"
 updated = "已更新 {player} 的技能：{details}"
 
+[settings]
+title = "设置"
+usage_label = "用法: "
+current_label = "当前: "
+click_to_set = "点击将 {setting} 设为 {value}"
+updated = "已将 {setting} 设置为 {value}。"
+
+[settings.show_boss_bar]
+description = "获得技能经验时在屏幕顶部显示经验 Boss 血条。"
+
 # Command and permission descriptions use the server default language.
 [command.description]
 rummo = "查看 Rummo 信息和指令帮助"
+settings = "查看或修改你的个人 Rummo 设置"
 skill = "查看自己的{skill}技能详情"
 setexp = "设置玩家的技能经验"
 setlevel = "设置玩家的技能等级"
@@ -322,6 +333,7 @@ addlevel = "增加玩家的技能等级"
 
 [command.error]
 permission = "此指令需要至少 2 级 OP 和对应的权限。"
+no_permission = "你没有权限执行此指令。"
 player = "请选择一名在线玩家。"
 player_only = "此指令只能由玩家执行。"
 skill_id = "请输入技能 ID。"
@@ -329,3 +341,5 @@ unknown_skill = "未知技能「{skill}」。"
 child_skill = "「{skill}」是由父技能派生的子技能，不能直接修改等级或经验。"
 range = "请输入 {min} 到 {max} 之间的整数。"
 skill_failed = "技能操作失败，请查看服务器日志。"
+invalid_setting_value = "{setting} 的设置值无效，应为：{expected}。"
+settings_failed = "设置更新失败，请查看服务器日志。"

@@ -5,6 +5,7 @@ mod enchantments;
 mod events;
 mod fast_hash;
 mod i18n;
+mod settings;
 pub mod skills;
 mod storage;
 mod ui;
@@ -27,6 +28,7 @@ use events::{
     inventory_open_event, player_exp_change_event, player_harvest_block_event, player_index,
     player_join_event, player_leave_event, right_click_air_event, right_click_block_event,
 };
+use settings::SettingsManager;
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::block_experience::BlockExperienceConfig;
 use skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
@@ -117,7 +119,14 @@ impl Plugin for Rummo {
             ability_registry: ability_registry.clone(),
         };
         SkillManager::initialize(&context, boss_bars.clone())?;
-        commands::register(&context, SkillManager::max_level()?, panel_context).await?;
+        SettingsManager::initialize(&context)?;
+        commands::register(
+            &context,
+            SkillManager::max_level()?,
+            panel_context,
+            boss_bars.clone(),
+        )
+        .await?;
         {
             let mining_effects = mining_effects.clone();
             let salvage_sessions = salvage_sessions.clone();
@@ -206,7 +215,10 @@ impl Plugin for Rummo {
         stand_tracker::clear();
         furnace_tracker::clear();
         skills::herbalism::clear();
-        SkillManager::shutdown().await?;
+        let settings_shutdown = SettingsManager::shutdown();
+        let skill_shutdown = SkillManager::shutdown().await;
+        settings_shutdown?;
+        skill_shutdown?;
         info!("rummo unloaded");
         Ok(())
     }

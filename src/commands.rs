@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::command::{
     Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, ConsumedArgs, StringType,
 };
@@ -9,12 +11,18 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Context, Player, Result, Server};
 
 use crate::i18n::{self, Messages};
-use crate::skills::skill_manager::{ChildSkillType, SkillInfo, SkillManager, SkillType};
+use crate::settings::{SettingId, SettingValue, SettingValueKind, SettingsManager};
+use crate::skills::skill_manager::{
+    ChildSkillType, SkillInfo, SkillManager, SkillType, player_uuid,
+};
+use crate::ui::bossbar_manager::BossBarManager;
+use crate::ui::settings_panel;
 use crate::ui::skill_panel::{self, SkillPanelContext};
 
 use super::{AUTHORS, VERSION};
 
 const RUMMO_PERMISSION: &str = "rummo:command.rummo";
+const SETTINGS_PERMISSION: &str = "rummo:commands.settings";
 const SET_EXP_PERMISSION: &str = "rummo:commands.setexp";
 const SET_LEVEL_PERMISSION: &str = "rummo:commands.setlevel";
 const ADD_EXP_PERMISSION: &str = "rummo:commands.addexp";
@@ -106,12 +114,20 @@ pub(super) async fn register(
     context: &Context,
     max_level: u32,
     panel_context: SkillPanelContext,
+    boss_bars: Arc<BossBarManager>,
 ) -> Result<()> {
     let messages = i18n::server_default();
     let description = messages.text("command.description.rummo");
+    register_permission(
+        context,
+        SETTINGS_PERMISSION,
+        messages.text("command.description.settings"),
+        PermissionDefault::Allow,
+    )?;
     let mut rummo = Command::new(&["rummo".into()], description)
         .execute(ShowInfo)
-        .then(CommandNode::literal("help").execute(ShowHelp(max_level)));
+        .then(CommandNode::literal("help").execute(ShowHelp(max_level)))
+        .then(settings_command_node(boss_bars));
 
     for command in admin_commands(max_level) {
         register_permission(
@@ -368,6 +384,138 @@ fn skill_error(messages: &Messages, error: String) -> CommandError {
     command_failure(messages.text("command.error.skill_failed"))
 }
 
+fn settings_error(messages: &Messages, error: String) -> CommandError {
+    tracing::error!(%error, "Settings command failed");
+    command_failure(messages.text("command.error.settings_failed"))
+}
+
+fn settings_command_node(boss_bars: Arc<BossBarManager>) -> CommandNode {
+    let mut settings = CommandNode::literal("settings").execute(ListSettings);
+    for setting in SettingId::ALL {
+        let value_node = match setting.value_kind() {
+            SettingValueKind::Bool => {
+                CommandNode::argument("value", &ArgumentType::Bool).execute(SetSetting {
+                    setting,
+                    boss_bars: Arc::clone(&boss_bars),
+                })
+            }
+        };
+        let setting_node = CommandNode::literal(setting.id())
+            .execute(ShowSetting { setting })
+            .then(value_node);
+        settings = settings.then(setting_node);
+    }
+    settings
+}
+
+async fn require_settings_player(
+    sender: &CommandSender,
+) -> Result<(Player, Arc<Messages>), CommandError> {
+    let Some(player) = sender.as_player() else {
+        let messages = i18n::server_default();
+        return Err(command_failure(messages.text("command.error.player_only")));
+    };
+    let messages = i18n::for_player(&player);
+    if !sender.has_permission(SETTINGS_PERMISSION.to_owned()).await {
+        return Err(command_failure(
+            messages.text("command.error.no_permission"),
+        ));
+    }
+    Ok((player, messages))
+}
+
+struct ListSettings;
+
+impl CommandHandler for ListSettings {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let (player, messages) = require_settings_player(&sender).await?;
+        let settings = SettingsManager::get_all_for_uuid(player_uuid(&player))
+            .map_err(|error| settings_error(&messages, error))?;
+        let panel = settings_panel::build_settings_list(&messages, &settings);
+        settings_panel::send_settings_panel(&sender, &panel);
+        Ok(0)
+    }
+}
+
+struct ShowSetting {
+    setting: SettingId,
+}
+
+impl CommandHandler for ShowSetting {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let (player, messages) = require_settings_player(&sender).await?;
+        let current = SettingsManager::get_for_uuid(player_uuid(&player), self.setting)
+            .map_err(|error| settings_error(&messages, error))?;
+        let panel = settings_panel::build_setting_detail(&messages, self.setting, current);
+        settings_panel::send_settings_panel(&sender, &panel);
+        Ok(0)
+    }
+}
+
+struct SetSetting {
+    setting: SettingId,
+    boss_bars: Arc<BossBarManager>,
+}
+
+impl CommandHandler for SetSetting {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let (player, messages) = require_settings_player(&sender).await?;
+        let value = match self.setting.value_kind() {
+            SettingValueKind::Bool => match args.get_value("value") {
+                Arg::Bool(value) => SettingValue::Bool(value),
+                _ => {
+                    return Err(command_failure(&messages.format(
+                        "command.error.invalid_setting_value",
+                        &[
+                            ("setting", &self.setting.id()),
+                            ("expected", &self.setting.value_kind().usage_syntax()),
+                        ],
+                    )));
+                }
+            },
+        };
+        let uuid = player_uuid(&player);
+        SettingsManager::set_for_uuid(uuid, self.setting, value)
+            .map_err(|error| settings_error(&messages, error))?;
+        apply_setting_effect(self.setting, value, uuid, &self.boss_bars).await;
+        sender.send_message(TextComponent::text(&messages.format(
+            "settings.updated",
+            &[("setting", &self.setting.id()), ("value", &value.as_str())],
+        )));
+        Ok(0)
+    }
+}
+
+async fn apply_setting_effect(
+    setting: SettingId,
+    value: SettingValue,
+    uuid: u128,
+    boss_bars: &BossBarManager,
+) {
+    match setting {
+        SettingId::ShowBossBar => {
+            if let Some(enabled) = value.as_bool() {
+                boss_bars.set_player_enabled_uuid(uuid, enabled).await;
+            }
+        }
+    }
+}
+
 struct ShowInfo;
 
 impl CommandHandler for ShowInfo {
@@ -413,6 +561,12 @@ impl CommandHandler for ShowHelp {
             messages.text("command.help"),
         )));
         if is_player {
+            if sender.has_permission(SETTINGS_PERMISSION.to_owned()).await {
+                sender.send_message(TextComponent::text(&format!(
+                    "/rummo settings — {}",
+                    messages.text("command.description.settings"),
+                )));
+            }
             for &(skill, permission) in SKILL_COMMANDS {
                 if sender.has_permission(permission.to_owned()).await {
                     sender.send_message(TextComponent::text(&format!(

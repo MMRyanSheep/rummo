@@ -4,6 +4,7 @@ use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerLe
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::active_ability_manager;
+use crate::settings::SettingsManager;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::forging::ForgingSessions;
 use crate::skills::salvage::SalvageSessions;
@@ -54,6 +55,7 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
             .on_player_leave_uuid(player, uuid)
             .await;
         self.boss_bars.remove_player_uuid(uuid).await;
+        SettingsManager::on_player_leave_uuid(uuid);
         SkillManager::on_player_leave_uuid(uuid);
     }
 }
