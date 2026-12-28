@@ -3,13 +3,14 @@ use std::sync::Arc;
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{BlockBreakEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::text::TextComponent;
-use pumpkin_plugin_api::{Context, ItemStack, Server};
+use pumpkin_plugin_api::{Context, ItemStack, Player, Server};
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::i18n;
 use crate::skills::alchemy::stand_tracker;
+use crate::skills::axes;
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::excavation::{self, config::ExcavationConfig};
 use crate::skills::herbalism::{self, config::HerbalismConfig};
@@ -63,7 +64,12 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         if let Some((skill, exp)) = self.experience.get(id) {
             match skill {
                 SkillType::Woodcutting => {
-                    if let Err(error) = SkillManager::add_exp(player, SkillType::Woodcutting, exp) {
+                    if let Some(hand) = player.get_item_in_hand(Hand::Right)
+                        && axes::is_axe(&hand.get_registry_key().await)
+                        && is_same_online_player(&server, player)
+                        && let Err(error) =
+                            SkillManager::add_exp(player, SkillType::Woodcutting, exp)
+                    {
                         tracing::error!(
                             block = %data.block,
                             %error,
@@ -78,6 +84,9 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                             data.block_pos,
                         );
                     if can_gain
+                        && let Some(hand) = player.get_item_in_hand(Hand::Right)
+                        && mining::is_pickaxe(&hand.get_registry_key().await)
+                        && is_same_online_player(&server, player)
                         && let Err(error) = SkillManager::add_exp(player, SkillType::Mining, exp)
                     {
                         tracing::error!(
@@ -122,11 +131,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     if !was_placed
                         && let Some(hand) = player.get_item_in_hand(Hand::Right)
                         && excavation::is_shovel(&hand.get_registry_key().await)
-                        && server
-                            .get_player_by_uuid(player.get_id())
-                            .is_some_and(|online| {
-                                online.as_entity().get_id() == player.as_entity().get_id()
-                            })
+                        && is_same_online_player(&server, player)
                     {
                         let uuid = player_uuid(player);
                         let giga_drill_breaker =
@@ -169,12 +174,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                         data.target_world
                             .drop_stack(data.block_pos, ItemStack::new(drop_key, 1))
                             .await;
-                        if server
-                            .get_player_by_uuid(player.get_id())
-                            .is_some_and(|online| {
-                                online.as_entity().get_id() == player.as_entity().get_id()
-                            })
-                        {
+                        if is_same_online_player(&server, player) {
                             let messages = i18n::for_player(player);
                             player.show_actionbar(TextComponent::text(
                                 messages.text("herbalism.hylian_luck_found"),
@@ -199,4 +199,10 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                 .await;
         }
     }
+}
+
+fn is_same_online_player(server: &Server, player: &Player) -> bool {
+    server
+        .get_player_by_uuid(player.get_id())
+        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
 }

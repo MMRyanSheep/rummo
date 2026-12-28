@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use pumpkin_plugin_api::{Block, BlockTypeExt, Result as PluginResult};
 
 use crate::skills::placed_block_tracker;
+use crate::vanilla_key;
 
 pub(crate) use effects::MiningEffects;
 
@@ -85,6 +86,22 @@ pub(crate) fn initialize() -> PluginResult<()> {
     Ok(())
 }
 
+/// Returns whether `key` is a vanilla Minecraft pickaxe (rejecting custom namespaces).
+pub(crate) fn is_pickaxe(key: &str) -> bool {
+    matches!(
+        vanilla_key(key),
+        Some(
+            "wooden_pickaxe"
+                | "stone_pickaxe"
+                | "copper_pickaxe"
+                | "iron_pickaxe"
+                | "golden_pickaxe"
+                | "diamond_pickaxe"
+                | "netherite_pickaxe"
+        )
+    )
+}
+
 /// Returns whether a block belongs to the tracked `# Ores` list.
 #[inline]
 pub(crate) fn is_tracked_ore(block: &str) -> bool {
@@ -125,6 +142,32 @@ pub(crate) fn is_tracked_ore_state_id(state_id: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_all_vanilla_pickaxes_and_rejects_other_items() {
+        for key in [
+            "wooden_pickaxe",
+            "minecraft:wooden_pickaxe",
+            "minecraft:stone_pickaxe",
+            "minecraft:copper_pickaxe",
+            "minecraft:iron_pickaxe",
+            "minecraft:golden_pickaxe",
+            "minecraft:diamond_pickaxe",
+            "minecraft:netherite_pickaxe",
+        ] {
+            assert!(is_pickaxe(key), "{key}");
+        }
+
+        for key in [
+            "minecraft:diamond_shovel",
+            "minecraft:iron_axe",
+            "minecraft:golden_hoe",
+            "minecraft:air",
+            "custom:diamond_pickaxe",
+        ] {
+            assert!(!is_pickaxe(key), "{key}");
+        }
+    }
 
     #[test]
     fn tracked_ores_match_ores_section_only() {

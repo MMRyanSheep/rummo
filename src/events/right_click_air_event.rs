@@ -13,6 +13,7 @@ use crate::abilities::active_ability_manager;
 use crate::abilities::herbalism::green_terra::is_hoe;
 use crate::skills::axes::is_axe;
 use crate::skills::excavation::is_shovel;
+use crate::skills::mining::is_pickaxe;
 use crate::vanilla_key;
 
 pub(crate) fn register(context: &Context, ability_registry: Arc<AbilityRegistry>) {
@@ -63,10 +64,7 @@ fn category_for_registry_key(key: &str) -> HeldItemCategory {
         Some(id) if is_axe(id) => HeldItemCategory::Axes,
         Some(id) if is_hoe(id) => HeldItemCategory::Herbalism,
         Some(id) if is_shovel(id) => HeldItemCategory::Excavation,
-        Some(
-            "wooden_pickaxe" | "stone_pickaxe" | "copper_pickaxe" | "iron_pickaxe"
-            | "golden_pickaxe" | "diamond_pickaxe" | "netherite_pickaxe",
-        ) => HeldItemCategory::Mining,
+        Some(id) if is_pickaxe(id) => HeldItemCategory::Mining,
         _ => HeldItemCategory::Other,
     }
 }
