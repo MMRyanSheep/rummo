@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         run: rustc --version
@@ -28,8 +30,52 @@ jobs:
       - name: Build plugin (release)
         run: cargo build-plugin --release --locked
 
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head_sha=$(git rev-parse HEAD)
+          prev_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          changes=""
+
+          if [ -n "$prev_tag" ]; then
+            if compare_json=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${prev_tag}...${head_sha}?per_page=1" 2>/dev/null); then
+              total_commits=$(printf '%s' "$compare_json" | jq -r '.total_commits // 0')
+              if [ "$total_commits" -gt 0 ] && [ "$total_commits" -le 250 ]; then
+                changes=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/compare/${prev_tag}...${head_sha}?per_page=100" \
+                  --jq '.commits[] | select((.parents | length) <= 1) | "* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url')
+              elif [ "$total_commits" -gt 250 ]; then
+                changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "${prev_tag}..${head_sha}")
+              fi
+            else
+              changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "${prev_tag}..${head_sha}")
+            fi
+          else
+            if api_changes=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits?sha=${head_sha}&per_page=100" \
+              --jq '.[] | select((.parents | length) <= 1) | "* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url' 2>/dev/null); then
+              changes=$(printf '%s\n' "$api_changes" | tac)
+            else
+              changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "$head_sha")
+            fi
+          fi
+
+          {
+            if [ -n "$changes" ]; then
+              printf "## What's Changed\n"
+              printf '%s\n' "$changes"
+            fi
+            if [ -n "$prev_tag" ]; then
+              printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                "$GITHUB_REPOSITORY" "$prev_tag" "$GITHUB_REF_NAME"
+            else
+              printf '\n**Full Changelog**: https://github.com/%s/commits/%s\n' \
+                "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            fi
+          } > target/release-notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           files: target/wasm32-wasip3/release/rummo.wasm
-          generate_release_notes: true
+          body_path: target/release-notes.md
