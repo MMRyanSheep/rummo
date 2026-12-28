@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use pumpkin_plugin_api::Player;
 use pumpkin_plugin_api::text::TextComponent;
 
+use super::ability_definition::AbilityDefinition;
 use super::ability_lifecycle_service::AbilityLifecycleService;
 use super::ability_manager::AbilityId;
 use super::ability_registry::AbilityRegistry;
@@ -230,18 +231,23 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
     }
 
     let skill_level = match SkillManager::get_level_by_uuid(player_id, definition.parent_skill) {
-        Ok(level) => Some(level),
+        Ok(level) => level,
         Err(error) => {
             tracing::error!(
                 %error,
                 ?ability_id,
                 "Failed to read skill level for ability activation"
             );
-            None
+            return;
         }
     };
 
-    if skill_level.is_some_and(|level| definition.is_toggle_mode(level)) {
+    if !definition.is_unlocked(skill_level) {
+        show_locked(player, definition);
+        return;
+    }
+
+    if definition.is_toggle_mode(skill_level) {
         let now = Instant::now();
         let was_timed = {
             let mut manager = ACTIVE_ABILITY_MANAGER
@@ -265,12 +271,8 @@ pub(crate) fn activate(registry: &AbilityRegistry, ability_id: AbilityId, player
         return;
     }
 
-    let duration = skill_level.map_or(definition.base_duration, |level| {
-        definition.duration_at_level(level)
-    });
-    let cooldown = skill_level.map_or(definition.base_cooldown, |level| {
-        definition.cooldown_at_level(level)
-    });
+    let duration = definition.duration_at_level(skill_level);
+    let cooldown = definition.cooldown_at_level(skill_level);
     let expiration = match ExpirationEntry::for_activation(player_id, ability_id, duration) {
         Ok(expiration) => expiration,
         Err(error) => {
@@ -385,6 +387,23 @@ fn deactivate_ability(player: &Player, ability_id: AbilityId) {
         AbilityId::GreenTerra => deactivate_green_terra(player),
         AbilityId::GigaDrillBreaker => deactivate_giga_drill_breaker(player),
     }
+}
+
+fn show_locked(player: &Player, definition: &AbilityDefinition) {
+    let messages = i18n::for_player(player);
+    player.show_actionbar(TextComponent::text(&format_locked_message(
+        &messages, definition,
+    )));
+}
+
+fn format_locked_message(messages: &i18n::Messages, definition: &AbilityDefinition) -> String {
+    messages.format(
+        "ability.locked",
+        &[
+            ("skill", &messages.text(definition.parent_skill.name_key())),
+            ("level", &definition.unlock_level),
+        ],
+    )
 }
 
 fn show_cooldown(player: &Player, ability_id: AbilityId, remaining: Duration) {
@@ -536,6 +555,22 @@ mod tests {
         assert!(!manager.remove_timed(1, AbilityId::Berserk, now));
         assert!(!manager.is_active_at(1, AbilityId::Berserk, now));
         assert!(manager.is_active_at(2, AbilityId::Berserk, now));
+    }
+
+    #[test]
+    fn formats_locked_ability_messages_in_english_and_chinese() {
+        let registry: AbilityRegistry =
+            toml::from_str(include_str!("../../config/abilities.toml")).unwrap();
+        let giga_drill = registry.get(AbilityId::GigaDrillBreaker).unwrap();
+
+        assert_eq!(
+            format_locked_message(&i18n::Messages::bundled("en_us"), giga_drill),
+            "Active ability unlocks at Excavation Lv.10"
+        );
+        assert_eq!(
+            format_locked_message(&i18n::Messages::bundled("zh_cn"), giga_drill),
+            "主动技能需要挖掘 Lv.10 解锁"
+        );
     }
 
     #[test]

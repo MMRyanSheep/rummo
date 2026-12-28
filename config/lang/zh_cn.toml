@@ -279,6 +279,7 @@ level_milestone = "恭喜 {player} 的{skill}技能达到 Lv.{level}！"
 
 [ability]
 cooldown = "还剩{seconds}秒才可以激活{ability}"
+locked = "主动技能需要{skill} Lv.{level} 解锁"
 
 [ability.super_breaker]
 name = "超级挖掘机"

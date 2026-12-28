@@ -39,6 +39,11 @@ impl AbilityRegistry {
 
     fn validate(&self) -> Result<()> {
         for (id, definition) in &self.abilities {
+            if definition.unlock_level == 0 {
+                return Err(format!(
+                    "Invalid settings for {id:?}: unlock_level must be at least 1"
+                ));
+            }
             if definition.base_duration.is_zero() {
                 return Err(format!(
                     "Invalid settings for {id:?}: base_duration must be positive"
@@ -82,6 +87,7 @@ mod tests {
         let definition = registry.get(AbilityId::Berserk).unwrap();
 
         assert_eq!(definition.parent_skill, SkillType::Unarmed);
+        assert_eq!(definition.unlock_level, 10);
         assert_eq!(definition.base_duration, Duration::from_secs(5));
         assert_eq!(definition.toggle_level(), Some(47));
     }
@@ -197,6 +203,23 @@ base_duration = 0.000000001
         let definition = registry.get(AbilityId::SuperBreaker).unwrap();
         assert_eq!(definition.toggle_level(), None);
         assert!(!definition.is_toggle_mode(u32::MAX));
+
+        let locked_past_toggle = r#"
+[abilities.super_breaker]
+parent_skill = "mining"
+unlock_level = 60
+base_cooldown = 120.0
+cooldown_per_level = 0.9
+min_cooldown = 30.0
+base_duration = 4.0
+"#;
+        let registry: AbilityRegistry = toml::from_str(locked_past_toggle).unwrap();
+        let definition = registry.get(AbilityId::SuperBreaker).unwrap();
+        assert!(!definition.is_unlocked(59));
+        assert!(definition.is_unlocked(60));
+        assert_eq!(definition.toggle_level(), Some(60));
+        assert!(!definition.is_toggle_mode(59));
+        assert!(definition.is_toggle_mode(60));
     }
 
     #[test]
@@ -246,6 +269,7 @@ base_duration = 6.0
     fn rejects_invalid_and_legacy_ability_settings() {
         for (original, invalid, field) in [
             ("\"mining\"", "\"unknown\"", "parent_skill"),
+            ("unlock_level = 10", "unlock_level = 0", "unlock_level"),
             ("120.0", "-120.0", "base_cooldown"),
             ("0.9", "inf", "cooldown_per_level"),
             ("30.0", "121.0", "min_cooldown"),

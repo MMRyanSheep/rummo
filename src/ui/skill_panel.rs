@@ -737,27 +737,27 @@ fn excavation_sections(
         level,
     ) {
         stats.push(length);
-    }
-    stats.push(stat_kv(
-        messages,
-        "skill_panel.stat.giga_drill_breaker_bonuses",
-        messages.format(
-            "skill_panel.stat.giga_drill_breaker_bonuses_value",
-            &[
-                (
-                    "treasure",
-                    &format!(
-                        "{:.1}",
-                        config.giga_drill_breaker.treasure_chance_multiplier
+        stats.push(stat_kv(
+            messages,
+            "skill_panel.stat.giga_drill_breaker_bonuses",
+            messages.format(
+                "skill_panel.stat.giga_drill_breaker_bonuses_value",
+                &[
+                    (
+                        "treasure",
+                        &format!(
+                            "{:.1}",
+                            config.giga_drill_breaker.treasure_chance_multiplier
+                        ),
                     ),
-                ),
-                (
-                    "xp",
-                    &format!("{:.1}", config.giga_drill_breaker.xp_multiplier),
-                ),
-            ],
-        ),
-    ));
+                    (
+                        "xp",
+                        &format!("{:.1}", config.giga_drill_breaker.xp_multiplier),
+                    ),
+                ],
+            ),
+        ));
+    }
     (sub_skills, stats)
 }
 
@@ -1365,13 +1365,20 @@ fn ability_sub_skill(
     registry: &AbilityRegistry,
     level: u32,
 ) -> SubSkillEntry {
+    let definition = registry.get(ability_id);
+    if let Some(definition) = definition
+        && !definition.is_unlocked(level)
+    {
+        return SubSkillEntry::Locked {
+            unlock_level: definition.unlock_level,
+        };
+    }
     let name = messages.text(ability_id.name_key()).to_owned();
     let description = messages.text(description_key).to_owned();
-    let toggle_level = registry
-        .get(ability_id)
-        .and_then(AbilityDefinition::toggle_level);
+    let unlock_level = definition.map_or(1, |def| def.unlock_level);
+    let toggle_level = definition.and_then(AbilityDefinition::toggle_level);
     let (rank, is_max_rank, next_upgrade_level) = match toggle_level {
-        Some(threshold) if threshold <= 1 => (Some(1), true, None),
+        Some(threshold) if threshold <= unlock_level => (Some(1), true, None),
         Some(threshold) if level >= threshold => (Some(2), true, None),
         Some(threshold) => (Some(1), false, Some(threshold)),
         None => (None, false, None),
@@ -1393,6 +1400,9 @@ fn ability_length_stat(
     level: u32,
 ) -> Option<StatEntry> {
     let definition = registry.get(ability_id)?;
+    if !definition.is_unlocked(level) {
+        return None;
+    }
     let ability_name = messages.text(ability_id.name_key());
     let label = messages.format(
         "skill_panel.stat.ability_length",
@@ -1713,6 +1723,24 @@ mod tests {
             ]
         );
 
+        let woodcutting_locked = build_skill_panel(
+            &zh,
+            SkillType::Woodcutting,
+            skill_info(SkillType::Woodcutting, 9, 0, Some(2000)),
+            &context,
+        );
+        assert!(plain_lines(&woodcutting_locked).contains(&"@???".to_owned()));
+        assert!(
+            !plain_lines(&woodcutting_locked)
+                .iter()
+                .any(|line| line.contains("伐木者"))
+        );
+        assert!(
+            !plain_lines(&woodcutting_locked)
+                .iter()
+                .any(|line| line.contains("统计"))
+        );
+
         let woodcutting_toggle = build_skill_panel(
             &zh,
             SkillType::Woodcutting,
@@ -1834,7 +1862,7 @@ mod tests {
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
-        // Level 1: Shroom Thumb (unlock 15) and Hylian Luck (unlock 10) are locked.
+        // Level 1: Green Terra (unlock 10), Shroom Thumb (unlock 15), and Hylian Luck (unlock 10) are locked.
         let lv1 = build_skill_panel(
             &en,
             SkillType::Herbalism,
@@ -1850,7 +1878,7 @@ mod tests {
                 "XP GAIN: Harvesting Plants & Crops",
                 "LVL: 1 XP(0/2000)",
                 "[]=====[] Sub-Skills []=====[]",
-                "@Green Terra @Double Drops @Green Thumb",
+                "@??? @Double Drops @Green Thumb",
                 "@??? @???",
                 "[]=====[] Stats []=====[]",
                 "Double Drop Chance: 1.00%",
@@ -1858,10 +1886,13 @@ mod tests {
                 "Green Thumb Block Chance: 1.00%",
                 "Shroom Thumb Chance: 0.00%",
                 "Hylian Luck Chance: 0.00%",
-                "Green Terra Length: 2s",
             ]
         );
         let lv1_groups = hover_groups(&lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[0].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
+        );
         assert_eq!(
             tooltip_plain_lines(lv1_groups[3].1),
             vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 15"]
@@ -2451,12 +2482,28 @@ mod tests {
                 "XP GAIN: Digging Soil & Sediment with a Shovel",
                 "LVL: 1 XP(40/2000)",
                 "[]=====[] Sub-Skills []=====[]",
-                "@Giga Drill Breaker @Archaeology",
+                "@??? @Archaeology",
                 "[]=====[] Stats []=====[]",
                 "Unlocked Treasures: 1 / 20 (Next: Lv.3)",
-                "Giga Drill Breaker Length: 1s",
-                "Giga Drill Breaker Bonuses: 3.0x Treasure / 3.0x XP",
             ]
+        );
+        let lv1_groups = hover_groups(&panel_lv1);
+        assert_eq!(
+            tooltip_plain_lines(lv1_groups[0].1),
+            vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
+        );
+
+        let panel_lv10 = build_skill_panel(
+            &en,
+            SkillType::Excavation,
+            skill_info(SkillType::Excavation, 10, 0, Some(2000)),
+            &context,
+        );
+        assert!(plain_lines(&panel_lv10).contains(&"@Giga Drill Breaker @Archaeology".to_owned()));
+        assert!(plain_lines(&panel_lv10).contains(&"Giga Drill Breaker Length: 13s".to_owned()));
+        assert!(
+            plain_lines(&panel_lv10)
+                .contains(&"Giga Drill Breaker Bonuses: 3.0x Treasure / 3.0x XP".to_owned())
         );
 
         let panel_lv54 = build_skill_panel(

@@ -10,7 +10,7 @@ Active abilities are manually triggered boosts. Higher skill levels increase the
 | [Green Terra](/skills/herbalism#active-ability-green-terra) | Herbalism | Right-click air while holding a hoe |
 | [Giga Drill Breaker](/skills/excavation#active-ability-giga-drill-breaker) | Excavation | Right-click air while holding a shovel |
 
-Notifications appear on screen when an ability activates and when it wears off. There is currently no unlock level requirement — all active abilities can be used from level 1.
+Notifications appear on screen when an ability activates and when it wears off. By default, every active ability unlocks at parent skill **Lv. 10** (trying to activate it earlier displays the required level on screen).
 
 ::: warning Berserk may currently fail to trigger
 Right-clicking air with an empty hand may currently not be received by the server.
@@ -30,7 +30,6 @@ The cooldown starts when the ability is activated. Trying to activate an ability
 
 | Skill Level | Super Breaker & Giga Drill Breaker Duration | Berserk, Tree Feller & Green Terra Duration | Cooldown |
 | ---: | ---: | ---: | ---: |
-| 1 | ~1.3s | ~1.7s | 119.1s |
 | 10 | ~13.3s | ~16.7s | 111s |
 | 20 | ~26.7s | ~33.3s | 102s |
 | 30 | 40s | 50s | 93s |
@@ -57,7 +56,7 @@ Each active ability is configured under `[abilities.super_breaker]`, `[abilities
 | Option | Super Breaker | Giga Drill Breaker | Berserk | Tree Feller | Green Terra | Description |
 | --- | --- | --- | --- | --- | --- | --- |
 | `parent_skill` | `"mining"` | `"excavation"` | `"unarmed"` | `"woodcutting"` | `"herbalism"` | Skill whose level scales duration and cooldown |
-| `unlock_level` | `10` | `10` | `10` | `10` | `10` | Reserved unlock level (**not enforced yet**) |
+| `unlock_level` | `10` | `10` | `10` | `10` | `10` | Minimum parent skill level required to unlock the ability (at least `1`) |
 | `base_cooldown` | `120.0` | `120.0` | `120.0` | `120.0` | `120.0` | Base cooldown (seconds) |
 | `cooldown_per_level` | `0.9` | `0.9` | `0.9` | `0.9` | `0.9` | Cooldown reduction per level (seconds) |
 | `min_cooldown` | `30.0` | `30.0` | `30.0` | `30.0` | `30.0` | Minimum cooldown (seconds), cannot exceed `base_cooldown` |

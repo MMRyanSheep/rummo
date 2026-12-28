@@ -279,6 +279,7 @@ level_milestone = "{player} reached {skill} Lv.{level}!"
 
 [ability]
 cooldown = "{ability} is ready in {seconds}s"
+locked = "Active ability unlocks at {skill} Lv.{level}"
 
 [ability.super_breaker]
 name = "Super Breaker"
