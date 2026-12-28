@@ -78,12 +78,19 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 SkillType::Mining => {
-                    let can_gain = !mining::is_tracked_ore(id)
-                        || !placed_block_tracker::is_recently_placed(
-                            &data.target_world,
-                            data.block_pos,
-                        );
-                    if can_gain
+                    let was_placed = mining::is_tracked_ore(id)
+                        && if data.should_drop {
+                            placed_block_tracker::is_recently_placed(
+                                &data.target_world,
+                                data.block_pos,
+                            )
+                        } else {
+                            placed_block_tracker::take_recent_placement(
+                                &data.target_world,
+                                data.block_pos,
+                            )
+                        };
+                    if !was_placed
                         && let Some(hand) = player.get_item_in_hand(Hand::Right)
                         && mining::is_pickaxe(&hand.get_registry_key().await)
                         && is_same_online_player(&server, player)
