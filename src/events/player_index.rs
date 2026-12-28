@@ -156,4 +156,45 @@ mod tests {
         assert_eq!(index.uuid_for(20), None);
         assert!(index.by_uuid.is_empty());
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_player_index() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let mut index = PlayerIndex::default();
+        for p in 1i32..=300 {
+            index.insert(10_000 + p, p as u128);
+        }
+
+        let t_lookup = Instant::now();
+        let mut sum = 0u128;
+        for i in 0i32..200_000 {
+            let entity_id = 10_000 + (i % 350) + 1;
+            if let Some(uuid) = index.uuid_for(entity_id) {
+                sum = sum.wrapping_add(uuid);
+            }
+        }
+        black_box(sum);
+        let lookup_elapsed = t_lookup.elapsed();
+
+        let t_churn = Instant::now();
+        for i in 0i32..3_000 {
+            let p = (i % 300) + 1;
+            let old_eid = 10_000 + p;
+            let new_eid = 20_000 + i;
+            index.insert(new_eid, p as u128);
+            index.remove(old_eid, p as u128);
+            index.insert(old_eid, p as u128);
+        }
+        black_box(index.by_entity_id.len());
+        let churn_elapsed = t_churn.elapsed();
+
+        println!(
+            "[BENCH] player_index_300ccu: 200k_uuid_for={:?}, 3k_rejoin_churn={:?}",
+            lookup_elapsed, churn_elapsed
+        );
+    }
 }

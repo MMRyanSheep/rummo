@@ -241,4 +241,43 @@ mod tests {
         assert_eq!(bleed_health(1.2, 0.5), 1.0);
         assert_eq!(bleed_health(0.5, 0.5), 0.5);
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_rupture_bleed_tick() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let config = RuptureConfig::default();
+        let mut bleeding = FxHashMap::default();
+        for p in 1u128..=300 {
+            let lv = (p as u32 % 100) + 1;
+            start(&mut bleeding, p, damage_per_tick(&config, lv), 120);
+        }
+
+        let start_time = Instant::now();
+        let mut total_due = 0usize;
+        for tick in 0u32..100 {
+            // 30 sword hits per tick refreshing/applying bleed across 300 CCU.
+            for j in 0u32..30 {
+                let p = u128::from(((tick * 30 + j) % 300) + 1);
+                let lv = ((tick + j) % 100) + 1;
+                start(&mut bleeding, p, damage_per_tick(&config, lv), 120);
+            }
+            let due = advance(&mut bleeding);
+            total_due += due.len();
+            let mut hp_acc = 0.0f32;
+            for (_, dmg) in due {
+                hp_acc += bleed_health(20.0, dmg);
+            }
+            black_box(hp_acc);
+        }
+        black_box(total_due);
+        println!(
+            "[BENCH] rupture_bleed_300ccu_100ticks: {:?} (total_due={})",
+            start_time.elapsed(),
+            total_due
+        );
+    }
 }

@@ -166,4 +166,80 @@ mod tests {
             assert!(is_harvestable(block, &age_props("0")), "{block}");
         }
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_herbalism_hot_paths() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let mature_states: Vec<u16> = (0u16..32).map(|i| 1000 + i * 11).collect();
+        let mature_table = MatureCropTable::from_state_ids(28_000, mature_states.iter().copied());
+        let hylian_config = config::HylianLuckConfig::default();
+        let shroom_config = config::ShroomThumbConfig::default();
+
+        let t_mature = Instant::now();
+        let mut mature_hits = 0usize;
+        for i in 0u32..200_000 {
+            let state_id = if i % 4 == 0 {
+                mature_states[(i as usize) % mature_states.len()]
+            } else {
+                ((i * 17) % 28_000) as u16
+            };
+            if mature_table.contains(state_id) {
+                mature_hits += 1;
+            }
+        }
+        black_box(mature_hits);
+        let mature_elapsed = t_mature.elapsed();
+
+        let break_blocks = [
+            "stone",
+            "deepslate",
+            "dirt",
+            "short_grass",
+            "poppy",
+            "oak_log",
+            "wheat",
+            "potted_poppy",
+            "fern",
+            "dandelion",
+        ];
+        let t_hylian = Instant::now();
+        let mut hylian_drops = 0usize;
+        for i in 0u32..100_000 {
+            let block = break_blocks[(i as usize) % break_blocks.len()];
+            if hylian_luck::matches_enabled_block(&hylian_config, block)
+                && hylian_luck::roll_bonus_drop(&hylian_config, block, (i % 100) + 1).is_some()
+            {
+                hylian_drops += 1;
+            }
+        }
+        black_box(hylian_drops);
+        let hylian_elapsed = t_hylian.elapsed();
+
+        let soil_blocks = [
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:coarse_dirt",
+            "minecraft:stone",
+            "minecraft:mycelium",
+        ];
+        let t_shroom = Instant::now();
+        let mut shroom_sum = 0.0f64;
+        for i in 0u32..50_000 {
+            let block = soil_blocks[(i as usize) % soil_blocks.len()];
+            if shroom_thumb::is_convertible_block(block) {
+                shroom_sum += shroom_thumb::chance(&shroom_config, (i % 100) + 1);
+            }
+        }
+        black_box(shroom_sum);
+        let shroom_elapsed = t_shroom.elapsed();
+
+        println!(
+            "[BENCH] herbalism_hot_300ccu: 200k_mature_bitset={:?}, 100k_hylian_luck={:?}, 50k_shroom_thumb={:?}",
+            mature_elapsed, hylian_elapsed, shroom_elapsed
+        );
+    }
 }

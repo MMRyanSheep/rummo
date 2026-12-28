@@ -546,20 +546,17 @@ mod tests {
 
         let mut manager = ActiveAbilityManager::default();
         let now = Instant::now();
-        let abilities = [
-            AbilityId::SuperBreaker,
-            AbilityId::Berserk,
-            AbilityId::TreeFeller,
-        ];
+        let abilities = AbilityId::ALL;
         for p in 1u128..=300 {
-            let a = abilities[(p as usize) % 3];
+            let a = abilities[(p as usize) % abilities.len()];
             manager.push_timed(ExpirationEntry {
                 expires_at: now + Duration::from_secs(10 + (p as u64 % 5)),
                 uuid: p,
                 ability_id: a,
             });
             if p % 3 == 0 {
-                manager.insert_toggled(p, AbilityId::Berserk);
+                let toggled = abilities[((p as usize) + 1) % abilities.len()];
+                manager.insert_toggled(p, toggled);
             }
         }
 
@@ -567,7 +564,7 @@ mod tests {
         let mut active = 0usize;
         for i in 0u128..100_000 {
             let p = (i % 350) + 1;
-            let a = abilities[(i as usize) % 3];
+            let a = abilities[(i as usize) % abilities.len()];
             if manager.is_active_at(p, a, now) {
                 active += 1;
             }

@@ -515,4 +515,50 @@ mod tests {
         );
         fs::remove_dir_all(conflict_dir).unwrap();
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_block_experience_lookup() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let directory = temp_dir("bench-300ccu");
+        let config = BlockExperienceConfig::load(&directory).unwrap();
+        let blocks = [
+            "stone",
+            "deepslate",
+            "diamond_ore",
+            "oak_log",
+            "birch_log",
+            "wheat",
+            "sugar_cane",
+            "short_grass",
+            "dirt",
+            "gravel",
+            "sand",
+            "mud",
+            "cobblestone",
+            "oak_planks",
+            "air",
+            "bedrock",
+        ];
+
+        let start = Instant::now();
+        let mut total_exp = 0u64;
+        for i in 0usize..200_000 {
+            if let Some((_, exp)) = config.get(blocks[i % blocks.len()]) {
+                total_exp = total_exp.wrapping_add(u64::from(exp));
+            }
+        }
+        black_box(total_exp);
+        let elapsed = start.elapsed();
+
+        println!(
+            "[BENCH] block_experience_4skills_200k_get: {:?} (entries={})",
+            elapsed,
+            config.entries.len()
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
 }

@@ -651,4 +651,78 @@ mod tests {
         assert!(same_properties(&wall_a, &wall_b));
         assert!(!same_properties(&wall_a, &wall_c));
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_green_thumb_tables() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let mut replant_entries = vec![None; 28_000];
+        let mature_states = [1200u16, 1210, 1220, 1230, 1240, 1250];
+        for (idx, &state_id) in mature_states.iter().enumerate() {
+            replant_entries[usize::from(state_id)] = Some(ReplantEntry {
+                crop: REPLANT_CROPS[idx],
+                replant_state_id: state_id - 7,
+                facing: (REPLANT_CROPS[idx] == ReplantCrop::Cocoa).then_some(CocoaFacing::North),
+            });
+        }
+        let replant_table = ReplantTable {
+            entries: replant_entries.into_boxed_slice(),
+        };
+
+        let mut convert_targets = vec![None; 28_000];
+        let convertible_states: Vec<u16> = (0u16..200).map(|i| 3000 + i * 3).collect();
+        for &state_id in &convertible_states {
+            convert_targets[usize::from(state_id)] = NonZeroU16::new(state_id + 1);
+        }
+        let convert_table = BlockConvertTable {
+            targets: convert_targets.into_boxed_slice(),
+        };
+        let config = GreenThumbConfig::default();
+
+        let t_replant = Instant::now();
+        let mut replanted = 0usize;
+        for i in 0u32..100_000 {
+            let state_id = if i % 4 == 0 {
+                mature_states[(i as usize) % mature_states.len()]
+            } else {
+                ((i * 17) % 28_000) as u16
+            };
+            if replant_table.get(state_id).is_some() && roll_crop(&config, (i % 100) + 1) {
+                replanted += 1;
+            }
+        }
+        black_box(replanted);
+        let replant_elapsed = t_replant.elapsed();
+
+        let blocks = [
+            "minecraft:dirt",
+            "minecraft:cobblestone",
+            "minecraft:stone_bricks",
+            "minecraft:stone",
+            "minecraft:oak_planks",
+            "minecraft:cobblestone_wall",
+        ];
+        let t_convert = Instant::now();
+        let mut converted = 0usize;
+        for i in 0u32..100_000 {
+            let block = blocks[(i as usize) % blocks.len()];
+            let state_id = convertible_states[(i as usize) % convertible_states.len()];
+            if is_convertible_block(block)
+                && convert_table.get(state_id).is_some()
+                && block_chance(&config, (i % 100) + 1, i % 5 == 0) > 0.0
+            {
+                converted += 1;
+            }
+        }
+        black_box(converted);
+        let convert_elapsed = t_convert.elapsed();
+
+        println!(
+            "[BENCH] green_thumb_300ccu: 100k_replant_lookup+roll={:?}, 100k_convert_lookup={:?}",
+            replant_elapsed, convert_elapsed
+        );
+    }
 }

@@ -77,4 +77,62 @@ mod tests {
             assert_eq!(smelted_ore_drop(non_smeltable), None, "{non_smeltable}");
         }
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_auto_smelt() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        use pumpkin_plugin_api::Enchantment;
+        use pumpkin_plugin_api::item_stack::EnchantmentValue;
+
+        use crate::skills::forging::recipes;
+
+        let drops = [
+            "minecraft:raw_iron",
+            "minecraft:raw_gold",
+            "minecraft:raw_copper",
+            "minecraft:ancient_debris",
+            "minecraft:diamond",
+            "minecraft:coal",
+            "minecraft:cobblestone",
+            "minecraft:lapis_lazuli",
+        ];
+        let enchants = [
+            EnchantmentValue {
+                enchantment: Enchantment::Efficiency,
+                level: 5,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Fortune,
+                level: 3,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Unbreaking,
+                level: 3,
+            },
+        ];
+
+        let start = Instant::now();
+        let mut hits = 0usize;
+        for i in 0usize..100_000 {
+            if smelted_ore_drop(drops[i % drops.len()]).is_some() {
+                hits += 1;
+            }
+            if i % 10 == 0
+                && recipes::is_auto_smelt_target_item("minecraft:iron_pickaxe")
+                && recipes::is_auto_smelt_catalyst("minecraft:coal")
+                && !recipes::has_silk_touch_enchantment(&enchants)
+            {
+                hits += 1;
+            }
+        }
+        black_box(hits);
+        println!(
+            "[BENCH] auto_smelt_300ccu_100k_drops+10k_recipe: {:?}",
+            start.elapsed()
+        );
+    }
 }

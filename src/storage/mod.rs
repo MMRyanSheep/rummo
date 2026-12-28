@@ -323,20 +323,7 @@ mod tests {
 
         let directory = temp_dir("bench-300ccu");
         let storage = SkillStorage::open(&directory).unwrap();
-        let all_skills = [
-            SkillType::Mining,
-            SkillType::Axes,
-            SkillType::Unarmed,
-            SkillType::Swords,
-            SkillType::Maces,
-            SkillType::Spears,
-            SkillType::Forging,
-            SkillType::Acrobatics,
-            SkillType::Woodcutting,
-            SkillType::Herbalism,
-            SkillType::Alchemy,
-            SkillType::Excavation,
-        ];
+        let all_skills = SkillType::ALL;
 
         for player in 1u128..=300 {
             storage.player_joined(player).unwrap();

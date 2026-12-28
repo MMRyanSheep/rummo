@@ -131,4 +131,42 @@ mod tests {
         assert!(!is_furnace_block_id("brewing_stand"));
         assert!(!is_furnace_block_id("campfire"));
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_smelting_skills() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        use crate::skills::skill_manager::derived_child_level;
+
+        let config = config::SmeltingConfig::default();
+        let burn_times = [200u32, 300, 1600, 2400, 16_000, 20_000];
+
+        let start = Instant::now();
+        let mut acc = 0u64;
+        for i in 0u32..100_000 {
+            let mining_lv = (i % 100) + 1;
+            let forging_lv = ((i * 7) % 100) + 1;
+            let smelting_lv = derived_child_level(&[mining_lv, forging_lv]);
+            let burn = fuel_efficiency::adjusted_burn_time(
+                &config.fuel_efficiency,
+                smelting_lv,
+                burn_times[(i as usize) % burn_times.len()],
+            );
+            let bonus = u32::from(second_smelt::roll(&config.second_smelt, smelting_lv));
+            let xp = understanding_the_art::boosted_exp(
+                &config.understanding_the_art,
+                smelting_lv,
+                ((i % 50) + 1) as i32,
+            );
+            acc = acc.wrapping_add(u64::from(burn) + u64::from(bonus) + xp as u64);
+        }
+        black_box(acc);
+        println!(
+            "[BENCH] smelting_skills_300ccu_100k_eval: {:?}",
+            start.elapsed()
+        );
+    }
 }

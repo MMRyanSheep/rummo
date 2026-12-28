@@ -2494,4 +2494,56 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_skill_panel_render() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        let start = Instant::now();
+        let mut total_lines = 0usize;
+        for i in 0u32..3_000 {
+            let messages = if i % 2 == 0 { &zh } else { &en };
+            let level = (i % 100) + 1;
+            let slot = (i as usize) % (SkillType::COUNT + ChildSkillType::COUNT);
+            if slot < SkillType::COUNT {
+                let skill = SkillType::ALL[slot];
+                let required = (level < 100).then_some(2000 + level * 20);
+                let panel = build_skill_panel(
+                    messages,
+                    skill,
+                    skill_info(skill, level, (i * 13) % 2000, required),
+                    &context,
+                );
+                total_lines += panel.lines.len();
+            } else {
+                let child = ChildSkillType::ALL[slot - SkillType::COUNT];
+                let parents = child
+                    .parents()
+                    .iter()
+                    .map(|&parent| (parent, level))
+                    .collect();
+                let info = ChildSkillInfo {
+                    player_uuid: u128::from((i % 300) + 1),
+                    skill_id: child.id(),
+                    level,
+                    parents,
+                };
+                let panel = build_child_skill_panel(messages, child, &info, &context);
+                total_lines += panel.lines.len();
+            }
+        }
+        black_box(total_lines);
+        println!(
+            "[BENCH] skill_panel_300ccu_3000_renders_14skills: {:?} (lines={})",
+            start.elapsed(),
+            total_lines
+        );
+    }
 }

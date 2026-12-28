@@ -194,4 +194,43 @@ mod tests {
         );
         assert_eq!(manager.remaining(1, ability_id, expiry), Duration::ZERO);
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_cooldown_manager() {
+        use std::hint::black_box;
+
+        let mut manager = CooldownManager::default();
+        let now = Instant::now();
+        let abilities = AbilityId::ALL;
+        for p in 1u128..=300 {
+            for &ability in &abilities {
+                let duration = Duration::from_secs(30 + (p as u64 % 60));
+                let _ = manager.start_if_ready(p, ability, duration, now);
+            }
+        }
+
+        let t_check = Instant::now();
+        let mut active_cd = 0usize;
+        for i in 0u128..100_000 {
+            let p = (i % 350) + 1;
+            let ability = abilities[(i as usize) % abilities.len()];
+            if !manager.remaining(p, ability, now).is_zero() {
+                active_cd += 1;
+            }
+        }
+        black_box(active_cd);
+        let check_elapsed = t_check.elapsed();
+
+        let t_cleanup = Instant::now();
+        manager.remove_expired(now + Duration::from_secs(120));
+        black_box(manager.cooldowns.len());
+        let cleanup_elapsed = t_cleanup.elapsed();
+
+        println!(
+            "[BENCH] cooldown_manager_300ccu_5abilities: 100k_remaining={:?}, cleanup_300x5={:?}",
+            check_elapsed, cleanup_elapsed
+        );
+    }
 }

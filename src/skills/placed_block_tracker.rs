@@ -332,4 +332,100 @@ mod tests {
         TRACKED_BLOCKS.lock().unwrap().clear();
         assert!(!is_tracked_block("dirt"));
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_placed_block_tracker() {
+        use std::hint::black_box;
+
+        let mut tracked_set: FxHashSet<String> = crate::skills::mining::tracked_ores()
+            .iter()
+            .map(|&ore| ore.to_owned())
+            .collect();
+        for block in [
+            "dirt",
+            "grass_block",
+            "coarse_dirt",
+            "rooted_dirt",
+            "sand",
+            "red_sand",
+            "gravel",
+            "clay",
+            "mud",
+            "muddy_mangrove_roots",
+            "mycelium",
+            "podzol",
+            "soul_sand",
+            "soul_soil",
+            "snow",
+            "snow_block",
+        ] {
+            tracked_set.insert(block.to_owned());
+        }
+
+        let mut tracker = PlacedBlockTracker::default();
+        let now = Instant::now();
+        let worlds = ["overworld", "the_nether", "the_end"];
+        for i in 0i32..10_000 {
+            let world = worlds[(i as usize) % worlds.len()];
+            tracker.record_at(world, pos(i, 64, i * 2), now);
+        }
+
+        let blocks = [
+            "minecraft:stone",
+            "minecraft:deepslate",
+            "minecraft:diamond_ore",
+            "minecraft:deepslate_iron_ore",
+            "minecraft:dirt",
+            "minecraft:gravel",
+            "minecraft:cobblestone",
+            "minecraft:ancient_debris",
+            "minecraft:sand",
+            "minecraft:coal_ore",
+        ];
+
+        let t_hot = Instant::now();
+        let mut hits = 0usize;
+        for i in 0i32..100_000 {
+            let b = blocks[(i as usize) % blocks.len()];
+            let world = worlds[(i as usize) % worlds.len()];
+            if tracked_set.contains(block_id(b))
+                && tracker.is_recently_placed_at(world, pos(i % 20_000, 64, (i % 20_000) * 2), now)
+            {
+                hits += 1;
+            }
+        }
+        black_box(hits);
+        let hot_elapsed = t_hot.elapsed();
+
+        // Simulate 10k place + drop-consume cycles producing tombstones in the expiration queue.
+        let t_churn = Instant::now();
+        let mut consumed = 0usize;
+        for i in 0i32..10_000 {
+            let world = worlds[(i as usize) % worlds.len()];
+            let p = pos(50_000 + i, 70, i);
+            tracker.record_at(world, p, now);
+            if tracker.take_recent_placement_at(world, p, now) {
+                consumed += 1;
+            }
+        }
+        black_box(consumed);
+        let churn_elapsed = t_churn.elapsed();
+
+        // Drain all 10k remaining live entries + 10k tombstones via bounded cleanup runs.
+        let after_expiry = now + PLACED_BLOCK_COOLDOWN + Duration::from_secs(1);
+        let t_cleanup = Instant::now();
+        let mut cleanup_runs = 0usize;
+        while !tracker.placed.is_empty() {
+            tracker.cleanup(after_expiry, MAX_CLEANUP_PER_RUN);
+            cleanup_runs += 1;
+        }
+        let cleanup_elapsed = t_cleanup.elapsed();
+
+        println!(
+            "[BENCH] placed_block_tracker_300ccu: 100k_filter+check={:?}, 10k_record+take={:?}, drain_10k_live+10k_tombstones={:?} (runs={})",
+            hot_elapsed, churn_elapsed, cleanup_elapsed, cleanup_runs
+        );
+    }
 }

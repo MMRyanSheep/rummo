@@ -306,4 +306,81 @@ mod tests {
         assert_eq!(clamped.len(), 1);
         assert_eq!(clamped[0].item, "minecraft:gunpowder");
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_excavation_treasure_index() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        // Realistic Minecraft block-state space (~28,000 states) with the full 20-treasure config.
+        let config = Arc::new(ExcavationConfig::bundled_default());
+        let excavation_blocks = [
+            "dirt",
+            "grass_block",
+            "coarse_dirt",
+            "rooted_dirt",
+            "sand",
+            "red_sand",
+            "gravel",
+            "clay",
+            "mud",
+            "muddy_mangrove_roots",
+            "mycelium",
+            "podzol",
+            "soul_sand",
+            "soul_soil",
+            "snow",
+            "snow_block",
+        ];
+        let mut block_states = Vec::with_capacity(excavation_blocks.len());
+        let mut excavation_state_ids = Vec::new();
+        for (idx, &name) in excavation_blocks.iter().enumerate() {
+            let base = (idx as u16) * 20 + 100;
+            let states = vec![base, base + 1, base + 2, base + 3];
+            excavation_state_ids.push(base);
+            block_states.push((name.to_owned(), states));
+        }
+
+        let index = ExcavationTreasureIndex::from_parts(config, 28_000, &block_states);
+
+        // 200k BlockDropItemEvent state-ID bitset checks (~85% non-excavation misses, ~15% hits).
+        let t_bitset = Instant::now();
+        let mut matched = 0usize;
+        for i in 0u32..200_000 {
+            let state_id = if i % 7 == 0 {
+                excavation_state_ids[(i as usize) % excavation_state_ids.len()]
+            } else {
+                ((i * 13) % 27_500) as u16 + 500
+            };
+            if index.is_excavation_state_id(state_id) {
+                matched += 1;
+            }
+        }
+        black_box(matched);
+        let bitset_elapsed = t_bitset.elapsed();
+
+        // 50k full Archaeology treasure rolls across levels 1..=100 and Giga Drill Breaker on/off.
+        let t_roll = Instant::now();
+        let mut total_drops = 0usize;
+        let mut total_xp = 0u64;
+        for i in 0u32..50_000 {
+            let state_id = excavation_state_ids[(i as usize) % excavation_state_ids.len()];
+            let level = (i % 100) + 1;
+            let giga = i % 5 == 0;
+            let drops = index.roll_for_state_id(state_id, level, giga);
+            total_drops += drops.len();
+            for drop in drops {
+                total_xp += u64::from(drop.xp);
+            }
+        }
+        black_box((total_drops, total_xp));
+        let roll_elapsed = t_roll.elapsed();
+
+        println!(
+            "[BENCH] excavation_300ccu: 200k_state_bitset={:?}, 50k_treasure_roll={:?} (drops={})",
+            bitset_elapsed, roll_elapsed, total_drops
+        );
+    }
 }

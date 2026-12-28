@@ -194,4 +194,49 @@ mod tests {
             assert!(!table.contains(unexpected), "{unexpected}");
         }
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_herbalism_double_drops() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        // ~400 eligible Herbalism block states inside a 28,000-state Minecraft table.
+        let eligible_states: Vec<u16> = (0u16..400).map(|i| 500 + i * 7).collect();
+        let table = HerbalismDropTable::from_state_ids(28_000, eligible_states.iter().copied());
+        let config = DoubleDropsConfig::default();
+
+        let t_bitset = Instant::now();
+        let mut hits = 0usize;
+        for i in 0u32..200_000 {
+            let state_id = if i % 5 == 0 {
+                eligible_states[(i as usize) % eligible_states.len()]
+            } else {
+                ((i * 19) % 28_000) as u16
+            };
+            if table.contains(state_id) {
+                hits += 1;
+            }
+        }
+        black_box(hits);
+        let bitset_elapsed = t_bitset.elapsed();
+
+        let t_roll = Instant::now();
+        let mut multiplied = 0usize;
+        for i in 0u32..100_000 {
+            let level = (i % 100) + 1;
+            let green_terra = i % 5 == 0;
+            if roll_with_level(&config, level, green_terra) != DropMultiplier::Normal {
+                multiplied += 1;
+            }
+        }
+        black_box(multiplied);
+        let roll_elapsed = t_roll.elapsed();
+
+        println!(
+            "[BENCH] herbalism_double_drops_300ccu: 200k_bitset={:?}, 100k_roll={:?} (multiplied={})",
+            bitset_elapsed, roll_elapsed, multiplied
+        );
+    }
 }

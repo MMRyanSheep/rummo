@@ -422,4 +422,74 @@ mod tests {
         assert!(tracker.pending_extracts.is_empty());
         assert!(!tracker.take_pending_extract(10, 42, expired));
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_furnace_tracker() {
+        use std::hint::black_box;
+
+        let mut tracker = FurnaceTracker::default();
+        let start = Instant::now();
+        let worlds = ["overworld", "the_nether", "the_end"];
+        // 300 CCU players * 10 furnaces each = 3,000 active furnaces across 3 worlds.
+        for i in 0i32..3_000 {
+            let uuid = u128::from((i % 300) as u64 + 1);
+            let world = worlds[(i as usize) % worlds.len()];
+            let p = pos(i * 2, 64, i * 3);
+            tracker.record_open(uuid, world, p);
+            tracker.record_owner_if_open_at(uuid, world, p, start);
+        }
+
+        let t_cand = Instant::now();
+        let mut found = 0usize;
+        for i in 0i32..5_000 {
+            let idx = i % 3_000;
+            let p = pos(idx * 2, 64, idx * 3);
+            found += tracker.candidates_at(p, start).len();
+        }
+        black_box(found);
+        let cand_elapsed = t_cand.elapsed();
+
+        let t_touch = Instant::now();
+        for i in 0i32..50_000 {
+            let idx = i % 3_000;
+            let world = worlds[(idx as usize) % worlds.len()];
+            tracker.touch_owner_at(world, pos(idx * 2, 64, idx * 3), start);
+        }
+        let touch_elapsed = t_touch.elapsed();
+
+        let t_open = Instant::now();
+        let mut open_hits = 0usize;
+        for i in 0u128..50_000 {
+            if tracker.get_open_furnace((i % 300) + 1).is_some() {
+                open_hits += 1;
+            }
+        }
+        black_box(open_hits);
+        let open_elapsed = t_open.elapsed();
+
+        let t_extract = Instant::now();
+        let mut extracts = 0usize;
+        for i in 0u32..50_000 {
+            let uuid = u128::from((i % 300) + 1);
+            let entity_id = (i % 300) + 1000;
+            tracker.mark_pending_extract(uuid, entity_id, start);
+            if tracker.take_pending_extract(uuid, entity_id, start + Duration::from_millis(2)) {
+                extracts += 1;
+            }
+        }
+        black_box(extracts);
+        let extract_elapsed = t_extract.elapsed();
+
+        let t_cleanup = Instant::now();
+        tracker.cleanup(start + OWNER_TTL + Duration::from_secs(1));
+        black_box(tracker.furnace_owners.len());
+        let cleanup_elapsed = t_cleanup.elapsed();
+
+        println!(
+            "[BENCH] furnace_tracker_3000furnaces: 5k_candidates={:?}, 50k_touch={:?}, 50k_get_open={:?}, 50k_pending_extract={:?}, cleanup_3000={:?}",
+            cand_elapsed, touch_elapsed, open_elapsed, extract_elapsed, cleanup_elapsed
+        );
+    }
 }

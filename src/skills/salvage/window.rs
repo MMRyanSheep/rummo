@@ -1416,4 +1416,76 @@ mod tests {
         assert!(!table.update_button_state(uuid, session_id, first_gen, ButtonState::Ready));
         assert!(table.update_button_state(uuid, session_id, second_gen, ButtonState::Ready));
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_salvage_session_table() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let mut table = SessionTable::<u32, ()>::default();
+        for p in 1u128..=300 {
+            table.begin_open(p);
+            let _ = table.finish_open(p, p as u32, ());
+        }
+
+        let click_slots = [
+            INPUT_SLOT as i16,
+            SALVAGE_BUTTON_SLOT as i16,
+            MATERIAL_OUTPUT_SLOT as i16,
+            BOOK_OUTPUT_SLOT as i16,
+            0,
+            27,
+        ];
+        let click_types = [
+            ClickType::Left,
+            ClickType::Right,
+            ClickType::ShiftLeft,
+            ClickType::NumberKey,
+        ];
+
+        let t_click = Instant::now();
+        let mut interactive = 0usize;
+        for i in 0u32..100_000 {
+            let p = u128::from((i % 350) + 1);
+            if table.click_state(p) == SessionClickState::Interactive {
+                let action = classify_click(
+                    click_slots[(i as usize) % click_slots.len()],
+                    click_types[(i as usize) % click_types.len()],
+                );
+                if action != ClickAction::Cancel {
+                    interactive += 1;
+                }
+            }
+        }
+        black_box(interactive);
+        let click_elapsed = t_click.elapsed();
+
+        let t_lifecycle = Instant::now();
+        let mut completed = 0usize;
+        for i in 0u32..3_000 {
+            let p = u128::from((i % 300) + 1);
+            let _ = table.close_window(p);
+            let _ = table.begin_open(p);
+            if let Ok(session_id) = table.finish_open(p, i, ()) {
+                if table.schedule_refresh(p)
+                    && let Some((_, gen_id, _, ())) = table.take_refresh(p)
+                {
+                    let _ = table.update_button_state(p, session_id, gen_id, ButtonState::Ready);
+                }
+                if let Some((sid, _, ())) = table.begin_salvage(p) {
+                    let _ = table.finish_salvage(p, sid);
+                    completed += 1;
+                }
+            }
+        }
+        black_box(completed);
+        let lifecycle_elapsed = t_lifecycle.elapsed();
+
+        println!(
+            "[BENCH] salvage_session_300ccu: 100k_click_state+classify={:?}, 3k_full_lifecycle={:?}",
+            click_elapsed, lifecycle_elapsed
+        );
+    }
 }

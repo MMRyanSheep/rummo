@@ -91,4 +91,48 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_spears_combat() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let config = config::SpearsConfig::default();
+        let weapons = [
+            "minecraft:iron_spear",
+            "minecraft:diamond_spear",
+            "minecraft:netherite_spear",
+            "minecraft:diamond_sword",
+            "minecraft:trident",
+        ];
+
+        let start = Instant::now();
+        let mut acc = 0.0f64;
+        for i in 0u32..100_000 {
+            let weapon = weapons[(i as usize) % weapons.len()];
+            if !is_spear(weapon) {
+                continue;
+            }
+            let level = (i % 100) + 1;
+            let is_pvp = i % 3 == 0;
+            let strength = if i % 4 == 0 {
+                0.75
+            } else {
+                FULL_ATTACK_STRENGTH
+            };
+            let dmg =
+                mastery::add_bonus_damage(&config.spear_mastery, 7.0, level, is_pvp, strength);
+            let exp = experience_for_damage(dmg, is_pvp);
+            let mom_chance = momentum::chance(&config.momentum, level, strength);
+            let dur = momentum::effect_for_level(&config.momentum, level).map_or(0, |e| e.duration);
+            acc += f64::from(dmg) + f64::from(exp) + mom_chance + f64::from(dur);
+        }
+        black_box(acc);
+        println!(
+            "[BENCH] spears_combat_300ccu_100k_hits: {:?}",
+            start.elapsed()
+        );
+    }
 }

@@ -179,4 +179,55 @@ mod tests {
             assert!(!table.contains(unexpected), "{unexpected}");
         }
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_mining_ore_state_table() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let ore_states: Vec<u16> = (0u16..40).map(|i| 200 + i * 13).collect();
+        let table = OreStateTable::from_state_ids(28_000, ore_states.iter().copied());
+
+        let t_bitset = Instant::now();
+        let mut hits = 0usize;
+        for i in 0u32..200_000 {
+            let state_id = if i % 6 == 0 {
+                ore_states[(i as usize) % ore_states.len()]
+            } else {
+                ((i * 23) % 28_000) as u16
+            };
+            if table.contains(state_id) {
+                hits += 1;
+            }
+        }
+        black_box(hits);
+        let bitset_elapsed = t_bitset.elapsed();
+
+        let blocks = [
+            "stone",
+            "deepslate",
+            "diamond_ore",
+            "deepslate_iron_ore",
+            "coal_ore",
+            "ancient_debris",
+            "dirt",
+            "cobblestone",
+        ];
+        let t_name = Instant::now();
+        let mut name_hits = 0usize;
+        for i in 0usize..200_000 {
+            if is_tracked_ore(blocks[i % blocks.len()]) {
+                name_hits += 1;
+            }
+        }
+        black_box(name_hits);
+        let name_elapsed = t_name.elapsed();
+
+        println!(
+            "[BENCH] mining_ore_table_300ccu: 200k_state_bitset={:?}, 200k_is_tracked_ore={:?}",
+            bitset_elapsed, name_elapsed
+        );
+    }
 }

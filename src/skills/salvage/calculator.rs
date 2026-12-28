@@ -235,4 +235,86 @@ mod tests {
             SalvageCheck::InvalidItem
         );
     }
+
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stdout)]
+    fn bench_300ccu_salvage_and_arcane() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        use pumpkin_plugin_api::Enchantment;
+        use pumpkin_plugin_api::item_stack::EnchantmentValue;
+
+        use crate::skills::salvage::arcane;
+
+        let config = default_config();
+        let items = [
+            ("minecraft:iron_chestplate", 0, 240),
+            ("minecraft:iron_chestplate", 120, 240),
+            ("minecraft:diamond_pickaxe", 0, 1561),
+            ("minecraft:diamond_sword", 400, 1561),
+            ("minecraft:netherite_leggings", 0, 555),
+            ("minecraft:golden_helmet", 10, 77),
+            ("minecraft:dirt", 0, 0),
+        ];
+
+        let t_eval = Instant::now();
+        let mut ready_qty = 0u64;
+        for i in 0u32..50_000 {
+            let (key, dmg, max_dmg) = items[(i as usize) % items.len()];
+            let level = (i % 100) + 1;
+            if let SalvageCheck::Ready(plan) =
+                evaluate_salvage(&config, key, 1, dmg, max_dmg, level)
+            {
+                ready_qty += u64::from(plan.quantity);
+            }
+        }
+        black_box(ready_qty);
+        let eval_elapsed = t_eval.elapsed();
+
+        let enchants = [
+            EnchantmentValue {
+                enchantment: Enchantment::Sharpness,
+                level: 5,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Unbreaking,
+                level: 3,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Looting,
+                level: 3,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::Mending,
+                level: 1,
+            },
+            EnchantmentValue {
+                enchantment: Enchantment::VanishingCurse,
+                level: 1,
+            },
+        ];
+
+        let t_arcane = Instant::now();
+        let mut total_tags = 0usize;
+        for i in 0u32..20_000 {
+            let level = (i % 100) + 1;
+            let extracted =
+                arcane::extract_enchantments(&config.arcane_salvage, &enchants, level, || {
+                    fastrand::f64()
+                });
+            if !extracted.is_empty() {
+                let nbt = arcane::build_enchanted_book_nbt(&extracted);
+                total_tags += nbt.tags.len();
+            }
+        }
+        black_box(total_tags);
+        let arcane_elapsed = t_arcane.elapsed();
+
+        println!(
+            "[BENCH] salvage_300ccu: 50k_evaluate={:?}, 20k_arcane_extract+nbt={:?}",
+            eval_elapsed, arcane_elapsed
+        );
+    }
 }
