@@ -2605,7 +2605,7 @@ mod tests {
                 "",
                 "",
                 "[]=====[] Archery []=====[]",
-                "XP GAIN: Hitting Targets with Bows & Crossbows",
+                "XP GAIN: Hitting Targets with Bows",
                 "LVL: 1 XP(120/2000)",
             ]
         );
@@ -2622,7 +2622,7 @@ mod tests {
                 "",
                 "",
                 "[]=====[] 箭术 []=====[]",
-                "经验来源: 使用弓弩射箭命中目标",
+                "经验来源: 使用弓射箭命中目标",
                 "等级: 100 XP (满级)",
             ]
         );

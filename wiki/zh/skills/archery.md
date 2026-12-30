@@ -1,6 +1,6 @@
 # 箭术
 
-使用原版弓或弩发射箭矢命中生物或玩家即可获得箭术经验。
+使用原版弓发射箭矢命中生物或玩家即可获得箭术经验。弩（Crossbow）不会获得箭术经验。
 
 ## 经验获取
 
@@ -8,7 +8,7 @@
 
 - 命中玩家（PvP）：`floor(min(damage, max_damage) * multiplier * force_multiplier)`
 - 命中生物（PvE）：`floor(min(damage, max_damage) * multiplier * force_multiplier * 0.5)`
-- 若蓄力系数低于 `min_force`（或使用的是非原版自定义武器），则不结算经验。
+- 若蓄力系数低于 `min_force`，或使用的是弩或非原版自定义武器，则不结算经验。
 
 ## 可配置项
 

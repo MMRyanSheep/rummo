@@ -58,7 +58,7 @@ acrobatics = "Taking Fall Damage"
 forging = "Repairing Tools at an Iron Block"
 alchemy = "Brewing Potions"
 taming = "Taming Animals & Pet Combat"
-archery = "Hitting Targets with Bows & Crossbows"
+archery = "Hitting Targets with Bows"
 
 [skill_panel.sub_skill.super_breaker]
 description = "Greatly boosts mining efficiency when right-clicking air with a pickaxe."

@@ -5,13 +5,10 @@ use crate::vanilla_key;
 
 use self::config::ArcheryExperienceConfig;
 
-/// Fallback draw force when no `EntityShootBowEvent` was recorded for the shooter.
-pub(crate) const DEFAULT_FORCE: f32 = 1.0;
-
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
-pub(crate) fn is_bow_weapon(key: &str) -> bool {
-    matches!(vanilla_key(key), Some("bow" | "crossbow"))
+pub(crate) fn is_bow(key: &str) -> bool {
+    vanilla_key(key) == Some("bow")
 }
 
 /// Converts a recorded bow draw `force` into the Archery experience multiplier in `[0.0, 1.0]`.
@@ -64,18 +61,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recognizes_vanilla_bows_and_crossbows() {
-        for key in ["minecraft:bow", "bow", "minecraft:crossbow", "crossbow"] {
-            assert!(is_bow_weapon(key), "{key}");
+    fn recognizes_only_vanilla_bows() {
+        for key in ["minecraft:bow", "bow"] {
+            assert!(is_bow(key), "{key}");
         }
         for key in [
+            "minecraft:crossbow",
+            "crossbow",
             "minecraft:trident",
             "minecraft:diamond_sword",
             "minecraft:air",
             "custom:bow",
             "custom:crossbow",
         ] {
-            assert!(!is_bow_weapon(key), "{key}");
+            assert!(!is_bow(key), "{key}");
         }
     }
 

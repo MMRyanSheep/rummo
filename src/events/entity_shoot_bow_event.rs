@@ -4,6 +4,8 @@ use pumpkin_plugin_api::{Context, Server};
 use super::player_index;
 use crate::skills::archery::shot_tracker;
 
+// FIXME(pumpkin-upstream): Upstream Pumpkin's player `BowItem` does not fire
+// `EntityShootBowEvent` yet, so player shot forces are not recorded in-game until upstream wires it.
 pub(crate) fn register(context: &Context) {
     context.register_event_handler(EntityShootBow, EventPriority::Highest, true);
 }

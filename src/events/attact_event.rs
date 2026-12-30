@@ -404,10 +404,11 @@ fn award_archery_exp(
         return;
     }
 
-    // FIXME(pumpkin-upstream): Pumpkin's player bow/crossbow paths do not fire
-    // `EntityShootBowEvent` yet; fall back to `DEFAULT_FORCE` when no shot was recorded.
-    let force =
-        archery::shot_tracker::force_for_uuid(shooter_uuid).unwrap_or(archery::DEFAULT_FORCE);
+    // FIXME(pumpkin-upstream): Upstream Pumpkin's player `BowItem` does not fire
+    // `EntityShootBowEvent` yet, so Archery XP will not take effect in-game until upstream wires it.
+    let Some(force) = archery::shot_tracker::force_for_uuid(shooter_uuid) else {
+        return;
+    };
     let experience =
         archery::experience_for_arrow_damage(config, data.damage, force, target_is_player);
     if experience == 0 {

@@ -1,6 +1,6 @@
 # Archery
 
-Shoot living mobs and players with arrows from vanilla bows and crossbows to gain Archery XP.
+Shoot living mobs and players with arrows from vanilla bows to gain Archery XP. Crossbows do not grant Archery XP.
 
 ## XP Gain
 
@@ -8,7 +8,7 @@ When an arrow shot by a player deals `Arrow` damage to another player or a livin
 
 - Against players (PvP): `floor(min(damage, max_damage) * multiplier * force_multiplier)`
 - Against mobs (PvE): `floor(min(damage, max_damage) * multiplier * force_multiplier * 0.5)`
-- If the draw force is below `min_force` (or the shot used a non-vanilla custom weapon), no XP is awarded.
+- If the draw force is below `min_force`, or the shot used a crossbow or a non-vanilla custom weapon, no XP is awarded.
 
 ## Configurable Options
 
