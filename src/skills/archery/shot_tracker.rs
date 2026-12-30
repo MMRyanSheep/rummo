@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 
-use super::is_bow;
 use crate::fast_hash::FxHashMap;
 
 const SHOT_TTL: Duration = Duration::from_secs(30);
@@ -27,9 +26,8 @@ struct ShotTracker {
 }
 
 impl ShotTracker {
-    fn record_shot_at(&mut self, uuid: u128, weapon_name: &str, force: f32, now: Instant) {
-        if !is_bow(weapon_name) || !force.is_finite() || force <= 0.0 {
-            // Non-bow shots (e.g. crossbows or custom bows) clear any prior bow force so they award no XP.
+    fn record_shot_at(&mut self, uuid: u128, force: f32, now: Instant) {
+        if !force.is_finite() || force <= 0.0 {
             self.shots.remove(&uuid);
             return;
         }
@@ -68,10 +66,10 @@ fn has_shots() -> bool {
     SHOT_COUNT.load(Ordering::Relaxed) > 0
 }
 
-pub(crate) fn record_shot_uuid(uuid: u128, weapon_name: &str, force: f32) {
+pub(crate) fn record_shot_uuid(uuid: u128, force: f32) {
     let now = Instant::now();
     let mut tracker = SHOT_TRACKER.lock().expect("archery shot tracker lock");
-    tracker.record_shot_at(uuid, weapon_name, force, now);
+    tracker.record_shot_at(uuid, force, now);
     SHOT_COUNT.store(tracker.shots.len(), Ordering::Relaxed);
 }
 
@@ -141,7 +139,7 @@ mod tests {
 
         assert_eq!(tracker.force_for_at(1, start), None);
 
-        tracker.record_shot_at(1, "minecraft:bow", 0.65, start);
+        tracker.record_shot_at(1, 0.65, start);
         assert_eq!(tracker.force_for_at(1, start), Some(0.65));
 
         // Subsequent hits (e.g. Piercing or Multishot) still read the shot force until overwritten or expired.
@@ -151,31 +149,26 @@ mod tests {
         );
 
         // Forces above 1.0 are clamped to 1.0.
-        tracker.record_shot_at(1, "minecraft:bow", 1.5, start + Duration::from_secs(1));
+        tracker.record_shot_at(1, 1.5, start + Duration::from_secs(1));
         assert_eq!(
             tracker.force_for_at(1, start + Duration::from_secs(1)),
             Some(1.0)
         );
 
-        // Crossbows, custom weapons, and invalid forces clear any prior bow shot and record nothing.
-        tracker.record_shot_at(2, "minecraft:bow", 0.9, start);
+        // Invalid forces clear any prior bow shot and record nothing.
+        tracker.record_shot_at(2, 0.9, start);
         assert_eq!(tracker.force_for_at(2, start), Some(0.9));
-        tracker.record_shot_at(2, "minecraft:crossbow", 1.0, start);
+        tracker.record_shot_at(2, f32::NAN, start);
         assert_eq!(tracker.force_for_at(2, start), None);
 
-        tracker.record_shot_at(3, "minecraft:bow", 0.8, start);
-        tracker.record_shot_at(3, "custom:bow", 1.0, start);
+        tracker.record_shot_at(3, 0.8, start);
+        tracker.record_shot_at(3, -0.5, start);
         assert_eq!(tracker.force_for_at(3, start), None);
 
-        tracker.record_shot_at(4, "minecraft:bow", f32::NAN, start);
-        assert_eq!(tracker.force_for_at(4, start), None);
-        tracker.record_shot_at(5, "minecraft:bow", -0.5, start);
-        assert_eq!(tracker.force_for_at(5, start), None);
-
         // Player clear removes only that player.
-        tracker.record_shot_at(6, "minecraft:bow", 0.7, start);
-        tracker.clear_player(6);
-        assert_eq!(tracker.force_for_at(6, start), None);
+        tracker.record_shot_at(4, 0.7, start);
+        tracker.clear_player(4);
+        assert_eq!(tracker.force_for_at(4, start), None);
         assert_eq!(
             tracker.force_for_at(1, start + Duration::from_secs(2)),
             Some(1.0)

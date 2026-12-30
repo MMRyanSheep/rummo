@@ -41,6 +41,7 @@ const FORGING_PERMISSION: &str = "rummo:commands.forging";
 const ALCHEMY_PERMISSION: &str = "rummo:commands.alchemy";
 const TAMING_PERMISSION: &str = "rummo:commands.taming";
 const ARCHERY_PERMISSION: &str = "rummo:commands.archery";
+const CROSSBOWS_PERMISSION: &str = "rummo:commands.crossbows";
 const SALVAGE_PERMISSION: &str = "rummo:commands.salvage";
 const SMELTING_PERMISSION: &str = "rummo:commands.smelting";
 
@@ -99,6 +100,7 @@ const SKILL_COMMANDS: &[(SkillType, &str)] = &[
     (SkillType::Alchemy, ALCHEMY_PERMISSION),
     (SkillType::Taming, TAMING_PERMISSION),
     (SkillType::Archery, ARCHERY_PERMISSION),
+    (SkillType::Crossbows, CROSSBOWS_PERMISSION),
 ];
 const CHILD_SKILL_COMMANDS: &[(ChildSkillType, &str)] = &[
     (ChildSkillType::Salvage, SALVAGE_PERMISSION),
@@ -627,6 +629,7 @@ mod tests {
             SkillType::Alchemy,
             SkillType::Taming,
             SkillType::Archery,
+            SkillType::Crossbows,
         ];
         // Compile-time check so adding a SkillType reminds us to register its command.
         for skill in all_skills {
@@ -644,7 +647,8 @@ mod tests {
                 | SkillType::Forging
                 | SkillType::Alchemy
                 | SkillType::Taming
-                | SkillType::Archery => {}
+                | SkillType::Archery
+                | SkillType::Crossbows => {}
             }
             let permission = SKILL_COMMANDS
                 .iter()

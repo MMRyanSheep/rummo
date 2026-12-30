@@ -20,5 +20,6 @@ pub(crate) mod player_harvest_block_event;
 pub(crate) mod player_index;
 pub(crate) mod player_join_event;
 pub(crate) mod player_leave_event;
+pub(crate) mod projectile_launch_event;
 pub(crate) mod right_click_air_event;
 pub(crate) mod right_click_block_event;

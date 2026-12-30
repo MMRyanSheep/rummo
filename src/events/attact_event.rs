@@ -9,6 +9,8 @@ use crate::abilities::unarmed::berserk;
 use crate::skills::archery;
 use crate::skills::archery::config::{ArcheryConfig, ArcheryExperienceConfig};
 use crate::skills::axes::{armor, effects, is_axe};
+use crate::skills::crossbows;
+use crate::skills::crossbows::config::{CrossbowsConfig, CrossbowsExperienceConfig};
 use crate::skills::experience_for_damage;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::maces::{self, is_mace};
@@ -30,6 +32,7 @@ pub(crate) fn register(
     spears: SpearsConfig,
     taming: TamingConfig,
     archery: ArcheryConfig,
+    crossbows: CrossbowsConfig,
 ) {
     context.register_event_handler(
         CombatAttack {
@@ -38,6 +41,7 @@ pub(crate) fn register(
             spears,
             taming,
             archery,
+            crossbows,
         },
         EventPriority::Normal,
         true,
@@ -50,6 +54,7 @@ struct CombatAttack {
     spears: SpearsConfig,
     taming: TamingConfig,
     archery: ArcheryConfig,
+    crossbows: CrossbowsConfig,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,7 +132,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
             return;
         }
-        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and Archery XP.
+        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and ranged arrow XP.
         if !cause.is_player_attack() {
             match cause {
                 AttackCause::Mob => award_pet_taming_exp(
@@ -136,9 +141,13 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     defender.as_ref(),
                     &self.taming.combat_experience,
                 ),
-                AttackCause::Arrow => {
-                    award_archery_exp(&server, &data, defender.as_ref(), &self.archery.experience)
-                }
+                AttackCause::Arrow => award_ranged_arrow_exp(
+                    &server,
+                    &data,
+                    defender.as_ref(),
+                    &self.archery.experience,
+                    &self.crossbows.experience,
+                ),
                 AttackCause::Player
                 | AttackCause::MaceSmash
                 | AttackCause::Spear
@@ -295,7 +304,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Alchemy
             | SkillType::Excavation
             | SkillType::Taming
-            | SkillType::Archery => {}
+            | SkillType::Archery
+            | SkillType::Crossbows => {}
         }
 
         if data.damage != original_damage
@@ -366,12 +376,13 @@ fn award_pet_taming_exp(
     }
 }
 
-/// Awards Archery experience to an arrow's online shooter when it damages a valid target.
-fn award_archery_exp(
+/// Awards Crossbows or Archery experience to an arrow's online shooter when it damages a valid target.
+fn award_ranged_arrow_exp(
     server: &Server,
     data: &EntityDamageByEntityEvent,
     defender: Option<&(Player, u128)>,
-    config: &ArcheryExperienceConfig,
+    archery_config: &ArcheryExperienceConfig,
+    crossbows_config: &CrossbowsExperienceConfig,
 ) {
     let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
         let uuid = from_pumpkin_uuid(pumpkin_uuid);
@@ -393,14 +404,57 @@ fn award_archery_exp(
     }
 
     let target_is_player = defender.is_some();
-    let valid_living_target = target_is_player
-        || data
+    let target_entity = if target_is_player {
+        None
+    } else {
+        let Some(entity) = data
             .target_world
             .get_entity_by_id(data.entity_id)
-            .is_some_and(|entity| {
-                entity.get_type() != EntityType::ArmorStand && entity.is_living()
-            });
-    if !valid_living_target {
+            .filter(|entity| entity.get_type() != EntityType::ArmorStand && entity.is_living())
+        else {
+            return;
+        };
+        Some(entity)
+    };
+
+    // FIXME(pumpkin-upstream): Upstream Pumpkin's player `CrossbowItem` does not fire
+    // `EntityShootBowEvent` yet, so Crossbows XP will not take effect in-game until upstream wires it.
+    if let Some(shot) = crossbows::shot_tracker::shot_for_projectile(data.damager_id, shooter_uuid)
+    {
+        if from_pumpkin_uuid(data.target_world.get_uuid()) != shot.world_uuid {
+            return;
+        }
+        let target_pos = if let Some((defender_player, _)) = defender {
+            defender_player.get_position()
+        } else if let Some(entity) = target_entity.as_ref() {
+            entity.get_position()
+        } else {
+            return;
+        };
+        let Some(distance) = crossbows::distance_3d(shot.launch_pos, target_pos) else {
+            return;
+        };
+        let experience = crossbows::experience_for_arrow_damage(
+            crossbows_config,
+            data.damage,
+            distance,
+            target_is_player,
+        );
+        if experience == 0 {
+            return;
+        }
+        if let Err(error) = SkillManager::add_exp_with_uuid(
+            &shooter,
+            shooter_uuid,
+            SkillType::Crossbows,
+            experience,
+        ) {
+            tracing::error!(
+                damager_id = data.damager_id,
+                %error,
+                "Failed to add crossbows experience"
+            );
+        }
         return;
     }
 
@@ -410,7 +464,7 @@ fn award_archery_exp(
         return;
     };
     let experience =
-        archery::experience_for_arrow_damage(config, data.damage, force, target_is_player);
+        archery::experience_for_arrow_damage(archery_config, data.damage, force, target_is_player);
     if experience == 0 {
         return;
     }

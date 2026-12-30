@@ -16,6 +16,7 @@ excavation = "挖掘"
 alchemy = "炼金"
 taming = "驯兽"
 archery = "箭术"
+crossbows = "弩术"
 salvage = "拆解"
 smelting = "冶炼"
 # Shown by staff skill commands.
@@ -59,6 +60,7 @@ forging = "在铁块处修复工具与武器"
 alchemy = "酿造药水"
 taming = "驯服生物与宠物战斗"
 archery = "使用弓射箭命中目标"
+crossbows = "使用弩射箭命中目标"
 
 [skill_panel.sub_skill.super_breaker]
 description = "手持镐右键空气激活，大幅提升挖掘效率。"

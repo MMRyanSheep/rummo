@@ -4,6 +4,7 @@ mod announcement;
 pub(crate) mod archery;
 pub(crate) mod axes;
 pub(crate) mod block_experience;
+pub(crate) mod crossbows;
 pub(crate) mod excavation;
 mod experience;
 pub(crate) mod forging;

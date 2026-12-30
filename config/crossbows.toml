@@ -1,0 +1,12 @@
+# Crossbows experience awarded when a crossbow arrow damages a living mob or player.
+# Formula: floor(min(damage, max_damage) * multiplier * distance_multiplier), halved for non-player targets (PvE).
+# Where distance_multiplier scales linearly from 1.0 at 0 blocks to max_distance_multiplier at max_distance blocks.
+[experience]
+# Base multiplier applied to crossbow arrow damage before distance and PvE scaling (0.0 or higher; 0.0 disables).
+multiplier = 1.0
+# Maximum per-hit damage counted toward Crossbows experience before distance and PvE scaling (0.0 or higher).
+max_damage = 100.0
+# Distance in blocks at which the maximum distance multiplier is reached (0.0 disables distance bonus).
+max_distance = 50.0
+# Maximum distance multiplier applied at or beyond max_distance blocks (1.0 or higher).
+max_distance_multiplier = 2.25
