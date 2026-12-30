@@ -420,6 +420,7 @@ mod tests {
             SkillType::Excavation.name_key(),
             SkillType::Alchemy.name_key(),
             SkillType::Taming.name_key(),
+            SkillType::Archery.name_key(),
             ChildSkillType::Salvage.name_key(),
             ChildSkillType::Smelting.name_key(),
             "forging.window_title",

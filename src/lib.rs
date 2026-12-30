@@ -23,14 +23,15 @@ use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
     attact_event, block_break_event, block_drop_item_event, block_place_event, brew_event,
-    brewing_start_event, entity_damage_event, entity_tame_event, furnace_burn_event,
-    furnace_extract_event, furnace_smelt_event, inventory_click_event, inventory_close_event,
-    inventory_drag_event, inventory_open_event, player_exp_change_event,
+    brewing_start_event, entity_damage_event, entity_shoot_bow_event, entity_tame_event,
+    furnace_burn_event, furnace_extract_event, furnace_smelt_event, inventory_click_event,
+    inventory_close_event, inventory_drag_event, inventory_open_event, player_exp_change_event,
     player_harvest_block_event, player_index, player_join_event, player_leave_event,
     right_click_air_event, right_click_block_event,
 };
 use settings::SettingsManager;
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
+use skills::archery::{config::ArcheryConfig, shot_tracker};
 use skills::block_experience::BlockExperienceConfig;
 use skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
@@ -101,6 +102,7 @@ impl Plugin for Rummo {
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
         let taming_config = TamingConfig::load(&directory.join("taming.toml"))?;
+        let archery_config = ArcheryConfig::load(&directory.join("archery.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let salvage_config = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
         let smelting_config = Arc::new(SmeltingConfig::load(&directory.join("smelting.toml"))?);
@@ -176,8 +178,10 @@ impl Plugin for Rummo {
             maces_config,
             spears_config,
             taming_config,
+            archery_config,
         );
         entity_damage_event::register(&context);
+        entity_shoot_bow_event::register(&context);
         entity_tame_event::register(&context, taming_config);
         // FIXME(pumpkin-upstream): Upstream `BlockDropItemEvent` is unfinished, so
         // features driven by this handler do not take effect in-game yet.
@@ -207,6 +211,7 @@ impl Plugin for Rummo {
         player_exp_change_event::register(&context, smelting_config);
         CooldownManager::schedule_cleanup();
         placed_block_tracker::schedule_cleanup();
+        shot_tracker::schedule_cleanup();
         stand_tracker::schedule_cleanup();
         furnace_tracker::schedule_cleanup();
         bossbar_scheduler::register(&context, &boss_bars);
@@ -222,6 +227,7 @@ impl Plugin for Rummo {
         player_index::clear();
         tree_feller::clear();
         placed_block_tracker::clear();
+        shot_tracker::clear();
         stand_tracker::clear();
         furnace_tracker::clear();
         skills::herbalism::clear();
@@ -310,6 +316,7 @@ mod tests {
             (SkillType::Alchemy, "alchemy"),
             (SkillType::Excavation, "excavation"),
             (SkillType::Taming, "taming"),
+            (SkillType::Archery, "archery"),
         ];
         for (skill, expected_id) in persisted {
             assert_eq!(skill.id(), expected_id);

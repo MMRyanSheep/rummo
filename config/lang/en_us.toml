@@ -15,6 +15,7 @@ herbalism = "Herbalism"
 excavation = "Excavation"
 alchemy = "Alchemy"
 taming = "Taming"
+archery = "Archery"
 salvage = "Salvage"
 smelting = "Smelting"
 # Shown by staff skill commands.
@@ -57,6 +58,7 @@ acrobatics = "Taking Fall Damage"
 forging = "Repairing Tools at an Iron Block"
 alchemy = "Brewing Potions"
 taming = "Taming Animals & Pet Combat"
+archery = "Hitting Targets with Bows & Crossbows"
 
 [skill_panel.sub_skill.super_breaker]
 description = "Greatly boosts mining efficiency when right-clicking air with a pickaxe."

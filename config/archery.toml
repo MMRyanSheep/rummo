@@ -1,0 +1,10 @@
+# Archery experience awarded when an arrow damages a living mob or player.
+# Formula: floor(min(damage, max_damage) * multiplier * force_multiplier), halved for non-player targets (PvE).
+# Where force_multiplier is clamp(force, 0.0, 1.0) when force >= min_force, or 0 otherwise.
+[experience]
+# Base multiplier applied to arrow damage before force and PvE scaling (0.0 or higher; 0.0 disables).
+multiplier = 1.0
+# Maximum per-hit damage counted toward Archery experience before force and PvE scaling (0.0 or higher).
+max_damage = 100.0
+# Minimum bow draw force required to gain experience, from 0.0 to 1.0.
+min_force = 0.0

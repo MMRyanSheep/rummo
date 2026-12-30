@@ -501,6 +501,7 @@ fn skill_sections(
         SkillType::Forging => forging_sections(messages, level),
         SkillType::Alchemy => alchemy_sections(messages, level, &context.alchemy_config),
         SkillType::Taming => (Vec::new(), Vec::new()),
+        SkillType::Archery => (Vec::new(), Vec::new()),
     }
 }
 
@@ -1463,6 +1464,7 @@ const fn xp_gain_key(skill: SkillType) -> &'static str {
         SkillType::Forging => "skill_panel.xp_gain.forging",
         SkillType::Alchemy => "skill_panel.xp_gain.alchemy",
         SkillType::Taming => "skill_panel.xp_gain.taming",
+        SkillType::Archery => "skill_panel.xp_gain.archery",
     }
 }
 
@@ -2580,6 +2582,47 @@ mod tests {
                 "",
                 "[]=====[] 驯兽 []=====[]",
                 "经验来源: 驯服生物与宠物战斗",
+                "等级: 100 XP (满级)",
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_archery_panel_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        let panel_en = build_skill_panel(
+            &en,
+            SkillType::Archery,
+            skill_info(SkillType::Archery, 1, 120, Some(2000)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_en),
+            vec![
+                "",
+                "",
+                "[]=====[] Archery []=====[]",
+                "XP GAIN: Hitting Targets with Bows & Crossbows",
+                "LVL: 1 XP(120/2000)",
+            ]
+        );
+
+        let panel_zh = build_skill_panel(
+            &zh,
+            SkillType::Archery,
+            skill_info(SkillType::Archery, 100, 0, None),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_zh),
+            vec![
+                "",
+                "",
+                "[]=====[] 箭术 []=====[]",
+                "经验来源: 使用弓弩射箭命中目标",
                 "等级: 100 XP (满级)",
             ]
         );

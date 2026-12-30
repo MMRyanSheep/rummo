@@ -6,6 +6,8 @@ use pumpkin_plugin_api::{Context, DamageType, EntityType, MobData, Player, Serve
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
+use crate::skills::archery;
+use crate::skills::archery::config::{ArcheryConfig, ArcheryExperienceConfig};
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
 use crate::skills::maces::config::MacesConfig;
@@ -27,6 +29,7 @@ pub(crate) fn register(
     maces: MacesConfig,
     spears: SpearsConfig,
     taming: TamingConfig,
+    archery: ArcheryConfig,
 ) {
     context.register_event_handler(
         CombatAttack {
@@ -34,6 +37,7 @@ pub(crate) fn register(
             maces,
             spears,
             taming,
+            archery,
         },
         EventPriority::Normal,
         true,
@@ -45,6 +49,7 @@ struct CombatAttack {
     maces: MacesConfig,
     spears: SpearsConfig,
     taming: TamingConfig,
+    archery: ArcheryConfig,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,6 +58,7 @@ enum AttackCause {
     MaceSmash,
     Spear,
     Mob,
+    Arrow,
     Other,
 }
 
@@ -72,12 +78,20 @@ impl AttackCause {
             "mace_smash" => Self::MaceSmash,
             "spear" => Self::Spear,
             "mob" => Self::Mob,
+            "arrow" => Self::Arrow,
             _ => Self::Other,
         }
     }
 
     fn is_player_attack(self) -> bool {
         matches!(self, Self::Player | Self::MaceSmash | Self::Spear)
+    }
+
+    fn is_melee_attack(self) -> bool {
+        matches!(
+            self,
+            Self::Player | Self::MaceSmash | Self::Spear | Self::Mob
+        )
     }
 }
 
@@ -95,8 +109,9 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         }
 
         let defender = player_index::get_player_with_uuid(&server, data.entity_id);
-        // A countered hit never lands, so it trains and triggers nothing for the attacker.
-        if let Some((defender, defender_uuid)) = defender.as_ref()
+        // A countered melee hit never lands, so it trains and triggers nothing for the attacker.
+        if cause.is_melee_attack()
+            && let Some((defender, defender_uuid)) = defender.as_ref()
             && data.damager_id != data.entity_id
             && let Some(counter) =
                 roll_counter(&self.swords.counter, defender, *defender_uuid).await
@@ -112,15 +127,22 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
             return;
         }
-        // Mob hits only matter for the counter above and pet combat Taming XP.
+        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and Archery XP.
         if !cause.is_player_attack() {
-            if cause == AttackCause::Mob {
-                award_pet_taming_exp(
+            match cause {
+                AttackCause::Mob => award_pet_taming_exp(
                     &server,
                     &data,
                     defender.as_ref(),
                     &self.taming.combat_experience,
-                );
+                ),
+                AttackCause::Arrow => {
+                    award_archery_exp(&server, &data, defender.as_ref(), &self.archery.experience)
+                }
+                AttackCause::Player
+                | AttackCause::MaceSmash
+                | AttackCause::Spear
+                | AttackCause::Other => {}
             }
             return;
         }
@@ -272,7 +294,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Herbalism
             | SkillType::Alchemy
             | SkillType::Excavation
-            | SkillType::Taming => {}
+            | SkillType::Taming
+            | SkillType::Archery => {}
         }
 
         if data.damage != original_damage
@@ -339,6 +362,64 @@ fn award_pet_taming_exp(
             pet_id = data.damager_id,
             %error,
             "Failed to add pet combat taming experience"
+        );
+    }
+}
+
+/// Awards Archery experience to an arrow's online shooter when it damages a valid target.
+fn award_archery_exp(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+    config: &ArcheryExperienceConfig,
+) {
+    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
+        let uuid = from_pumpkin_uuid(pumpkin_uuid);
+        let Some(player) = server.get_player_by_uuid(pumpkin_uuid) else {
+            return;
+        };
+        (player, uuid)
+    } else if let Some(player_and_uuid) =
+        player_index::get_player_with_uuid(server, data.damager_id)
+    {
+        player_and_uuid
+    } else {
+        return;
+    };
+    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
+        || shooter.as_entity().get_id() as i32 == data.entity_id
+    {
+        return;
+    }
+
+    let target_is_player = defender.is_some();
+    let valid_living_target = target_is_player
+        || data
+            .target_world
+            .get_entity_by_id(data.entity_id)
+            .is_some_and(|entity| {
+                entity.get_type() != EntityType::ArmorStand && entity.is_living()
+            });
+    if !valid_living_target {
+        return;
+    }
+
+    // FIXME(pumpkin-upstream): Pumpkin's player bow/crossbow paths do not fire
+    // `EntityShootBowEvent` yet; fall back to `DEFAULT_FORCE` when no shot was recorded.
+    let force =
+        archery::shot_tracker::force_for_uuid(shooter_uuid).unwrap_or(archery::DEFAULT_FORCE);
+    let experience =
+        archery::experience_for_arrow_damage(config, data.damage, force, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(&shooter, shooter_uuid, SkillType::Archery, experience)
+    {
+        tracing::error!(
+            damager_id = data.damager_id,
+            %error,
+            "Failed to add archery experience"
         );
     }
 }
@@ -448,15 +529,21 @@ fn is_mob_attack(cause: &str) -> bool {
 }
 
 #[cfg(test)]
+fn is_arrow_attack(cause: &str) -> bool {
+    AttackCause::parse(cause) == AttackCause::Arrow
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
-        SkillType, is_mace_smash, is_mob_attack, is_player_attack, is_spear_attack,
-        resolve_attack_skill,
+        AttackCause, SkillType, is_arrow_attack, is_mace_smash, is_mob_attack, is_player_attack,
+        is_spear_attack, resolve_attack_skill,
     };
 
     const PLAYER_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
     const MACE_SMASH_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "mace_smash", scaling: WhenCausedByLivingNonPlayer, id: 26 }"#;
     const SPEAR_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "spear", scaling: WhenCausedByLivingNonPlayer, id: 37 }"#;
+    const ARROW_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "arrow", scaling: WhenCausedByLivingNonPlayer, id: 0 }"#;
 
     #[test]
     fn recognizes_player_melee_mace_smash_and_spear_damage_in_the_host_event() {
@@ -464,20 +551,30 @@ mod tests {
         assert!(!is_mace_smash(PLAYER_CAUSE));
         assert!(!is_spear_attack(PLAYER_CAUSE));
         assert!(!is_mob_attack(PLAYER_CAUSE));
+        assert!(!is_arrow_attack(PLAYER_CAUSE));
 
         assert!(is_mace_smash(MACE_SMASH_CAUSE));
         assert!(!is_player_attack(MACE_SMASH_CAUSE));
         assert!(!is_spear_attack(MACE_SMASH_CAUSE));
         assert!(!is_mob_attack(MACE_SMASH_CAUSE));
+        assert!(!is_arrow_attack(MACE_SMASH_CAUSE));
 
         assert!(is_spear_attack(SPEAR_CAUSE));
         assert!(!is_player_attack(SPEAR_CAUSE));
         assert!(!is_mace_smash(SPEAR_CAUSE));
         assert!(!is_mob_attack(SPEAR_CAUSE));
+        assert!(!is_arrow_attack(SPEAR_CAUSE));
+
+        assert!(is_arrow_attack(ARROW_CAUSE));
+        assert!(!AttackCause::parse(ARROW_CAUSE).is_melee_attack());
+        assert!(!AttackCause::parse(ARROW_CAUSE).is_player_attack());
 
         assert!(is_mob_attack(
             &PLAYER_CAUSE.replace("\"player\"", "\"mob\"")
         ));
+        assert!(
+            AttackCause::parse(&PLAYER_CAUSE.replace("\"player\"", "\"mob\"")).is_melee_attack()
+        );
         for message_id in ["mob", "arrow", "trident", "explosion.player", "thorns"] {
             let cause = PLAYER_CAUSE.replace("\"player\"", &format!("\"{message_id}\""));
             assert!(!is_player_attack(&cause));

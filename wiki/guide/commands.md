@@ -11,7 +11,7 @@
 | `/rummo settings <setting> <true\|false>` | Change a personal setting (currently `showBossBar`) |
 | `/<skill>` | Show your detailed panel for that skill (level, XP, sub-skills, and live stats) |
 
-Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/excavation`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/taming`, `/salvage`, `/smelting`.
+Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/excavation`, `/axes`, `/swords`, `/maces`, `/spears`, `/archery`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/taming`, `/salvage`, `/smelting`.
 
 ## Admin Commands
 
@@ -36,6 +36,7 @@ Valid `<skill>` IDs:
 | `swords` | Swords |
 | `maces` | Maces |
 | `spears` | Spears |
+| `archery` | Archery |
 | `unarmed` | Unarmed |
 | `acrobatics` | Acrobatics |
 | `forging` | Forging |

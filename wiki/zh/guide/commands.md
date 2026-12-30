@@ -11,7 +11,7 @@
 | `/rummo settings <setting> <true\|false>` | 更改该个人设置（当前支持 `showBossBar`） |
 | `/<技能>` | 查看自己对应技能的详细面板（等级、经验、子技能与实时数值） |
 
-可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/taming`、`/salvage`、`/smelting`。
+可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/archery`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/taming`、`/salvage`、`/smelting`。
 
 ## 管理员指令
 
@@ -36,6 +36,7 @@
 | `swords` | 剑术 |
 | `maces` | 重锤 |
 | `spears` | 长矛 |
+| `archery` | 箭术 |
 | `unarmed` | 空手 |
 | `acrobatics` | 杂技 |
 | `forging` | 锻造 |
