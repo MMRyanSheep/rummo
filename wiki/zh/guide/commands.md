@@ -11,7 +11,7 @@
 | `/rummo settings <setting> <true\|false>` | 更改该个人设置（当前支持 `showBossBar`） |
 | `/<技能>` | 查看自己对应技能的详细面板（等级、经验、子技能与实时数值） |
 
-可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/salvage`、`/smelting`。
+可用的技能指令包括：`/mining`、`/woodcutting`、`/herbalism`、`/excavation`、`/axes`、`/swords`、`/maces`、`/spears`、`/unarmed`、`/acrobatics`、`/forging`、`/alchemy`、`/taming`、`/salvage`、`/smelting`。
 
 ## 管理员指令
 
@@ -40,5 +40,6 @@
 | `acrobatics` | 杂技 |
 | `forging` | 锻造 |
 | `alchemy` | 炼金 |
+| `taming` | 驯兽 |
 
 直接修改等级时会保留本级经验；如果超过目标等级的上限，则减少到差 1 点升级。

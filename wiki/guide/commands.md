@@ -11,7 +11,7 @@
 | `/rummo settings <setting> <true\|false>` | Change a personal setting (currently `showBossBar`) |
 | `/<skill>` | Show your detailed panel for that skill (level, XP, sub-skills, and live stats) |
 
-Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/excavation`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/salvage`, `/smelting`.
+Available skill commands: `/mining`, `/woodcutting`, `/herbalism`, `/excavation`, `/axes`, `/swords`, `/maces`, `/spears`, `/unarmed`, `/acrobatics`, `/forging`, `/alchemy`, `/taming`, `/salvage`, `/smelting`.
 
 ## Admin Commands
 
@@ -40,5 +40,6 @@ Valid `<skill>` IDs:
 | `acrobatics` | Acrobatics |
 | `forging` | Forging |
 | `alchemy` | Alchemy |
+| `taming` | Taming |
 
 Changing a level directly preserves XP within the current level; if that XP exceeds the new level's requirement, it is clamped to 1 XP below the next level.

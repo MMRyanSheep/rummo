@@ -27,10 +27,11 @@ pub enum SkillType {
     Herbalism = 9,
     Alchemy = 10,
     Excavation = 11,
+    Taming = 12,
 }
 
 impl SkillType {
-    pub(crate) const COUNT: usize = 12;
+    pub(crate) const COUNT: usize = 13;
     pub(crate) const ALL: [Self; Self::COUNT] = [
         Self::Mining,
         Self::Axes,
@@ -44,6 +45,7 @@ impl SkillType {
         Self::Herbalism,
         Self::Alchemy,
         Self::Excavation,
+        Self::Taming,
     ];
 
     #[inline]
@@ -70,6 +72,7 @@ impl SkillType {
             Self::Herbalism => "herbalism",
             Self::Alchemy => "alchemy",
             Self::Excavation => "excavation",
+            Self::Taming => "taming",
         }
     }
 
@@ -87,6 +90,7 @@ impl SkillType {
             "herbalism" => Some(Self::Herbalism),
             "alchemy" => Some(Self::Alchemy),
             "excavation" => Some(Self::Excavation),
+            "taming" => Some(Self::Taming),
             _ => None,
         }
     }
@@ -105,6 +109,7 @@ impl SkillType {
             Self::Herbalism => "skill.herbalism",
             Self::Alchemy => "skill.alchemy",
             Self::Excavation => "skill.excavation",
+            Self::Taming => "skill.taming",
         }
     }
 }
@@ -474,8 +479,11 @@ fn skill_key(player: &Player, skill_type: SkillType) -> SkillKey {
 }
 
 pub(crate) fn player_uuid(player: &Player) -> u128 {
-    let uuid = player.get_id();
-    (u128::from(uuid.high) << 64) | u128::from(uuid.low)
+    from_pumpkin_uuid(player.get_id())
+}
+
+pub(crate) const fn from_pumpkin_uuid(uuid: Uuid) -> u128 {
+    ((uuid.high as u128) << 64) | (uuid.low as u128)
 }
 
 pub(crate) fn to_pumpkin_uuid(uuid: u128) -> Uuid {
@@ -568,6 +576,12 @@ mod tests {
         );
         assert_eq!(SkillType::Excavation.id(), "excavation");
         assert_eq!(SkillType::Excavation.name_key(), "skill.excavation");
+        assert_eq!(
+            SkillType::from_id(SkillType::Taming.id()),
+            Some(SkillType::Taming)
+        );
+        assert_eq!(SkillType::Taming.id(), "taming");
+        assert_eq!(SkillType::Taming.name_key(), "skill.taming");
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 2005).unwrap();

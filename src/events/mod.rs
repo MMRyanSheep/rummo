@@ -5,6 +5,7 @@ pub(crate) mod block_place_event;
 pub(crate) mod brew_event;
 pub(crate) mod brewing_start_event;
 pub(crate) mod entity_damage_event;
+pub(crate) mod entity_tame_event;
 pub(crate) mod furnace_burn_event;
 pub(crate) mod furnace_extract_event;
 pub(crate) mod furnace_smelt_event;

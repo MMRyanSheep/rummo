@@ -500,6 +500,7 @@ fn skill_sections(
         SkillType::Acrobatics => acrobatics_sections(messages, level),
         SkillType::Forging => forging_sections(messages, level),
         SkillType::Alchemy => alchemy_sections(messages, level, &context.alchemy_config),
+        SkillType::Taming => (Vec::new(), Vec::new()),
     }
 }
 
@@ -1461,6 +1462,7 @@ const fn xp_gain_key(skill: SkillType) -> &'static str {
         SkillType::Acrobatics => "skill_panel.xp_gain.acrobatics",
         SkillType::Forging => "skill_panel.xp_gain.forging",
         SkillType::Alchemy => "skill_panel.xp_gain.alchemy",
+        SkillType::Taming => "skill_panel.xp_gain.taming",
     }
 }
 
@@ -2538,6 +2540,47 @@ mod tests {
                 "已解锁宝藏: 20 / 20",
                 "超级钻头持续时间: 切换模式",
                 "超级钻头加成: 3.0倍 宝藏概率 / 3.0倍 方块经验",
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_taming_panel_in_english_and_chinese() {
+        let context = test_context();
+        let en = Messages::bundled("en_us");
+        let zh = Messages::bundled("zh_cn");
+
+        let panel_en = build_skill_panel(
+            &en,
+            SkillType::Taming,
+            skill_info(SkillType::Taming, 1, 250, Some(2000)),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_en),
+            vec![
+                "",
+                "",
+                "[]=====[] Taming []=====[]",
+                "XP GAIN: Taming Animals & Pet Combat",
+                "LVL: 1 XP(250/2000)",
+            ]
+        );
+
+        let panel_zh = build_skill_panel(
+            &zh,
+            SkillType::Taming,
+            skill_info(SkillType::Taming, 100, 0, None),
+            &context,
+        );
+        assert_eq!(
+            plain_lines(&panel_zh),
+            vec![
+                "",
+                "",
+                "[]=====[] 驯兽 []=====[]",
+                "经验来源: 驯服生物与宠物战斗",
+                "等级: 100 XP (满级)",
             ]
         );
     }

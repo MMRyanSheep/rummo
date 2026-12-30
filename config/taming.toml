@@ -1,0 +1,25 @@
+# Taming experience awarded when taming a mob.
+# Set a value to 0 to disable experience for that mob.
+[tame_experience]
+wolf = 250
+cat = 500
+ocelot = 500
+parrot = 500
+horse = 525
+donkey = 525
+mule = 525
+skeleton_horse = 525
+zombie_horse = 525
+llama = 525
+trader_llama = 525
+camel = 525
+# Fallback experience for any other tameable mob.
+default = 250
+
+# Taming experience awarded when a tamed pet deals combat damage.
+# Formula: floor(min(damage, max_damage) * multiplier), halved for non-player targets (PvE).
+[combat_experience]
+# Multiplier applied to pet combat damage before PvE scaling (0.0 or higher; 0.0 disables).
+multiplier = 1.0
+# Maximum per-hit damage counted toward Taming experience before PvE scaling (0.0 or higher).
+max_damage = 100.0

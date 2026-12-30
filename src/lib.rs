@@ -23,10 +23,11 @@ use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
     attact_event, block_break_event, block_drop_item_event, block_place_event, brew_event,
-    brewing_start_event, entity_damage_event, furnace_burn_event, furnace_extract_event,
-    furnace_smelt_event, inventory_click_event, inventory_close_event, inventory_drag_event,
-    inventory_open_event, player_exp_change_event, player_harvest_block_event, player_index,
-    player_join_event, player_leave_event, right_click_air_event, right_click_block_event,
+    brewing_start_event, entity_damage_event, entity_tame_event, furnace_burn_event,
+    furnace_extract_event, furnace_smelt_event, inventory_click_event, inventory_close_event,
+    inventory_drag_event, inventory_open_event, player_exp_change_event,
+    player_harvest_block_event, player_index, player_join_event, player_leave_event,
+    right_click_air_event, right_click_block_event,
 };
 use settings::SettingsManager;
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
@@ -43,6 +44,7 @@ use skills::smelting::{config::SmeltingConfig, furnace_tracker};
 use skills::spears::config::SpearsConfig;
 use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
+use skills::taming::config::TamingConfig;
 use ui::{bossbar_manager::BossBarManager, bossbar_scheduler, skill_panel::SkillPanelContext};
 
 pub use skills::skill_manager;
@@ -98,6 +100,7 @@ impl Plugin for Rummo {
         let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
         let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
         let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
+        let taming_config = TamingConfig::load(&directory.join("taming.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let salvage_config = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
         let smelting_config = Arc::new(SmeltingConfig::load(&directory.join("smelting.toml"))?);
@@ -167,8 +170,15 @@ impl Plugin for Rummo {
             herbalism_config.clone(),
         );
         block_place_event::register(&context);
-        attact_event::register(&context, swords_config, maces_config, spears_config);
+        attact_event::register(
+            &context,
+            swords_config,
+            maces_config,
+            spears_config,
+            taming_config,
+        );
         entity_damage_event::register(&context);
+        entity_tame_event::register(&context, taming_config);
         // FIXME(pumpkin-upstream): Upstream `BlockDropItemEvent` is unfinished, so
         // features driven by this handler do not take effect in-game yet.
         block_drop_item_event::register(&context, herbalism_config.clone(), excavation_treasures);
@@ -299,6 +309,7 @@ mod tests {
             (SkillType::Herbalism, "herbalism"),
             (SkillType::Alchemy, "alchemy"),
             (SkillType::Excavation, "excavation"),
+            (SkillType::Taming, "taming"),
         ];
         for (skill, expected_id) in persisted {
             assert_eq!(skill.id(), expected_id);

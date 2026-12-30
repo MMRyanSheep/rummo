@@ -2,7 +2,7 @@ use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, DamageType, EntityType, Player, Server};
+use pumpkin_plugin_api::{Context, DamageType, EntityType, MobData, Player, Server};
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
@@ -10,12 +10,14 @@ use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::experience_for_damage;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::maces::{self, is_mace};
-use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 use crate::skills::spears::config::SpearsConfig;
 use crate::skills::spears::{self, is_spear};
 use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
+use crate::skills::taming;
+use crate::skills::taming::config::{CombatExperienceConfig, TamingConfig};
 use crate::skills::unarmed;
 use crate::vanilla_key;
 
@@ -24,12 +26,14 @@ pub(crate) fn register(
     swords: SwordsConfig,
     maces: MacesConfig,
     spears: SpearsConfig,
+    taming: TamingConfig,
 ) {
     context.register_event_handler(
         CombatAttack {
             swords,
             maces,
             spears,
+            taming,
         },
         EventPriority::Normal,
         true,
@@ -40,6 +44,7 @@ struct CombatAttack {
     swords: SwordsConfig,
     maces: MacesConfig,
     spears: SpearsConfig,
+    taming: TamingConfig,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -107,8 +112,16 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
             return;
         }
-        // Mob hits only matter for the counter above.
+        // Mob hits only matter for the counter above and pet combat Taming XP.
         if !cause.is_player_attack() {
+            if cause == AttackCause::Mob {
+                award_pet_taming_exp(
+                    &server,
+                    &data,
+                    defender.as_ref(),
+                    &self.taming.combat_experience,
+                );
+            }
             return;
         }
         let Some((attacker, attacker_uuid)) =
@@ -258,7 +271,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Woodcutting
             | SkillType::Herbalism
             | SkillType::Alchemy
-            | SkillType::Excavation => {}
+            | SkillType::Excavation
+            | SkillType::Taming => {}
         }
 
         if data.damage != original_damage
@@ -266,6 +280,66 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         {
             tracing::error!(%error, "Failed to apply combat damage changes");
         }
+    }
+}
+
+/// Awards Taming experience to a tamed wolf's online owner when the wolf damages a valid target.
+fn award_pet_taming_exp(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+    config: &CombatExperienceConfig,
+) {
+    if data.damager_id == data.entity_id {
+        return;
+    }
+    let Some(damager) = data.target_world.get_entity_by_id(data.damager_id) else {
+        return;
+    };
+    if damager.get_type() != EntityType::Wolf {
+        return;
+    }
+    let Some(mob) = damager.as_mob() else {
+        return;
+    };
+    let MobData::Wolf(wolf_data) = mob.get_mob_data() else {
+        return;
+    };
+    let Some(owner_pumpkin_uuid) = taming::tamed_wolf_owner(&wolf_data) else {
+        return;
+    };
+    let owner_uuid = from_pumpkin_uuid(owner_pumpkin_uuid);
+    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == owner_uuid) {
+        return;
+    }
+    let Some(owner) = server.get_player_by_uuid(owner_pumpkin_uuid) else {
+        return;
+    };
+
+    let target_is_player = defender.is_some();
+    let valid_living_target = target_is_player
+        || data
+            .target_world
+            .get_entity_by_id(data.entity_id)
+            .is_some_and(|entity| {
+                entity.get_type() != EntityType::ArmorStand && entity.is_living()
+            });
+    if !valid_living_target {
+        return;
+    }
+
+    let experience = taming::experience_for_pet_damage(config, data.damage, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(&owner, owner_uuid, SkillType::Taming, experience)
+    {
+        tracing::error!(
+            pet_id = data.damager_id,
+            %error,
+            "Failed to add pet combat taming experience"
+        );
     }
 }
 
