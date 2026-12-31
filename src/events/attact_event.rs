@@ -2,15 +2,15 @@ use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, DamageType, EntityType, MobData, Player, Server};
+use pumpkin_plugin_api::{Context, DamageType, EntityType, Player, Server};
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
 use crate::skills::archery;
-use crate::skills::archery::config::{ArcheryConfig, ArcheryExperienceConfig};
+use crate::skills::archery::config::ArcheryConfig;
 use crate::skills::axes::{armor, effects, is_axe};
 use crate::skills::crossbows;
-use crate::skills::crossbows::config::{CrossbowsConfig, CrossbowsExperienceConfig};
+use crate::skills::crossbows::config::CrossbowsConfig;
 use crate::skills::experience_for_damage;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::maces::{self, is_mace};
@@ -21,8 +21,8 @@ use crate::skills::swords::config::{CounterConfig, SwordsConfig};
 use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
 use crate::skills::taming;
-use crate::skills::taming::config::{CombatExperienceConfig, TamingConfig};
-use crate::skills::tridents::config::{TridentsConfig, TridentsExperienceConfig};
+use crate::skills::taming::config::TamingConfig;
+use crate::skills::tridents::config::TridentsConfig;
 use crate::skills::tridents::{self, is_trident};
 use crate::skills::unarmed;
 use crate::vanilla_key;
@@ -74,6 +74,7 @@ impl AttackCause {
         }
     }
 
+    #[cfg(test)]
     fn is_player_attack(self) -> bool {
         matches!(self, Self::Player | Self::MaceSmash | Self::Spear)
     }
@@ -100,6 +101,9 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
         }
 
         let defender = player_index::get_player_with_uuid(&server, data.entity_id);
+        let defender_player = defender.as_ref().map(|(player, _)| player);
+        let target_is_player = defender_player.is_some();
+
         // A countered melee hit never lands, so it trains and triggers nothing for the attacker.
         if cause.is_melee_attack()
             && let Some((defender, defender_uuid)) = defender.as_ref()
@@ -118,59 +122,78 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
             }
             return;
         }
-        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and ranged weapon XP.
-        if !cause.is_player_attack() {
-            match cause {
-                AttackCause::Mob => award_pet_taming_exp(
-                    &server,
-                    &data,
-                    defender.as_ref(),
-                    &self.taming.combat_experience,
-                ),
-                AttackCause::Arrow => award_ranged_arrow_exp(
-                    &server,
-                    &data,
-                    defender.as_ref(),
-                    &self.archery.experience,
-                    &self.crossbows.experience,
-                ),
-                AttackCause::Trident => award_thrown_trident_exp(
-                    &server,
-                    &data,
-                    defender.as_ref(),
-                    &self.tridents.experience,
-                ),
-                AttackCause::Player
-                | AttackCause::MaceSmash
-                | AttackCause::Spear
-                | AttackCause::Other => {}
+
+        if cause == AttackCause::Mob {
+            taming::award_pet_combat_exp(
+                &server,
+                &data,
+                defender.as_ref(),
+                &self.taming.combat_experience,
+            );
+            return;
+        }
+
+        let Some((attacker, attacker_uuid)) = (match cause {
+            AttackCause::Player | AttackCause::MaceSmash | AttackCause::Spear => (data.damager_id
+                != data.entity_id)
+                .then(|| player_index::get_player_with_uuid(&server, data.damager_id))
+                .flatten(),
+            AttackCause::Arrow | AttackCause::Trident => {
+                resolve_ranged_shooter(&server, &data, defender.as_ref())
             }
-            return;
-        }
-        if data.damager_id == data.entity_id {
-            return;
-        }
-        let Some((attacker, attacker_uuid)) =
-            player_index::get_player_with_uuid(&server, data.damager_id)
-        else {
+            AttackCause::Mob | AttackCause::Other => None,
+        }) else {
             return;
         };
 
-        let target_is_player = defender.is_some();
-        let defender_player = defender.as_ref().map(|(player, _)| player);
-        let target_living = if target_is_player {
+        let target_entity = if target_is_player {
             None
         } else {
-            let Some(living) = data
+            let Some(entity) = data
                 .target_world
                 .get_entity_by_id(data.entity_id)
-                .filter(|entity| entity.get_type() != EntityType::ArmorStand)
-                .and_then(|entity| entity.as_living())
+                .filter(|entity| entity.get_type() != EntityType::ArmorStand && entity.is_living())
             else {
                 return;
             };
-            Some(living)
+            Some(entity)
         };
+
+        match cause {
+            AttackCause::Trident => {
+                tridents::award_thrown_exp(
+                    &attacker,
+                    attacker_uuid,
+                    data.damager_id,
+                    data.damage,
+                    target_is_player,
+                    &self.tridents.experience,
+                );
+                return;
+            }
+            AttackCause::Arrow => {
+                if !crossbows::try_award_arrow_exp(
+                    &attacker,
+                    attacker_uuid,
+                    &data,
+                    defender_player,
+                    target_entity.as_ref(),
+                    &self.crossbows.experience,
+                ) {
+                    archery::award_arrow_exp(
+                        &attacker,
+                        attacker_uuid,
+                        data.damager_id,
+                        data.damage,
+                        target_is_player,
+                        &self.archery.experience,
+                    );
+                }
+                return;
+            }
+            AttackCause::Player | AttackCause::MaceSmash | AttackCause::Spear => {}
+            AttackCause::Mob | AttackCause::Other => return,
+        }
 
         let Some(skill) = attack_skill(&attacker, cause).await else {
             return;
@@ -254,10 +277,12 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
                             maces::cripple::FULL_ATTACK_STRENGTH,
                         )
                         .await;
-                    } else if let Some(target) = target_living.as_ref() {
+                    } else if let Some(target) =
+                        target_entity.as_ref().and_then(|entity| entity.as_living())
+                    {
                         maces::cripple::try_cripple_living(
                             &self.maces.cripple,
-                            target,
+                            &target,
                             level,
                             maces::cripple::FULL_ATTACK_STRENGTH,
                         )
@@ -304,66 +329,6 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
     }
 }
 
-/// Awards Taming experience to a tamed wolf's online owner when the wolf damages a valid target.
-fn award_pet_taming_exp(
-    server: &Server,
-    data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
-    config: &CombatExperienceConfig,
-) {
-    if data.damager_id == data.entity_id {
-        return;
-    }
-    let Some(damager) = data.target_world.get_entity_by_id(data.damager_id) else {
-        return;
-    };
-    if damager.get_type() != EntityType::Wolf {
-        return;
-    }
-    let Some(mob) = damager.as_mob() else {
-        return;
-    };
-    let MobData::Wolf(wolf_data) = mob.get_mob_data() else {
-        return;
-    };
-    let Some(owner_pumpkin_uuid) = taming::tamed_wolf_owner(&wolf_data) else {
-        return;
-    };
-    let owner_uuid = from_pumpkin_uuid(owner_pumpkin_uuid);
-    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == owner_uuid) {
-        return;
-    }
-    let Some(owner) = server.get_player_by_uuid(owner_pumpkin_uuid) else {
-        return;
-    };
-
-    let target_is_player = defender.is_some();
-    let valid_living_target = target_is_player
-        || data
-            .target_world
-            .get_entity_by_id(data.entity_id)
-            .is_some_and(|entity| {
-                entity.get_type() != EntityType::ArmorStand && entity.is_living()
-            });
-    if !valid_living_target {
-        return;
-    }
-
-    let experience = taming::experience_for_pet_damage(config, data.damage, target_is_player);
-    if experience == 0 {
-        return;
-    }
-    if let Err(error) =
-        SkillManager::add_exp_with_uuid(&owner, owner_uuid, SkillType::Taming, experience)
-    {
-        tracing::error!(
-            pet_id = data.damager_id,
-            %error,
-            "Failed to add pet combat taming experience"
-        );
-    }
-}
-
 /// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits.
 fn resolve_ranged_shooter(
     server: &Server,
@@ -383,132 +348,6 @@ fn resolve_ranged_shooter(
         return None;
     }
     Some((shooter, shooter_uuid))
-}
-
-/// Awards Crossbows or Archery experience to an arrow's online shooter when it damages a valid target.
-fn award_ranged_arrow_exp(
-    server: &Server,
-    data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
-    archery_config: &ArcheryExperienceConfig,
-    crossbows_config: &CrossbowsExperienceConfig,
-) {
-    let Some((shooter, shooter_uuid)) = resolve_ranged_shooter(server, data, defender) else {
-        return;
-    };
-
-    let target_is_player = defender.is_some();
-    let target_entity = if target_is_player {
-        None
-    } else {
-        let Some(entity) = data
-            .target_world
-            .get_entity_by_id(data.entity_id)
-            .filter(|entity| entity.get_type() != EntityType::ArmorStand && entity.is_living())
-        else {
-            return;
-        };
-        Some(entity)
-    };
-
-    // FIXME(pumpkin-upstream): Upstream Pumpkin's player `CrossbowItem` does not fire
-    // `EntityShootBowEvent` yet, so Crossbows XP will not take effect in-game until upstream wires it.
-    if let Some(shot) = crossbows::shot_tracker::shot_for_projectile(data.damager_id, shooter_uuid)
-    {
-        if from_pumpkin_uuid(data.target_world.get_uuid()) != shot.world_uuid {
-            return;
-        }
-        let target_pos = if let Some((defender_player, _)) = defender {
-            defender_player.get_position()
-        } else if let Some(entity) = target_entity.as_ref() {
-            entity.get_position()
-        } else {
-            return;
-        };
-        let Some(distance) = crossbows::distance_3d(shot.launch_pos, target_pos) else {
-            return;
-        };
-        let experience = crossbows::experience_for_arrow_damage(
-            crossbows_config,
-            data.damage,
-            distance,
-            target_is_player,
-        );
-        if experience == 0 {
-            return;
-        }
-        if let Err(error) = SkillManager::add_exp_with_uuid(
-            &shooter,
-            shooter_uuid,
-            SkillType::Crossbows,
-            experience,
-        ) {
-            tracing::error!(
-                damager_id = data.damager_id,
-                %error,
-                "Failed to add crossbows experience"
-            );
-        }
-        return;
-    }
-
-    // FIXME(pumpkin-upstream): Upstream Pumpkin's player `BowItem` does not fire
-    // `EntityShootBowEvent` yet, so Archery XP will not take effect in-game until upstream wires it.
-    let Some(force) = archery::shot_tracker::force_for_uuid(shooter_uuid) else {
-        return;
-    };
-    let experience =
-        archery::experience_for_arrow_damage(archery_config, data.damage, force, target_is_player);
-    if experience == 0 {
-        return;
-    }
-    if let Err(error) =
-        SkillManager::add_exp_with_uuid(&shooter, shooter_uuid, SkillType::Archery, experience)
-    {
-        tracing::error!(
-            damager_id = data.damager_id,
-            %error,
-            "Failed to add archery experience"
-        );
-    }
-}
-
-/// Awards Tridents experience to a thrown trident's online owner when it damages a valid target.
-fn award_thrown_trident_exp(
-    server: &Server,
-    data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
-    config: &TridentsExperienceConfig,
-) {
-    let Some((thrower, thrower_uuid)) = resolve_ranged_shooter(server, data, defender) else {
-        return;
-    };
-
-    let target_is_player = defender.is_some();
-    let valid_living_target = target_is_player
-        || data
-            .target_world
-            .get_entity_by_id(data.entity_id)
-            .is_some_and(|entity| {
-                entity.get_type() != EntityType::ArmorStand && entity.is_living()
-            });
-    if !valid_living_target {
-        return;
-    }
-
-    let experience = tridents::experience_for_damage(config, data.damage, target_is_player);
-    if experience == 0 {
-        return;
-    }
-    if let Err(error) =
-        SkillManager::add_exp_with_uuid(&thrower, thrower_uuid, SkillType::Tridents, experience)
-    {
-        tracing::error!(
-            damager_id = data.damager_id,
-            %error,
-            "Failed to add tridents experience"
-        );
-    }
 }
 
 /// The combat skill trained by the attack, based on the damage cause and held weapon.

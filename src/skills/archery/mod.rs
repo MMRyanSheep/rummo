@@ -1,6 +1,9 @@
 pub(crate) mod config;
 pub(crate) mod shot_tracker;
 
+use pumpkin_plugin_api::Player;
+
+use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::vanilla_key;
 
 use self::config::ArcheryExperienceConfig;
@@ -54,6 +57,35 @@ pub(crate) fn experience_for_arrow_damage(
         return 0;
     }
     scaled.floor().min(f64::from(u32::MAX)) as u32
+}
+
+/// Awards Archery experience to an arrow's online shooter based on the tracked bow draw force.
+pub(crate) fn award_arrow_exp(
+    shooter: &Player,
+    shooter_uuid: u128,
+    damager_id: i32,
+    damage: f32,
+    target_is_player: bool,
+    config: &ArcheryExperienceConfig,
+) {
+    // FIXME(pumpkin-upstream): Upstream Pumpkin's player `BowItem` does not fire
+    // `EntityShootBowEvent` yet, so Archery XP will not take effect in-game until upstream wires it.
+    let Some(force) = shot_tracker::force_for_uuid(shooter_uuid) else {
+        return;
+    };
+    let experience = experience_for_arrow_damage(config, damage, force, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(shooter, shooter_uuid, SkillType::Archery, experience)
+    {
+        tracing::error!(
+            damager_id,
+            %error,
+            "Failed to add archery experience"
+        );
+    }
 }
 
 #[cfg(test)]

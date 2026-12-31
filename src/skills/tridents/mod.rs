@@ -1,5 +1,8 @@
 pub(crate) mod config;
 
+use pumpkin_plugin_api::Player;
+
+use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::vanilla_key;
 
 use self::config::TridentsExperienceConfig;
@@ -36,6 +39,30 @@ pub(crate) fn experience_for_damage(
         return 0;
     }
     scaled.floor().min(f64::from(u32::MAX)) as u32
+}
+
+/// Awards Tridents experience to a thrown trident's online owner for a hit against a valid target.
+pub(crate) fn award_thrown_exp(
+    thrower: &Player,
+    thrower_uuid: u128,
+    damager_id: i32,
+    damage: f32,
+    target_is_player: bool,
+    config: &TridentsExperienceConfig,
+) {
+    let experience = experience_for_damage(config, damage, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(thrower, thrower_uuid, SkillType::Tridents, experience)
+    {
+        tracing::error!(
+            damager_id,
+            %error,
+            "Failed to add tridents experience"
+        );
+    }
 }
 
 #[cfg(test)]

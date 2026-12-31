@@ -1,9 +1,11 @@
 pub(crate) mod config;
 
-use pumpkin_plugin_api::WolfData;
+use pumpkin_plugin_api::events::EntityDamageByEntityEvent;
 use pumpkin_plugin_api::uuid::Uuid;
+use pumpkin_plugin_api::{EntityType, MobData, Player, Server, WolfData};
 
 use self::config::CombatExperienceConfig;
+use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
@@ -41,6 +43,66 @@ pub(crate) fn experience_for_pet_damage(
         return 0;
     }
     scaled.floor().min(f64::from(u32::MAX)) as u32
+}
+
+/// Awards Taming experience to a tamed wolf's online owner when the wolf damages a valid target.
+pub(crate) fn award_pet_combat_exp(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+    config: &CombatExperienceConfig,
+) {
+    if data.damager_id == data.entity_id {
+        return;
+    }
+    let Some(damager) = data.target_world.get_entity_by_id(data.damager_id) else {
+        return;
+    };
+    if damager.get_type() != EntityType::Wolf {
+        return;
+    }
+    let Some(mob) = damager.as_mob() else {
+        return;
+    };
+    let MobData::Wolf(wolf_data) = mob.get_mob_data() else {
+        return;
+    };
+    let Some(owner_pumpkin_uuid) = tamed_wolf_owner(&wolf_data) else {
+        return;
+    };
+    let owner_uuid = from_pumpkin_uuid(owner_pumpkin_uuid);
+    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == owner_uuid) {
+        return;
+    }
+    let Some(owner) = server.get_player_by_uuid(owner_pumpkin_uuid) else {
+        return;
+    };
+
+    let target_is_player = defender.is_some();
+    let valid_living_target = target_is_player
+        || data
+            .target_world
+            .get_entity_by_id(data.entity_id)
+            .is_some_and(|entity| {
+                entity.get_type() != EntityType::ArmorStand && entity.is_living()
+            });
+    if !valid_living_target {
+        return;
+    }
+
+    let experience = experience_for_pet_damage(config, data.damage, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(&owner, owner_uuid, SkillType::Taming, experience)
+    {
+        tracing::error!(
+            pet_id = data.damager_id,
+            %error,
+            "Failed to add pet combat taming experience"
+        );
+    }
 }
 
 #[cfg(test)]
