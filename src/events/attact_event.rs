@@ -2,7 +2,7 @@ use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, DamageType, EntityType, Player, Server};
+use pumpkin_plugin_api::{Context, EntityType, Player, Server};
 
 use super::player_index;
 use crate::abilities::unarmed::berserk;
@@ -17,8 +17,7 @@ use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 use crate::skills::spears::config::SpearsConfig;
 use crate::skills::spears::{self, is_spear};
-use crate::skills::swords::config::{CounterConfig, SwordsConfig};
-use crate::skills::swords::counter::{self, Counter};
+use crate::skills::swords::config::SwordsConfig;
 use crate::skills::swords::{self, is_sword};
 use crate::skills::taming;
 use crate::skills::taming::config::TamingConfig;
@@ -108,17 +107,18 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
         if cause.is_melee_attack()
             && let Some((defender, defender_uuid)) = defender.as_ref()
             && data.damager_id != data.entity_id
-            && let Some(counter) =
-                roll_counter(&self.swords.counter, defender, *defender_uuid).await
+            && swords::counter::try_counter(
+                &self.swords.counter,
+                defender,
+                *defender_uuid,
+                data.damager_id,
+                data.damage,
+            )
+            .await
         {
-            let damager_id = data.damager_id;
-            let damage = data.damage;
             data.cancelled = true;
             if let Err(error) = event.set(data) {
                 tracing::error!(%error, "Failed to cancel countered attack");
-            }
-            if counter == Counter::Reflected {
-                reflect_damage(defender, damager_id, damage).await;
             }
             return;
         }
@@ -402,36 +402,6 @@ fn resolve_attack_skill_parsed(
         Some(id) if is_spear(id) => Some(SkillType::Spears),
         Some(id) if is_trident(id) => Some(SkillType::Tridents),
         _ => None,
-    }
-}
-
-/// Rolls the defender's counter attack, checking cached level and RNG before touching the host item stack.
-async fn roll_counter(
-    config: &CounterConfig,
-    defender: &Player,
-    defender_uuid: u128,
-) -> Option<Counter> {
-    let level = match SkillManager::get_level_by_uuid(defender_uuid, SkillType::Swords) {
-        Ok(level) => level,
-        Err(error) => {
-            tracing::error!(defender_id = defender.as_entity().get_id(), %error, "Failed to read swords level for counter");
-            return None;
-        }
-    };
-    let counter = counter::roll(config, level)?;
-    let stack = defender.get_item_in_hand(Hand::Right)?;
-    is_sword(&stack.get_registry_key().await).then_some(counter)
-}
-
-/// Deals a countered hit back to the living entity that made it.
-async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
-    if let Some(attacker) = defender
-        .get_world()
-        .get_entity_by_id(attacker_id)
-        .and_then(|entity| entity.as_living())
-    {
-        // Damage dealt by a plugin has no attacker, so it cannot be countered again.
-        attacker.damage(damage, DamageType::Thorns).await;
     }
 }
 

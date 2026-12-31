@@ -1,17 +1,75 @@
 //! Counter attack: a player holding a sword may negate a melee hit and send it back.
 
+use pumpkin_plugin_api::common::Hand;
+use pumpkin_plugin_api::{DamageType, Player};
+
 use super::config::CounterConfig;
+use super::is_sword;
+use crate::skills::skill_manager::{SkillManager, SkillType};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Counter {
+enum Counter {
     /// The hit is negated.
     Blocked,
     /// The hit is negated and dealt back to the attacker.
     Reflected,
 }
 
+/// Attempts a counter attack for a melee hit on `defender`, reflecting damage when rolled.
+///
+/// Returns `true` when the hit was countered and should be cancelled.
+pub(crate) async fn try_counter(
+    config: &CounterConfig,
+    defender: &Player,
+    defender_uuid: u128,
+    attacker_id: i32,
+    damage: f32,
+) -> bool {
+    let Some(counter) = roll_counter(config, defender, defender_uuid).await else {
+        return false;
+    };
+    if counter == Counter::Reflected {
+        reflect_damage(defender, attacker_id, damage).await;
+    }
+    true
+}
+
+/// Rolls the defender's counter attack, checking cached level and RNG before touching the host item stack.
+async fn roll_counter(
+    config: &CounterConfig,
+    defender: &Player,
+    defender_uuid: u128,
+) -> Option<Counter> {
+    let level = match SkillManager::get_level_by_uuid(defender_uuid, SkillType::Swords) {
+        Ok(level) => level,
+        Err(error) => {
+            tracing::error!(
+                defender_id = defender.as_entity().get_id(),
+                %error,
+                "Failed to read swords level for counter"
+            );
+            return None;
+        }
+    };
+    let counter = roll(config, level)?;
+    let stack = defender.get_item_in_hand(Hand::Right)?;
+    is_sword(&stack.get_registry_key().await).then_some(counter)
+}
+
+/// Deals a countered hit back to the living entity that made it.
+async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
+    if let Some(attacker) = defender
+        .get_world()
+        .get_entity_by_id(attacker_id)
+        .and_then(|entity| entity.as_living())
+    {
+        // Damage dealt by a plugin has no attacker, so it cannot be countered again.
+        attacker.damage(damage, DamageType::Thorns).await;
+    }
+}
+
 /// Rolls a counter attack for a defender with this swords level.
-pub(crate) fn roll(config: &CounterConfig, level: u32) -> Option<Counter> {
+fn roll(config: &CounterConfig, level: u32) -> Option<Counter> {
     let counter_chance = chance(config, level);
     let counter_roll = fastrand::f64();
     if counter_roll >= counter_chance {
