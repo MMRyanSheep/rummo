@@ -2,13 +2,13 @@
 
 use std::sync::{LazyLock, Mutex};
 
+use pumpkin_plugin_api::Server;
 use pumpkin_plugin_api::common::GameMode;
 use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
-use pumpkin_plugin_api::{Player, Server};
 
 use super::config::RuptureConfig;
 use crate::fast_hash::FxHashMap;
-use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
+use crate::skills::skill_manager::to_pumpkin_uuid;
 
 /// Chance and damage at level 1.
 pub(super) const MIN_CHANCE: f64 = 0.15;
@@ -49,11 +49,10 @@ pub(crate) fn clear() {
 }
 
 /// Rolls the rupture chance and starts or refreshes the target's bleeding.
-pub(crate) fn try_rupture(config: &RuptureConfig, target: &Player, level: u32) {
+pub(crate) fn try_rupture(config: &RuptureConfig, target_id: u128, level: u32) {
     if fastrand::f64() >= chance(config, level) {
         return;
     }
-    let target_id = player_uuid(target);
     let schedule_generation = {
         let mut state = STATE.lock().expect("bleeding lock");
         start(

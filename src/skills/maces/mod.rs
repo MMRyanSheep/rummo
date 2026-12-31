@@ -2,7 +2,43 @@ pub(crate) mod config;
 pub(crate) mod cripple;
 pub(crate) mod crush;
 
+use self::config::MacesConfig;
+use crate::skills::combat::{self, CombatTarget, MeleeHit};
+use crate::skills::skill_manager::SkillType;
 use crate::vanilla_key;
+
+/// Awards Maces melee experience and applies Maces hit effects, returning the updated damage.
+pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &MacesConfig) -> f32 {
+    let target_is_player = hit.target.is_player();
+    let experience = experience_for_damage(hit.damage, target_is_player);
+    let Some(level) = combat::award_exp_and_level(hit, SkillType::Maces, experience) else {
+        return hit.damage;
+    };
+    let damage = crush::add_bonus_damage(&config.crush, hit.damage, level, target_is_player);
+    match hit.target {
+        CombatTarget::Player { player, .. } => {
+            cripple::try_cripple_player(
+                &config.cripple,
+                player,
+                level,
+                cripple::FULL_ATTACK_STRENGTH,
+            )
+            .await;
+        }
+        CombatTarget::Living(entity) => {
+            if let Some(target) = entity.as_living() {
+                cripple::try_cripple_living(
+                    &config.cripple,
+                    &target,
+                    level,
+                    cripple::FULL_ATTACK_STRENGTH,
+                )
+                .await;
+            }
+        }
+    }
+    damage
+}
 
 /// Maximum per-hit damage counted toward Maces experience.
 const MAX_EXPERIENCE_DAMAGE: f32 = 100.0;

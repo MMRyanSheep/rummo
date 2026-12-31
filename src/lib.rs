@@ -33,6 +33,7 @@ use settings::SettingsManager;
 use skills::alchemy::{config::AlchemyConfig, stand_tracker};
 use skills::archery::{config::ArcheryConfig, shot_tracker as archery_shot_tracker};
 use skills::block_experience::BlockExperienceConfig;
+use skills::combat::CombatConfig;
 use skills::crossbows::{config::CrossbowsConfig, shot_tracker as crossbows_shot_tracker};
 use skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
 use skills::forging::{ChestWindowTemplate, ForgingSessions};
@@ -178,7 +179,7 @@ impl Plugin for Rummo {
         block_place_event::register(&context);
         attact_event::register(
             &context,
-            attact_event::CombatAttackConfig {
+            CombatConfig {
                 swords: swords_config,
                 maces: maces_config,
                 spears: spears_config,

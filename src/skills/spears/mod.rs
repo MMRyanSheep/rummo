@@ -2,7 +2,28 @@ pub(crate) mod config;
 pub(crate) mod mastery;
 pub(crate) mod momentum;
 
+use self::config::SpearsConfig;
+use crate::skills::combat::{self, MeleeHit};
+use crate::skills::skill_manager::SkillType;
 use crate::vanilla_key;
+
+/// Awards Spears melee experience and applies Spears hit effects, returning the updated damage.
+pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &SpearsConfig) -> f32 {
+    let target_is_player = hit.target.is_player();
+    let experience = experience_for_damage(hit.damage, target_is_player);
+    let Some(level) = combat::award_exp_and_level(hit, SkillType::Spears, experience) else {
+        return hit.damage;
+    };
+    let damage = mastery::add_bonus_damage(
+        &config.spear_mastery,
+        hit.damage,
+        level,
+        target_is_player,
+        FULL_ATTACK_STRENGTH,
+    );
+    momentum::try_apply_momentum(&config.momentum, hit.attacker, level, FULL_ATTACK_STRENGTH).await;
+    damage
+}
 
 /// Attack charge factor used until the host API exposes weapon attack cooldown progress.
 pub(crate) const FULL_ATTACK_STRENGTH: f64 = 1.0;

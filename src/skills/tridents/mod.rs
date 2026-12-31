@@ -5,7 +5,8 @@ use pumpkin_plugin_api::Player;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::vanilla_key;
 
-use self::config::TridentsExperienceConfig;
+use self::config::{TridentsConfig, TridentsExperienceConfig};
+use crate::skills::combat::MeleeHit;
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
@@ -39,6 +40,27 @@ pub(crate) fn experience_for_damage(
         return 0;
     }
     scaled.floor().min(f64::from(u32::MAX)) as u32
+}
+
+/// Awards Tridents melee experience and returns the damage unchanged.
+pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &TridentsConfig) -> f32 {
+    let experience = experience_for_damage(&config.experience, hit.damage, hit.target.is_player());
+    if experience > 0
+        && let Err(error) = SkillManager::add_exp_with_uuid(
+            hit.attacker,
+            hit.attacker_uuid,
+            SkillType::Tridents,
+            experience,
+        )
+    {
+        tracing::error!(
+            attacker_id = hit.attacker_entity_id,
+            skill = SkillType::Tridents.id(),
+            %error,
+            "Failed to add combat experience"
+        );
+    }
+    hit.damage
 }
 
 /// Awards Tridents experience to a thrown trident's online owner for a hit against a valid target.

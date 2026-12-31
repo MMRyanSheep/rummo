@@ -3,7 +3,24 @@ pub(crate) mod counter;
 pub(crate) mod effects;
 pub(crate) mod rupture_manager;
 
+use self::config::SwordsConfig;
+use crate::skills::combat::{self, CombatTarget, MeleeHit};
+use crate::skills::experience_for_damage;
+use crate::skills::skill_manager::SkillType;
 use crate::vanilla_key;
+
+/// Awards Swords melee experience and applies Swords hit effects, returning the updated damage.
+pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &SwordsConfig) -> f32 {
+    let experience = experience_for_damage(hit.damage, hit.target.is_player());
+    let Some(level) = combat::award_exp_and_level(hit, SkillType::Swords, experience) else {
+        return hit.damage;
+    };
+    let damage = effects::add_bonus_damage(hit.damage, level);
+    if let CombatTarget::Player { uuid, .. } = hit.target {
+        rupture_manager::try_rupture(&config.rupture, uuid, level);
+    }
+    damage
+}
 
 pub(crate) fn is_sword(key: &str) -> bool {
     matches!(

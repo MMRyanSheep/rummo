@@ -1,7 +1,24 @@
 pub(crate) mod armor;
 pub(crate) mod effects;
 
+use crate::skills::combat::{self, MeleeHit};
+use crate::skills::experience_for_damage;
+use crate::skills::skill_manager::SkillType;
 use crate::vanilla_key;
+
+/// Awards Axes melee experience and applies Axes hit effects, returning the updated damage.
+pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>) -> f32 {
+    let target_is_player = hit.target.is_player();
+    let experience = experience_for_damage(hit.damage, target_is_player);
+    let Some(level) = combat::award_exp_and_level(hit, SkillType::Axes, experience) else {
+        return hit.damage;
+    };
+    let damage = effects::multiply_damage(hit.damage, target_is_player, level);
+    if let Some(target) = hit.target.as_player() {
+        armor::wear_player_armor(target, level).await;
+    }
+    damage
+}
 
 pub(crate) fn is_axe(key: &str) -> bool {
     matches!(
