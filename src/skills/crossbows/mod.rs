@@ -1,9 +1,7 @@
 pub(crate) mod config;
 pub(crate) mod shot_tracker;
 
-use pumpkin_plugin_api::events::EntityDamageByEntityEvent;
-use pumpkin_plugin_api::{Entity, Player};
-
+use crate::skills::combat::RangedHit;
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 use crate::vanilla_key;
 
@@ -85,46 +83,35 @@ pub(crate) fn experience_for_arrow_damage(
     scaled.floor().min(f64::from(u32::MAX)) as u32
 }
 
-/// Awards Crossbows experience if `data.damager_id` matches a tracked crossbow shot.
+/// Awards Crossbows experience if `hit.projectile_id` matches a tracked crossbow shot.
 ///
 /// Returns `true` when the projectile belongs to a tracked crossbow shot (so callers do not fall
 /// through to Archery even if the hit awards 0 XP or crossed dimensions).
-pub(crate) fn try_award_arrow_exp(
-    shooter: &Player,
-    shooter_uuid: u128,
-    data: &EntityDamageByEntityEvent,
-    defender_player: Option<&Player>,
-    target_entity: Option<&Entity>,
-    config: &CrossbowsExperienceConfig,
-) -> bool {
+pub(crate) fn try_award_arrow_exp(hit: &RangedHit<'_>, config: &CrossbowsExperienceConfig) -> bool {
     // FIXME(pumpkin-upstream): Upstream Pumpkin's player `CrossbowItem` does not fire
     // `EntityShootBowEvent` yet, so Crossbows XP will not take effect in-game until upstream wires it.
-    let Some(shot) = shot_tracker::shot_for_projectile(data.damager_id, shooter_uuid) else {
+    let Some(shot) = shot_tracker::shot_for_projectile(hit.projectile_id, hit.shooter_uuid) else {
         return false;
     };
-    if from_pumpkin_uuid(data.target_world.get_uuid()) != shot.world_uuid {
+    if from_pumpkin_uuid(hit.target_world.get_uuid()) != shot.world_uuid {
         return true;
     }
-    let target_pos = if let Some(player) = defender_player {
-        player.get_position()
-    } else if let Some(entity) = target_entity {
-        entity.get_position()
-    } else {
+    let Some(distance) = distance_3d(shot.launch_pos, hit.target.position()) else {
         return true;
     };
-    let Some(distance) = distance_3d(shot.launch_pos, target_pos) else {
-        return true;
-    };
-    let target_is_player = defender_player.is_some();
-    let experience = experience_for_arrow_damage(config, data.damage, distance, target_is_player);
+    let experience =
+        experience_for_arrow_damage(config, hit.damage, distance, hit.target.is_player());
     if experience == 0 {
         return true;
     }
-    if let Err(error) =
-        SkillManager::add_exp_with_uuid(shooter, shooter_uuid, SkillType::Crossbows, experience)
-    {
+    if let Err(error) = SkillManager::add_exp_with_uuid(
+        hit.shooter,
+        hit.shooter_uuid,
+        SkillType::Crossbows,
+        experience,
+    ) {
         tracing::error!(
-            damager_id = data.damager_id,
+            damager_id = hit.projectile_id,
             %error,
             "Failed to add crossbows experience"
         );

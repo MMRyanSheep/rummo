@@ -1,12 +1,9 @@
 pub(crate) mod config;
 
-use pumpkin_plugin_api::Player;
-
+use self::config::{TridentsConfig, TridentsExperienceConfig};
+use crate::skills::combat::{MeleeHit, RangedHit};
 use crate::skills::skill_manager::{SkillManager, SkillType};
 use crate::vanilla_key;
-
-use self::config::{TridentsConfig, TridentsExperienceConfig};
-use crate::skills::combat::MeleeHit;
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
@@ -64,23 +61,19 @@ pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &TridentsConfig) -> f32 
 }
 
 /// Awards Tridents experience to a thrown trident's online owner for a hit against a valid target.
-pub(crate) fn award_thrown_exp(
-    thrower: &Player,
-    thrower_uuid: u128,
-    damager_id: i32,
-    damage: f32,
-    target_is_player: bool,
-    config: &TridentsExperienceConfig,
-) {
-    let experience = experience_for_damage(config, damage, target_is_player);
+pub(crate) fn award_thrown_exp(hit: &RangedHit<'_>, config: &TridentsExperienceConfig) {
+    let experience = experience_for_damage(config, hit.damage, hit.target.is_player());
     if experience == 0 {
         return;
     }
-    if let Err(error) =
-        SkillManager::add_exp_with_uuid(thrower, thrower_uuid, SkillType::Tridents, experience)
-    {
+    if let Err(error) = SkillManager::add_exp_with_uuid(
+        hit.shooter,
+        hit.shooter_uuid,
+        SkillType::Tridents,
+        experience,
+    ) {
         tracing::error!(
-            damager_id,
+            damager_id = hit.projectile_id,
             %error,
             "Failed to add tridents experience"
         );

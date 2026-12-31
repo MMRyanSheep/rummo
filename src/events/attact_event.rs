@@ -4,7 +4,9 @@ use pumpkin_plugin_api::events::{
 use pumpkin_plugin_api::{Context, EntityType, Player, Server};
 
 use super::player_index;
-use crate::skills::combat::{self, CombatConfig, CombatTarget, MeleeAttackKind, MeleeHit};
+use crate::skills::combat::{
+    self, CombatConfig, CombatTarget, MeleeAttackKind, MeleeHit, RangedHit,
+};
 use crate::skills::skill_manager::{SkillType, from_pumpkin_uuid};
 use crate::skills::{archery, axes, crossbows, maces, spears, swords, taming, tridents, unarmed};
 
@@ -135,34 +137,19 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
         };
 
         let melee_kind = match cause {
-            AttackCause::Trident => {
-                tridents::award_thrown_exp(
-                    &attacker,
-                    attacker_uuid,
-                    data.damager_id,
-                    data.damage,
-                    target.is_player(),
-                    &self.0.tridents.experience,
-                );
-                return;
-            }
-            AttackCause::Arrow => {
-                if !crossbows::try_award_arrow_exp(
-                    &attacker,
-                    attacker_uuid,
-                    &data,
-                    target.as_player(),
-                    target.as_living(),
-                    &self.0.crossbows.experience,
-                ) {
-                    archery::award_arrow_exp(
-                        &attacker,
-                        attacker_uuid,
-                        data.damager_id,
-                        data.damage,
-                        target.is_player(),
-                        &self.0.archery.experience,
-                    );
+            AttackCause::Trident | AttackCause::Arrow => {
+                let hit = RangedHit {
+                    shooter: &attacker,
+                    shooter_uuid: attacker_uuid,
+                    projectile_id: data.damager_id,
+                    target,
+                    target_world: &data.target_world,
+                    damage: data.damage,
+                };
+                if cause == AttackCause::Trident {
+                    tridents::award_thrown_exp(&hit, &self.0.tridents.experience);
+                } else if !crossbows::try_award_arrow_exp(&hit, &self.0.crossbows.experience) {
+                    archery::award_arrow_exp(&hit, &self.0.archery.experience);
                 }
                 return;
             }

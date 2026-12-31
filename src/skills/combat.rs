@@ -1,7 +1,7 @@
 //! Shared combat types, weapon-to-skill resolution, and combat experience helpers.
 
 use pumpkin_plugin_api::common::Hand;
-use pumpkin_plugin_api::{Entity, Player};
+use pumpkin_plugin_api::{Entity, Player, World};
 
 use super::archery::config::ArcheryConfig;
 use super::axes;
@@ -48,10 +48,10 @@ impl<'a> CombatTarget<'a> {
         }
     }
 
-    pub(crate) fn as_living(self) -> Option<&'a Entity> {
+    pub(crate) fn position(self) -> (f64, f64, f64) {
         match self {
-            Self::Player { .. } => None,
-            Self::Living(entity) => Some(entity),
+            Self::Player { player, .. } => player.get_position(),
+            Self::Living(entity) => entity.get_position(),
         }
     }
 
@@ -66,6 +66,16 @@ pub(crate) struct MeleeHit<'a> {
     pub(crate) attacker_uuid: u128,
     pub(crate) attacker_entity_id: i32,
     pub(crate) target: CombatTarget<'a>,
+    pub(crate) damage: f32,
+}
+
+/// Context for a single player ranged projectile hit passed into a combat skill handler.
+pub(crate) struct RangedHit<'a> {
+    pub(crate) shooter: &'a Player,
+    pub(crate) shooter_uuid: u128,
+    pub(crate) projectile_id: i32,
+    pub(crate) target: CombatTarget<'a>,
+    pub(crate) target_world: &'a World,
     pub(crate) damage: f32,
 }
 
