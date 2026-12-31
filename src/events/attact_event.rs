@@ -4,8 +4,9 @@ use pumpkin_plugin_api::events::{
 use pumpkin_plugin_api::{Context, Server};
 
 use super::player_index;
-use crate::skills::combat::{self, CombatConfig, MeleeAttackKind, MeleeHit, RangedHit};
-use crate::skills::skill_manager::SkillType;
+use crate::skills::combat::{
+    self, AttackCause, CombatConfig, Defender, MeleeHit, MeleeSkill, RangedHit,
+};
 use crate::skills::{archery, axes, crossbows, maces, spears, swords, taming, tridents, unarmed};
 
 pub(crate) fn register(context: &Context, config: CombatConfig) {
@@ -14,70 +15,59 @@ pub(crate) fn register(context: &Context, config: CombatConfig) {
 
 struct CombatAttack(CombatConfig);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum AttackCause {
-    Player,
-    MaceSmash,
-    Spear,
-    Mob,
-    Arrow,
-    Trident,
-    Other,
-}
-
-impl AttackCause {
-    fn parse(cause: &str) -> Self {
-        if !cause.starts_with("DamageType {") {
-            return Self::Other;
-        }
-        let Some(rest) = cause.split("message_id: \"").nth(1) else {
-            return Self::Other;
-        };
-        let Some((id, _)) = rest.split_once("\",") else {
-            return Self::Other;
-        };
-        match id {
-            "player" => Self::Player,
-            "mace_smash" => Self::MaceSmash,
-            "spear" => Self::Spear,
-            "mob" => Self::Mob,
-            "arrow" => Self::Arrow,
-            "trident" => Self::Trident,
-            _ => Self::Other,
-        }
+// FIXME(pumpkin-upstream): Upstream Pumpkin exposes `EntityDamageByEntityEvent::cause` as a
+// `Debug`-formatted `DamageType { ... }` string instead of a typed `DamageType` enum, so we
+// parse `message_id` out of that string here until upstream fixes the event API.
+fn parse_attack_cause(cause: &str) -> AttackCause {
+    if !cause.starts_with("DamageType {") {
+        return AttackCause::Other;
     }
-
-    fn is_melee_attack(self) -> bool {
-        matches!(
-            self,
-            Self::Player | Self::MaceSmash | Self::Spear | Self::Mob
-        )
+    let Some(rest) = cause.split("message_id: \"").nth(1) else {
+        return AttackCause::Other;
+    };
+    let Some((id, _)) = rest.split_once("\",") else {
+        return AttackCause::Other;
+    };
+    match id {
+        "player" => AttackCause::Player,
+        "mace_smash" => AttackCause::MaceSmash,
+        "spear" => AttackCause::Spear,
+        "mob" => AttackCause::Mob,
+        "arrow" => AttackCause::Arrow,
+        "trident" => AttackCause::Trident,
+        _ => AttackCause::Other,
     }
 }
 
 impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
     async fn handle(&self, server: Server, event: EventRef<'_, EntityDamageByEntityEvent>) {
+        if !player_index::has_online_players() {
+            return;
+        }
         let Ok(mut data) = event.get() else {
             return;
         };
-        if data.cancelled || !data.damage.is_finite() || data.damage <= 0.0 {
+        if data.cancelled
+            || !data.damage.is_finite()
+            || data.damage <= 0.0
+            || data.damager_id == data.entity_id
+        {
             return;
         }
-        let cause = AttackCause::parse(&data.cause);
+        let cause = parse_attack_cause(&data.cause);
         if cause == AttackCause::Other {
             return;
         }
 
-        let defender = player_index::get_player_with_uuid(&server, data.entity_id);
+        let mut defender = Defender::lookup(data.entity_id);
 
-        // A countered melee hit never lands, so it trains and triggers nothing for the attacker.
         if cause.is_melee_attack()
-            && let Some((defender, defender_uuid)) = defender.as_ref()
-            && data.damager_id != data.entity_id
+            && defender.is_player()
             && swords::counter::try_counter(
                 &self.0.swords.counter,
-                defender,
-                *defender_uuid,
+                &server,
+                &data.target_world,
+                &mut defender,
                 data.damager_id,
                 data.damage,
             )
@@ -90,40 +80,25 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         }
 
-        if cause == AttackCause::Mob {
-            taming::award_pet_combat_exp(
-                &server,
-                &data,
-                defender.as_ref(),
-                &self.0.taming.combat_experience,
-            );
-            return;
-        }
-
-        let Some((attacker, attacker_uuid)) = (match cause {
-            AttackCause::Player | AttackCause::MaceSmash | AttackCause::Spear => (data.damager_id
-                != data.entity_id)
-                .then(|| player_index::get_player_with_uuid(&server, data.damager_id))
-                .flatten(),
-            AttackCause::Arrow | AttackCause::Trident => {
-                combat::resolve_ranged_shooter(&server, &data, defender.as_ref())
+        match cause {
+            AttackCause::Mob => {
+                taming::on_mob_attack(&server, &data, &mut defender, &self.0.taming);
             }
-            AttackCause::Mob | AttackCause::Other => None,
-        }) else {
-            return;
-        };
 
-        let Some(target) =
-            combat::resolve_target(&data.target_world, data.entity_id, defender.as_ref())
-        else {
-            return;
-        };
-
-        let melee_kind = match cause {
-            AttackCause::Trident | AttackCause::Arrow => {
+            AttackCause::Arrow | AttackCause::Trident => {
+                let Some((shooter, shooter_uuid)) =
+                    combat::resolve_ranged_shooter(&server, &data, defender.uuid())
+                else {
+                    return;
+                };
+                let Some(target) =
+                    combat::resolve_target(&server, &data.target_world, &mut defender)
+                else {
+                    return;
+                };
                 let hit = RangedHit {
-                    shooter: &attacker,
-                    shooter_uuid: attacker_uuid,
+                    shooter: &shooter,
+                    shooter_uuid,
                     projectile_id: data.damager_id,
                     target,
                     target_world: &data.target_world,
@@ -134,86 +109,83 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                 } else if !crossbows::try_award_arrow_exp(&hit, &self.0.crossbows.experience) {
                     archery::award_arrow_exp(&hit, &self.0.archery.experience);
                 }
-                return;
             }
-            AttackCause::Player => MeleeAttackKind::Player,
-            AttackCause::MaceSmash => MeleeAttackKind::MaceSmash,
-            AttackCause::Spear => MeleeAttackKind::Spear,
-            AttackCause::Mob | AttackCause::Other => return,
-        };
 
-        let Some(skill) = combat::attack_skill(&attacker, melee_kind).await else {
-            return;
-        };
+            AttackCause::Player | AttackCause::MaceSmash | AttackCause::Spear => {
+                let Some((attacker, attacker_uuid)) =
+                    player_index::get_player_with_uuid(&server, data.damager_id)
+                else {
+                    return;
+                };
+                let Some(target) =
+                    combat::resolve_target(&server, &data.target_world, &mut defender)
+                else {
+                    return;
+                };
+                let Some(melee_kind) = cause.melee_kind() else {
+                    return;
+                };
+                let Some(melee_skill) = combat::attack_skill(&attacker, melee_kind).await else {
+                    return;
+                };
 
-        let hit = MeleeHit {
-            attacker: &attacker,
-            attacker_uuid,
-            attacker_entity_id: data.damager_id,
-            target,
-            damage: data.damage,
-        };
+                let hit = MeleeHit {
+                    attacker: &attacker,
+                    attacker_uuid,
+                    attacker_entity_id: data.damager_id,
+                    target,
+                    damage: data.damage,
+                };
 
-        let final_damage = match skill {
-            SkillType::Axes => axes::try_melee_hit(&hit).await,
-            SkillType::Unarmed => unarmed::try_melee_hit(&hit).await,
-            SkillType::Swords => swords::try_melee_hit(&hit, &self.0.swords),
-            SkillType::Maces => maces::try_melee_hit(&hit, &self.0.maces).await,
-            SkillType::Spears => spears::try_melee_hit(&hit, &self.0.spears).await,
-            SkillType::Tridents => tridents::try_melee_hit(&hit, &self.0.tridents),
-            SkillType::Mining
-            | SkillType::Forging
-            | SkillType::Acrobatics
-            | SkillType::Woodcutting
-            | SkillType::Herbalism
-            | SkillType::Alchemy
-            | SkillType::Excavation
-            | SkillType::Taming
-            | SkillType::Archery
-            | SkillType::Crossbows => hit.damage,
-        };
+                let final_damage = match melee_skill {
+                    MeleeSkill::Axes => axes::try_melee_hit(&hit).await,
+                    MeleeSkill::Unarmed => unarmed::try_melee_hit(&hit).await,
+                    MeleeSkill::Swords => swords::try_melee_hit(&hit, &self.0.swords),
+                    MeleeSkill::Maces => maces::try_melee_hit(&hit, &self.0.maces).await,
+                    MeleeSkill::Spears => spears::try_melee_hit(&hit, &self.0.spears).await,
+                    MeleeSkill::Tridents => tridents::try_melee_hit(&hit, &self.0.tridents),
+                };
 
-        if final_damage != data.damage {
-            data.damage = final_damage;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to apply combat damage changes");
+                if final_damage != data.damage {
+                    data.damage = final_damage;
+                    if let Err(error) = event.set(data) {
+                        tracing::error!(%error, "Failed to apply combat damage changes");
+                    }
+                }
             }
+
+            AttackCause::Other => {}
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::AttackCause;
-
-    impl AttackCause {
-        fn is_player_attack(self) -> bool {
-            matches!(self, Self::Player | Self::MaceSmash | Self::Spear)
-        }
-    }
+    use super::parse_attack_cause;
+    use crate::skills::combat::{AttackCause, MeleeAttackKind};
 
     fn is_player_attack(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::Player
+        parse_attack_cause(cause) == AttackCause::Player
     }
 
     fn is_mace_smash(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::MaceSmash
+        parse_attack_cause(cause) == AttackCause::MaceSmash
     }
 
     fn is_spear_attack(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::Spear
+        parse_attack_cause(cause) == AttackCause::Spear
     }
 
     fn is_mob_attack(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::Mob
+        parse_attack_cause(cause) == AttackCause::Mob
     }
 
     fn is_arrow_attack(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::Arrow
+        parse_attack_cause(cause) == AttackCause::Arrow
     }
 
     fn is_trident_attack(cause: &str) -> bool {
-        AttackCause::parse(cause) == AttackCause::Trident
+        parse_attack_cause(cause) == AttackCause::Trident
     }
 
     const PLAYER_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
@@ -247,19 +219,31 @@ mod tests {
 
         assert!(is_arrow_attack(ARROW_CAUSE));
         assert!(!is_trident_attack(ARROW_CAUSE));
-        assert!(!AttackCause::parse(ARROW_CAUSE).is_melee_attack());
-        assert!(!AttackCause::parse(ARROW_CAUSE).is_player_attack());
+        assert!(!parse_attack_cause(ARROW_CAUSE).is_melee_attack());
+        assert!(parse_attack_cause(ARROW_CAUSE).melee_kind().is_none());
 
         assert!(is_trident_attack(TRIDENT_CAUSE));
         assert!(!is_arrow_attack(TRIDENT_CAUSE));
-        assert!(!AttackCause::parse(TRIDENT_CAUSE).is_melee_attack());
-        assert!(!AttackCause::parse(TRIDENT_CAUSE).is_player_attack());
+        assert!(!parse_attack_cause(TRIDENT_CAUSE).is_melee_attack());
+        assert!(parse_attack_cause(TRIDENT_CAUSE).melee_kind().is_none());
 
+        assert_eq!(
+            parse_attack_cause(PLAYER_CAUSE).melee_kind(),
+            Some(MeleeAttackKind::Player)
+        );
+        assert_eq!(
+            parse_attack_cause(MACE_SMASH_CAUSE).melee_kind(),
+            Some(MeleeAttackKind::MaceSmash)
+        );
+        assert_eq!(
+            parse_attack_cause(SPEAR_CAUSE).melee_kind(),
+            Some(MeleeAttackKind::Spear)
+        );
         assert!(is_mob_attack(
             &PLAYER_CAUSE.replace("\"player\"", "\"mob\"")
         ));
         assert!(
-            AttackCause::parse(&PLAYER_CAUSE.replace("\"player\"", "\"mob\"")).is_melee_attack()
+            parse_attack_cause(&PLAYER_CAUSE.replace("\"player\"", "\"mob\"")).is_melee_attack()
         );
         for message_id in ["mob", "arrow", "trident", "explosion.player", "thorns"] {
             let cause = PLAYER_CAUSE.replace("\"player\"", &format!("\"{message_id}\""));

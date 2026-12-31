@@ -27,12 +27,105 @@ pub(crate) struct CombatConfig {
     pub(crate) tridents: TridentsConfig,
 }
 
+/// Parsed damage source category for `EntityDamageByEntityEvent`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AttackCause {
+    Player,
+    MaceSmash,
+    Spear,
+    Mob,
+    Arrow,
+    Trident,
+    Other,
+}
+
+impl AttackCause {
+    pub(crate) fn is_melee_attack(self) -> bool {
+        matches!(
+            self,
+            Self::Player | Self::MaceSmash | Self::Spear | Self::Mob
+        )
+    }
+
+    pub(crate) fn melee_kind(self) -> Option<MeleeAttackKind> {
+        match self {
+            Self::Player => Some(MeleeAttackKind::Player),
+            Self::MaceSmash => Some(MeleeAttackKind::MaceSmash),
+            Self::Spear => Some(MeleeAttackKind::Spear),
+            Self::Mob | Self::Arrow | Self::Trident | Self::Other => None,
+        }
+    }
+}
+
 /// Player melee damage kinds that map to combat skills based on held weapons.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MeleeAttackKind {
     Player,
     MaceSmash,
     Spear,
+}
+
+/// Combat skills that can be triggered by a player melee hit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MeleeSkill {
+    Axes,
+    Unarmed,
+    Swords,
+    Maces,
+    Spears,
+    Tridents,
+}
+
+enum DefenderState {
+    NonPlayer,
+    Unresolved(u128),
+    Resolved(Option<(Player, u128)>),
+}
+
+/// Lazily resolved defender player for an `EntityDamageByEntityEvent`.
+///
+/// Checking `is_player()` and `uuid()` only reads the local `player_index` (zero cross-WASM calls).
+/// Calling `resolve()` fetches the host `Player` handle at most once and caches the result.
+pub(crate) struct Defender {
+    entity_id: i32,
+    state: DefenderState,
+}
+
+impl Defender {
+    pub(crate) fn lookup(entity_id: i32) -> Self {
+        let state = match player_index::uuid_for_entity_id(entity_id) {
+            Some(uuid) => DefenderState::Unresolved(uuid),
+            None => DefenderState::NonPlayer,
+        };
+        Self { entity_id, state }
+    }
+
+    pub(crate) const fn entity_id(&self) -> i32 {
+        self.entity_id
+    }
+
+    pub(crate) fn is_player(&self) -> bool {
+        self.uuid().is_some()
+    }
+
+    pub(crate) fn uuid(&self) -> Option<u128> {
+        match &self.state {
+            DefenderState::NonPlayer => None,
+            DefenderState::Unresolved(uuid) => Some(*uuid),
+            DefenderState::Resolved(player) => player.as_ref().map(|(_, uuid)| *uuid),
+        }
+    }
+
+    pub(crate) fn resolve(&mut self, server: &Server) -> Option<&(Player, u128)> {
+        if matches!(self.state, DefenderState::Unresolved(_)) {
+            self.state =
+                DefenderState::Resolved(player_index::get_player_with_uuid(server, self.entity_id));
+        }
+        match &self.state {
+            DefenderState::Resolved(player) => player.as_ref(),
+            DefenderState::NonPlayer | DefenderState::Unresolved(_) => None,
+        }
+    }
 }
 
 /// Valid combat target: either an online player or a living non-ArmorStand entity.
@@ -64,11 +157,12 @@ impl<'a> CombatTarget<'a> {
 /// Resolves a valid combat target: either the online `defender` player or a living non-ArmorStand
 /// entity in `world`.
 pub(crate) fn resolve_target<'a>(
+    server: &Server,
     world: &World,
-    entity_id: i32,
-    defender: Option<&'a (Player, u128)>,
+    defender: &'a mut Defender,
 ) -> Option<CombatTarget<'a>> {
-    if let Some((player, uuid)) = defender {
+    let entity_id = defender.entity_id();
+    if let Some((player, uuid)) = defender.resolve(server) {
         return Some(CombatTarget::Player {
             player,
             uuid: *uuid,
@@ -80,22 +174,25 @@ pub(crate) fn resolve_target<'a>(
     Some(CombatTarget::Living(entity))
 }
 
-/// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits.
+/// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits
+/// and skipping host lookups for non-player or offline shooters.
 pub(crate) fn resolve_ranged_shooter(
     server: &Server,
     data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
+    defender_uuid: Option<u128>,
 ) -> Option<(Player, u128)> {
-    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
+    let (shooter, shooter_uuid, shooter_entity_id) = if let Some(pumpkin_uuid) = data.shooter_uuid {
         let uuid = from_pumpkin_uuid(pumpkin_uuid);
-        let player = server.get_player_by_uuid(pumpkin_uuid)?;
-        (player, uuid)
+        if defender_uuid == Some(uuid) {
+            return None;
+        }
+        let (player, entity_id) = player_index::get_player_by_uuid(server, uuid)?;
+        (player, uuid, entity_id)
     } else {
-        player_index::get_player_with_uuid(server, data.damager_id)?
+        let (player, uuid) = player_index::get_player_with_uuid(server, data.damager_id)?;
+        (player, uuid, data.damager_id)
     };
-    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
-        || shooter.as_entity().get_id() as i32 == data.entity_id
-    {
+    if defender_uuid == Some(shooter_uuid) || shooter_entity_id == data.entity_id {
         return None;
     }
     Some((shooter, shooter_uuid))
@@ -154,14 +251,14 @@ pub(crate) fn award_exp_and_level(
 }
 
 /// The combat skill trained by a player melee attack, based on the attack kind and held weapon.
-pub(crate) async fn attack_skill(attacker: &Player, kind: MeleeAttackKind) -> Option<SkillType> {
+pub(crate) async fn attack_skill(attacker: &Player, kind: MeleeAttackKind) -> Option<MeleeSkill> {
     let main_key = match attacker.get_item_in_hand(Hand::Right) {
         Some(stack) => Some(stack.get_registry_key().await),
         None => None,
     };
     if kind == MeleeAttackKind::Spear {
         if main_key.as_deref().is_some_and(spears::is_spear) {
-            return Some(SkillType::Spears);
+            return Some(MeleeSkill::Spears);
         }
         let off_key = match attacker.get_item_in_hand(Hand::Left) {
             Some(stack) => Some(stack.get_registry_key().await),
@@ -176,25 +273,25 @@ fn resolve_attack_skill(
     main_key: Option<&str>,
     off_key: Option<&str>,
     kind: MeleeAttackKind,
-) -> Option<SkillType> {
+) -> Option<MeleeSkill> {
     if kind == MeleeAttackKind::Spear {
         return (main_key.is_some_and(spears::is_spear) || off_key.is_some_and(spears::is_spear))
-            .then_some(SkillType::Spears);
+            .then_some(MeleeSkill::Spears);
     }
     let Some(key) = main_key else {
-        return (kind != MeleeAttackKind::MaceSmash).then_some(SkillType::Unarmed);
+        return (kind != MeleeAttackKind::MaceSmash).then_some(MeleeSkill::Unarmed);
     };
     if kind == MeleeAttackKind::MaceSmash {
-        return maces::is_mace(key).then_some(SkillType::Maces);
+        return maces::is_mace(key).then_some(MeleeSkill::Maces);
     }
     // Custom items yield `None` here and train nothing.
     match vanilla_key(key) {
-        Some("air") => Some(SkillType::Unarmed),
-        Some(id) if axes::is_axe(id) => Some(SkillType::Axes),
-        Some(id) if swords::is_sword(id) => Some(SkillType::Swords),
-        Some(id) if maces::is_mace(id) => Some(SkillType::Maces),
-        Some(id) if spears::is_spear(id) => Some(SkillType::Spears),
-        Some(id) if tridents::is_trident(id) => Some(SkillType::Tridents),
+        Some("air") => Some(MeleeSkill::Unarmed),
+        Some(id) if axes::is_axe(id) => Some(MeleeSkill::Axes),
+        Some(id) if swords::is_sword(id) => Some(MeleeSkill::Swords),
+        Some(id) if maces::is_mace(id) => Some(MeleeSkill::Maces),
+        Some(id) if spears::is_spear(id) => Some(MeleeSkill::Spears),
+        Some(id) if tridents::is_trident(id) => Some(MeleeSkill::Tridents),
         _ => None,
     }
 }
@@ -207,11 +304,11 @@ mod tests {
     fn resolves_trident_melee_attacks_from_main_hand_only() {
         assert_eq!(
             resolve_attack_skill(Some("minecraft:trident"), None, MeleeAttackKind::Player),
-            Some(SkillType::Tridents)
+            Some(MeleeSkill::Tridents)
         );
         assert_eq!(
             resolve_attack_skill(Some("trident"), None, MeleeAttackKind::Player),
-            Some(SkillType::Tridents)
+            Some(MeleeSkill::Tridents)
         );
         assert_eq!(
             resolve_attack_skill(Some("custom:trident"), None, MeleeAttackKind::Player),
@@ -219,7 +316,7 @@ mod tests {
         );
         assert_eq!(
             resolve_attack_skill(None, Some("minecraft:trident"), MeleeAttackKind::Player),
-            Some(SkillType::Unarmed)
+            Some(MeleeSkill::Unarmed)
         );
         assert_eq!(
             resolve_attack_skill(Some("minecraft:trident"), None, MeleeAttackKind::MaceSmash),
@@ -239,11 +336,11 @@ mod tests {
                 None,
                 MeleeAttackKind::Spear
             ),
-            Some(SkillType::Spears)
+            Some(MeleeSkill::Spears)
         );
         assert_eq!(
             resolve_attack_skill(None, Some("minecraft:iron_spear"), MeleeAttackKind::Spear),
-            Some(SkillType::Spears)
+            Some(MeleeSkill::Spears)
         );
         assert_eq!(
             resolve_attack_skill(
@@ -251,7 +348,7 @@ mod tests {
                 Some("minecraft:wooden_spear"),
                 MeleeAttackKind::Spear,
             ),
-            Some(SkillType::Spears)
+            Some(MeleeSkill::Spears)
         );
         assert_eq!(
             resolve_attack_skill(
@@ -259,7 +356,7 @@ mod tests {
                 None,
                 MeleeAttackKind::Player
             ),
-            Some(SkillType::Spears)
+            Some(MeleeSkill::Spears)
         );
         assert_eq!(
             resolve_attack_skill(Some("custom:diamond_spear"), None, MeleeAttackKind::Spear),
@@ -279,7 +376,7 @@ mod tests {
         );
         assert_eq!(
             resolve_attack_skill(None, None, MeleeAttackKind::Player),
-            Some(SkillType::Unarmed)
+            Some(MeleeSkill::Unarmed)
         );
     }
 }

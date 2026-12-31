@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use pumpkin_plugin_api::{Context, Player, Server};
@@ -5,6 +6,7 @@ use pumpkin_plugin_api::{Context, Player, Server};
 use crate::fast_hash::FxHashMap;
 use crate::skills::skill_manager::{player_uuid, to_pumpkin_uuid};
 
+static ONLINE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static PLAYERS: LazyLock<Mutex<PlayerIndex>> = LazyLock::new(|| Mutex::new(PlayerIndex::default()));
 
 #[derive(Default)]
@@ -42,10 +44,27 @@ impl PlayerIndex {
         self.by_entity_id.get(&entity_id).copied()
     }
 
+    fn entity_id_for(&self, uuid: u128) -> Option<i32> {
+        self.by_uuid.get(&uuid).copied()
+    }
+
+    fn len(&self) -> usize {
+        self.by_entity_id.len()
+    }
+
     fn clear(&mut self) {
         self.by_entity_id.clear();
         self.by_uuid.clear();
     }
+}
+
+fn sync_count(index: &PlayerIndex) {
+    ONLINE_COUNT.store(index.len(), Ordering::Relaxed);
+}
+
+#[inline]
+pub(crate) fn has_online_players() -> bool {
+    ONLINE_COUNT.load(Ordering::Relaxed) > 0
 }
 
 /// Seeds the index with players already online when the plugin loads or reloads.
@@ -61,39 +80,76 @@ pub(crate) fn initialize(context: &Context) {
     for (entity_id, uuid) in online {
         index.insert(entity_id, uuid);
     }
+    sync_count(&index);
 }
 
 pub(crate) fn track_ids(entity_id: i32, uuid: u128) {
-    PLAYERS
-        .lock()
-        .expect("player index lock")
-        .insert(entity_id, uuid);
+    let mut index = PLAYERS.lock().expect("player index lock");
+    index.insert(entity_id, uuid);
+    sync_count(&index);
 }
 
 pub(crate) fn untrack_ids(entity_id: i32, uuid: u128) {
-    PLAYERS
-        .lock()
-        .expect("player index lock")
-        .remove(entity_id, uuid);
+    let mut index = PLAYERS.lock().expect("player index lock");
+    index.remove(entity_id, uuid);
+    sync_count(&index);
 }
 
 pub(crate) fn clear() {
-    PLAYERS.lock().expect("player index lock").clear();
+    let mut index = PLAYERS.lock().expect("player index lock");
+    index.clear();
+    sync_count(&index);
+}
+
+/// Looks up an online player's UUID by entity ID in local memory without crossing Wasm.
+pub(crate) fn uuid_for_entity_id(entity_id: i32) -> Option<u128> {
+    if !has_online_players() {
+        return None;
+    }
+    PLAYERS
+        .lock()
+        .expect("player index lock")
+        .uuid_for(entity_id)
 }
 
 /// Resolves an online player and their UUID from an entity ID without scanning every online player.
 pub(crate) fn get_player_with_uuid(server: &Server, entity_id: i32) -> Option<(Player, u128)> {
-    let uuid = PLAYERS
-        .lock()
-        .expect("player index lock")
-        .uuid_for(entity_id)?;
+    let uuid = uuid_for_entity_id(entity_id)?;
     match server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
         Some(player) if player.as_entity().get_id() as i32 == entity_id => Some((player, uuid)),
         _ => {
-            PLAYERS
-                .lock()
-                .expect("player index lock")
-                .remove(entity_id, uuid);
+            let mut index = PLAYERS.lock().expect("player index lock");
+            index.remove(entity_id, uuid);
+            sync_count(&index);
+            None
+        }
+    }
+}
+
+/// Resolves an online player and their entity ID from a UUID without querying the host for
+/// non-player or offline UUIDs.
+pub(crate) fn get_player_by_uuid(server: &Server, uuid: u128) -> Option<(Player, i32)> {
+    if !has_online_players() {
+        return None;
+    }
+    let expected_entity_id = PLAYERS
+        .lock()
+        .expect("player index lock")
+        .entity_id_for(uuid)?;
+    match server.get_player_by_uuid(to_pumpkin_uuid(uuid)) {
+        Some(player) => {
+            let entity_id = player.as_entity().get_id() as i32;
+            if entity_id != expected_entity_id {
+                let mut index = PLAYERS.lock().expect("player index lock");
+                index.insert(entity_id, uuid);
+                sync_count(&index);
+            }
+            Some((player, entity_id))
+        }
+        None => {
+            let mut index = PLAYERS.lock().expect("player index lock");
+            index.remove(expected_entity_id, uuid);
+            sync_count(&index);
             None
         }
     }
@@ -106,16 +162,24 @@ mod tests {
     #[test]
     fn tracks_and_removes_players_by_entity_id() {
         let mut index = PlayerIndex::default();
+        assert_eq!(index.len(), 0);
         index.insert(10, 1001);
         index.insert(20, 1002);
 
+        assert_eq!(index.len(), 2);
         assert_eq!(index.uuid_for(10), Some(1001));
         assert_eq!(index.uuid_for(20), Some(1002));
         assert_eq!(index.uuid_for(99), None);
+        assert_eq!(index.entity_id_for(1001), Some(10));
+        assert_eq!(index.entity_id_for(1002), Some(20));
+        assert_eq!(index.entity_id_for(9999), None);
 
         index.remove(10, 1001);
+        assert_eq!(index.len(), 1);
         assert_eq!(index.uuid_for(10), None);
+        assert_eq!(index.entity_id_for(1001), None);
         assert_eq!(index.uuid_for(20), Some(1002));
+        assert_eq!(index.entity_id_for(1002), Some(20));
     }
 
     #[test]

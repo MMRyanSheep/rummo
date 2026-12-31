@@ -1,10 +1,11 @@
 //! Counter attack: a player holding a sword may negate a melee hit and send it back.
 
 use pumpkin_plugin_api::common::Hand;
-use pumpkin_plugin_api::{DamageType, Player};
+use pumpkin_plugin_api::{DamageType, Server, World};
 
 use super::config::CounterConfig;
 use super::is_sword;
+use crate::skills::combat::Defender;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,34 +18,37 @@ enum Counter {
 
 /// Attempts a counter attack for a melee hit on `defender`, reflecting damage when rolled.
 ///
+/// Checks cached level and RNG before resolving the host `Player` handle or item stack.
 /// Returns `true` when the hit was countered and should be cancelled.
 pub(crate) async fn try_counter(
     config: &CounterConfig,
-    defender: &Player,
-    defender_uuid: u128,
+    server: &Server,
+    world: &World,
+    defender: &mut Defender,
     attacker_id: i32,
     damage: f32,
 ) -> bool {
-    let Some(counter) = roll_counter(config, defender, defender_uuid).await else {
+    let Some(counter) = roll_counter(config, server, defender).await else {
         return false;
     };
     if counter == Counter::Reflected {
-        reflect_damage(defender, attacker_id, damage).await;
+        reflect_damage(world, attacker_id, damage).await;
     }
     true
 }
 
-/// Rolls the defender's counter attack, checking cached level and RNG before touching the host item stack.
+/// Rolls the defender's counter attack, checking cached level and RNG before touching the host.
 async fn roll_counter(
     config: &CounterConfig,
-    defender: &Player,
-    defender_uuid: u128,
+    server: &Server,
+    defender: &mut Defender,
 ) -> Option<Counter> {
+    let defender_uuid = defender.uuid()?;
     let level = match SkillManager::get_level_by_uuid(defender_uuid, SkillType::Swords) {
         Ok(level) => level,
         Err(error) => {
             tracing::error!(
-                defender_id = defender.as_entity().get_id(),
+                defender_id = defender.entity_id(),
                 %error,
                 "Failed to read swords level for counter"
             );
@@ -52,14 +56,14 @@ async fn roll_counter(
         }
     };
     let counter = roll(config, level)?;
-    let stack = defender.get_item_in_hand(Hand::Right)?;
+    let (player, _) = defender.resolve(server)?;
+    let stack = player.get_item_in_hand(Hand::Right)?;
     is_sword(&stack.get_registry_key().await).then_some(counter)
 }
 
 /// Deals a countered hit back to the living entity that made it.
-async fn reflect_damage(defender: &Player, attacker_id: i32, damage: f32) {
-    if let Some(attacker) = defender
-        .get_world()
+async fn reflect_damage(world: &World, attacker_id: i32, damage: f32) {
+    if let Some(attacker) = world
         .get_entity_by_id(attacker_id)
         .and_then(|entity| entity.as_living())
     {

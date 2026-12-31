@@ -2,10 +2,11 @@ pub(crate) mod config;
 
 use pumpkin_plugin_api::events::EntityDamageByEntityEvent;
 use pumpkin_plugin_api::uuid::Uuid;
-use pumpkin_plugin_api::{EntityType, MobData, Player, Server, WolfData};
+use pumpkin_plugin_api::{EntityType, MobData, Server, WolfData};
 
-use self::config::CombatExperienceConfig;
-use crate::skills::combat;
+use self::config::{CombatExperienceConfig, TamingConfig};
+use crate::events::player_index;
+use crate::skills::combat::{self, Defender};
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
@@ -46,14 +47,26 @@ pub(crate) fn experience_for_pet_damage(
     scaled.floor().min(f64::from(u32::MAX)) as u32
 }
 
-/// Awards Taming experience to a tamed wolf's online owner when the wolf damages a valid target.
-pub(crate) fn award_pet_combat_exp(
+/// Handles a mob melee attack for Taming (currently awarding pet combat XP for tamed wolves).
+pub(crate) fn on_mob_attack(
     server: &Server,
     data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
+    defender: &mut Defender,
+    config: &TamingConfig,
+) {
+    award_pet_combat_exp(server, data, defender, &config.combat_experience);
+}
+
+/// Awards Taming experience to a tamed wolf's online owner when the wolf damages a valid target.
+fn award_pet_combat_exp(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: &mut Defender,
     config: &CombatExperienceConfig,
 ) {
-    if data.damager_id == data.entity_id {
+    if data.damager_id == data.entity_id
+        || experience_for_pet_damage(config, data.damage, true) == 0
+    {
         return;
     }
     let Some(damager) = data.target_world.get_entity_by_id(data.damager_id) else {
@@ -72,14 +85,18 @@ pub(crate) fn award_pet_combat_exp(
         return;
     };
     let owner_uuid = from_pumpkin_uuid(owner_pumpkin_uuid);
-    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == owner_uuid) {
+    if defender.uuid() == Some(owner_uuid) {
         return;
     }
-    let Some(owner) = server.get_player_by_uuid(owner_pumpkin_uuid) else {
+    let Some((owner, owner_entity_id)) = player_index::get_player_by_uuid(server, owner_uuid)
+    else {
         return;
     };
+    if owner_entity_id == data.entity_id {
+        return;
+    }
 
-    let Some(target) = combat::resolve_target(&data.target_world, data.entity_id, defender) else {
+    let Some(target) = combat::resolve_target(server, &data.target_world, defender) else {
         return;
     };
 
