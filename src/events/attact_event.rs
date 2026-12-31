@@ -1,4 +1,3 @@
-use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
@@ -8,23 +7,22 @@ use super::player_index;
 use crate::abilities::unarmed::berserk;
 use crate::skills::archery;
 use crate::skills::archery::config::ArcheryConfig;
-use crate::skills::axes::{armor, effects, is_axe};
+use crate::skills::axes::{armor, effects};
 use crate::skills::crossbows;
 use crate::skills::crossbows::config::CrossbowsConfig;
-use crate::skills::experience_for_damage;
+use crate::skills::maces;
 use crate::skills::maces::config::MacesConfig;
-use crate::skills::maces::{self, is_mace};
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
+use crate::skills::spears;
 use crate::skills::spears::config::SpearsConfig;
-use crate::skills::spears::{self, is_spear};
+use crate::skills::swords;
 use crate::skills::swords::config::SwordsConfig;
-use crate::skills::swords::{self, is_sword};
 use crate::skills::taming;
 use crate::skills::taming::config::TamingConfig;
+use crate::skills::tridents;
 use crate::skills::tridents::config::TridentsConfig;
-use crate::skills::tridents::{self, is_trident};
 use crate::skills::unarmed;
-use crate::vanilla_key;
+use crate::skills::{self, MeleeAttackKind, experience_for_damage};
 
 pub(crate) struct CombatAttackConfig {
     pub(crate) swords: SwordsConfig,
@@ -159,7 +157,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
             Some(entity)
         };
 
-        match cause {
+        let melee_kind = match cause {
             AttackCause::Trident => {
                 tridents::award_thrown_exp(
                     &attacker,
@@ -191,11 +189,13 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
                 }
                 return;
             }
-            AttackCause::Player | AttackCause::MaceSmash | AttackCause::Spear => {}
+            AttackCause::Player => MeleeAttackKind::Player,
+            AttackCause::MaceSmash => MeleeAttackKind::MaceSmash,
+            AttackCause::Spear => MeleeAttackKind::Spear,
             AttackCause::Mob | AttackCause::Other => return,
-        }
+        };
 
-        let Some(skill) = attack_skill(&attacker, cause).await else {
+        let Some(skill) = skills::attack_skill(&attacker, melee_kind).await else {
             return;
         };
 
@@ -350,61 +350,6 @@ fn resolve_ranged_shooter(
     Some((shooter, shooter_uuid))
 }
 
-/// The combat skill trained by the attack, based on the damage cause and held weapon.
-async fn attack_skill(attacker: &Player, cause: AttackCause) -> Option<SkillType> {
-    let main_key = match attacker.get_item_in_hand(Hand::Right) {
-        Some(stack) => Some(stack.get_registry_key().await),
-        None => None,
-    };
-    if cause == AttackCause::Spear {
-        if main_key.as_deref().is_some_and(is_spear) {
-            return Some(SkillType::Spears);
-        }
-        let off_key = match attacker.get_item_in_hand(Hand::Left) {
-            Some(stack) => Some(stack.get_registry_key().await),
-            None => None,
-        };
-        return resolve_attack_skill_parsed(main_key.as_deref(), off_key.as_deref(), cause);
-    }
-    resolve_attack_skill_parsed(main_key.as_deref(), None, cause)
-}
-
-#[cfg(test)]
-fn resolve_attack_skill(
-    main_key: Option<&str>,
-    off_key: Option<&str>,
-    cause: &str,
-) -> Option<SkillType> {
-    resolve_attack_skill_parsed(main_key, off_key, AttackCause::parse(cause))
-}
-
-fn resolve_attack_skill_parsed(
-    main_key: Option<&str>,
-    off_key: Option<&str>,
-    cause: AttackCause,
-) -> Option<SkillType> {
-    if cause == AttackCause::Spear {
-        return (main_key.is_some_and(is_spear) || off_key.is_some_and(is_spear))
-            .then_some(SkillType::Spears);
-    }
-    let Some(key) = main_key else {
-        return (cause != AttackCause::MaceSmash).then_some(SkillType::Unarmed);
-    };
-    if cause == AttackCause::MaceSmash {
-        return is_mace(key).then_some(SkillType::Maces);
-    }
-    // Custom items yield `None` here and train nothing.
-    match vanilla_key(key) {
-        Some("air") => Some(SkillType::Unarmed),
-        Some(id) if is_axe(id) => Some(SkillType::Axes),
-        Some(id) if is_sword(id) => Some(SkillType::Swords),
-        Some(id) if is_mace(id) => Some(SkillType::Maces),
-        Some(id) if is_spear(id) => Some(SkillType::Spears),
-        Some(id) if is_trident(id) => Some(SkillType::Tridents),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 fn is_player_attack(cause: &str) -> bool {
     AttackCause::parse(cause) == AttackCause::Player
@@ -438,8 +383,8 @@ fn is_trident_attack(cause: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        AttackCause, SkillType, is_arrow_attack, is_mace_smash, is_mob_attack, is_player_attack,
-        is_spear_attack, is_trident_attack, resolve_attack_skill,
+        AttackCause, is_arrow_attack, is_mace_smash, is_mob_attack, is_player_attack,
+        is_spear_attack, is_trident_attack,
     };
 
     const PLAYER_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
@@ -493,70 +438,5 @@ mod tests {
             assert!(!is_mace_smash(&cause));
             assert!(!is_spear_attack(&cause));
         }
-    }
-
-    #[test]
-    fn resolves_trident_melee_attacks_from_main_hand_only() {
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:trident"), None, PLAYER_CAUSE),
-            Some(SkillType::Tridents)
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("trident"), None, PLAYER_CAUSE),
-            Some(SkillType::Tridents)
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("custom:trident"), None, PLAYER_CAUSE),
-            None
-        );
-        assert_eq!(
-            resolve_attack_skill(None, Some("minecraft:trident"), PLAYER_CAUSE),
-            Some(SkillType::Unarmed)
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:trident"), None, MACE_SMASH_CAUSE),
-            None
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:trident"), None, SPEAR_CAUSE),
-            None
-        );
-    }
-
-    #[test]
-    fn resolves_spear_attacks_from_damage_cause_and_hands() {
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:diamond_spear"), None, SPEAR_CAUSE),
-            Some(SkillType::Spears)
-        );
-        assert_eq!(
-            resolve_attack_skill(None, Some("minecraft:iron_spear"), SPEAR_CAUSE),
-            Some(SkillType::Spears)
-        );
-        assert_eq!(
-            resolve_attack_skill(
-                Some("minecraft:diamond_sword"),
-                Some("minecraft:wooden_spear"),
-                SPEAR_CAUSE,
-            ),
-            Some(SkillType::Spears)
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:copper_spear"), None, PLAYER_CAUSE),
-            Some(SkillType::Spears)
-        );
-        assert_eq!(
-            resolve_attack_skill(Some("custom:diamond_spear"), None, SPEAR_CAUSE),
-            None
-        );
-        assert_eq!(resolve_attack_skill(None, None, SPEAR_CAUSE), None);
-        assert_eq!(
-            resolve_attack_skill(Some("minecraft:diamond_sword"), None, SPEAR_CAUSE),
-            None
-        );
-        assert_eq!(
-            resolve_attack_skill(None, None, PLAYER_CAUSE),
-            Some(SkillType::Unarmed)
-        );
     }
 }
