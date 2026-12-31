@@ -1,9 +1,9 @@
-pub(crate) mod attact_event;
 pub(crate) mod block_break_event;
 pub(crate) mod block_drop_item_event;
 pub(crate) mod block_place_event;
 pub(crate) mod brew_event;
 pub(crate) mod brewing_start_event;
+pub(crate) mod entity_damage_by_entity_event;
 pub(crate) mod entity_damage_event;
 pub(crate) mod entity_shoot_bow_event;
 pub(crate) mod entity_tame_event;
