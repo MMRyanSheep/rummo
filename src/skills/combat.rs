@@ -1,17 +1,19 @@
-//! Shared combat types, weapon-to-skill resolution, and combat experience helpers.
+//! Shared combat types, target/shooter/weapon resolution, and combat experience helpers.
 
 use pumpkin_plugin_api::common::Hand;
-use pumpkin_plugin_api::{Entity, Player, World};
+use pumpkin_plugin_api::events::EntityDamageByEntityEvent;
+use pumpkin_plugin_api::{Entity, EntityType, Player, Server, World};
 
 use super::archery::config::ArcheryConfig;
 use super::axes;
 use super::crossbows::config::CrossbowsConfig;
 use super::maces::{self, config::MacesConfig};
-use super::skill_manager::{SkillManager, SkillType};
+use super::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 use super::spears::{self, config::SpearsConfig};
 use super::swords::{self, config::SwordsConfig};
 use super::taming::config::TamingConfig;
 use super::tridents::{self, config::TridentsConfig};
+use crate::events::player_index;
 use crate::vanilla_key;
 
 /// Aggregated configuration for all combat-related skills.
@@ -34,30 +36,69 @@ pub(crate) enum MeleeAttackKind {
 }
 
 /// Valid combat target: either an online player or a living non-ArmorStand entity.
-#[derive(Clone, Copy)]
 pub(crate) enum CombatTarget<'a> {
     Player { player: &'a Player, uuid: u128 },
-    Living(&'a Entity),
+    Living(Entity),
 }
 
 impl<'a> CombatTarget<'a> {
-    pub(crate) fn as_player(self) -> Option<&'a Player> {
+    pub(crate) fn as_player(&self) -> Option<&'a Player> {
         match self {
             Self::Player { player, .. } => Some(player),
             Self::Living(_) => None,
         }
     }
 
-    pub(crate) fn position(self) -> (f64, f64, f64) {
+    pub(crate) fn position(&self) -> (f64, f64, f64) {
         match self {
             Self::Player { player, .. } => player.get_position(),
             Self::Living(entity) => entity.get_position(),
         }
     }
 
-    pub(crate) fn is_player(self) -> bool {
+    pub(crate) fn is_player(&self) -> bool {
         matches!(self, Self::Player { .. })
     }
+}
+
+/// Resolves a valid combat target: either the online `defender` player or a living non-ArmorStand
+/// entity in `world`.
+pub(crate) fn resolve_target<'a>(
+    world: &World,
+    entity_id: i32,
+    defender: Option<&'a (Player, u128)>,
+) -> Option<CombatTarget<'a>> {
+    if let Some((player, uuid)) = defender {
+        return Some(CombatTarget::Player {
+            player,
+            uuid: *uuid,
+        });
+    }
+    let entity = world
+        .get_entity_by_id(entity_id)
+        .filter(|entity| entity.get_type() != EntityType::ArmorStand && entity.is_living())?;
+    Some(CombatTarget::Living(entity))
+}
+
+/// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits.
+pub(crate) fn resolve_ranged_shooter(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+) -> Option<(Player, u128)> {
+    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
+        let uuid = from_pumpkin_uuid(pumpkin_uuid);
+        let player = server.get_player_by_uuid(pumpkin_uuid)?;
+        (player, uuid)
+    } else {
+        player_index::get_player_with_uuid(server, data.damager_id)?
+    };
+    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
+        || shooter.as_entity().get_id() as i32 == data.entity_id
+    {
+        return None;
+    }
+    Some((shooter, shooter_uuid))
 }
 
 /// Context for a single player melee hit passed into a combat skill handler.

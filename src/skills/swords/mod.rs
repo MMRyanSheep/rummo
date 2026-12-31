@@ -16,8 +16,8 @@ pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &SwordsConfig) -> f32 {
         return hit.damage;
     };
     let damage = effects::add_bonus_damage(hit.damage, level);
-    if let CombatTarget::Player { uuid, .. } = hit.target {
-        rupture_manager::try_rupture(&config.rupture, uuid, level);
+    if let CombatTarget::Player { uuid, .. } = &hit.target {
+        rupture_manager::try_rupture(&config.rupture, *uuid, level);
     }
     damage
 }

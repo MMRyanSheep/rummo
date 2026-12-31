@@ -15,7 +15,7 @@ pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &MacesConfig) -> f
         return hit.damage;
     };
     let damage = crush::add_bonus_damage(&config.crush, hit.damage, level, target_is_player);
-    match hit.target {
+    match &hit.target {
         CombatTarget::Player { player, .. } => {
             cripple::try_cripple_player(
                 &config.cripple,

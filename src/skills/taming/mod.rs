@@ -5,6 +5,7 @@ use pumpkin_plugin_api::uuid::Uuid;
 use pumpkin_plugin_api::{EntityType, MobData, Player, Server, WolfData};
 
 use self::config::CombatExperienceConfig;
+use crate::skills::combat;
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
@@ -78,19 +79,11 @@ pub(crate) fn award_pet_combat_exp(
         return;
     };
 
-    let target_is_player = defender.is_some();
-    let valid_living_target = target_is_player
-        || data
-            .target_world
-            .get_entity_by_id(data.entity_id)
-            .is_some_and(|entity| {
-                entity.get_type() != EntityType::ArmorStand && entity.is_living()
-            });
-    if !valid_living_target {
+    let Some(target) = combat::resolve_target(&data.target_world, data.entity_id, defender) else {
         return;
-    }
+    };
 
-    let experience = experience_for_pet_damage(config, data.damage, target_is_player);
+    let experience = experience_for_pet_damage(config, data.damage, target.is_player());
     if experience == 0 {
         return;
     }

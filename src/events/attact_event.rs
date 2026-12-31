@@ -1,13 +1,11 @@
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
-use pumpkin_plugin_api::{Context, EntityType, Player, Server};
+use pumpkin_plugin_api::{Context, Server};
 
 use super::player_index;
-use crate::skills::combat::{
-    self, CombatConfig, CombatTarget, MeleeAttackKind, MeleeHit, RangedHit,
-};
-use crate::skills::skill_manager::{SkillType, from_pumpkin_uuid};
+use crate::skills::combat::{self, CombatConfig, MeleeAttackKind, MeleeHit, RangedHit};
+use crate::skills::skill_manager::SkillType;
 use crate::skills::{archery, axes, crossbows, maces, spears, swords, taming, tridents, unarmed};
 
 pub(crate) fn register(context: &Context, config: CombatConfig) {
@@ -108,32 +106,17 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                 .then(|| player_index::get_player_with_uuid(&server, data.damager_id))
                 .flatten(),
             AttackCause::Arrow | AttackCause::Trident => {
-                resolve_ranged_shooter(&server, &data, defender.as_ref())
+                combat::resolve_ranged_shooter(&server, &data, defender.as_ref())
             }
             AttackCause::Mob | AttackCause::Other => None,
         }) else {
             return;
         };
 
-        let target_entity = if defender.is_some() {
-            None
-        } else {
-            let Some(entity) = data
-                .target_world
-                .get_entity_by_id(data.entity_id)
-                .filter(|entity| entity.get_type() != EntityType::ArmorStand && entity.is_living())
-            else {
-                return;
-            };
-            Some(entity)
-        };
-        let target = match (defender.as_ref(), target_entity.as_ref()) {
-            (Some((player, uuid)), _) => CombatTarget::Player {
-                player,
-                uuid: *uuid,
-            },
-            (None, Some(entity)) => CombatTarget::Living(entity),
-            (None, None) => return,
+        let Some(target) =
+            combat::resolve_target(&data.target_world, data.entity_id, defender.as_ref())
+        else {
+            return;
         };
 
         let melee_kind = match cause {
@@ -197,27 +180,6 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
         }
     }
-}
-
-/// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits.
-fn resolve_ranged_shooter(
-    server: &Server,
-    data: &EntityDamageByEntityEvent,
-    defender: Option<&(Player, u128)>,
-) -> Option<(Player, u128)> {
-    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
-        let uuid = from_pumpkin_uuid(pumpkin_uuid);
-        let player = server.get_player_by_uuid(pumpkin_uuid)?;
-        (player, uuid)
-    } else {
-        player_index::get_player_with_uuid(server, data.damager_id)?
-    };
-    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
-        || shooter.as_entity().get_id() as i32 == data.entity_id
-    {
-        return None;
-    }
-    Some((shooter, shooter_uuid))
 }
 
 #[cfg(test)]
