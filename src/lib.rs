@@ -22,8 +22,8 @@ use abilities::active_ability_manager;
 use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
 use events::{
-    attact_event, block_break_event, block_drop_item_event, block_place_event, brew_event,
-    brewing_start_event, entity_damage_event, entity_shoot_bow_event, entity_tame_event,
+    block_break_event, block_drop_item_event, block_place_event, brew_event, brewing_start_event,
+    entity_damage_by_entity_event, entity_damage_event, entity_shoot_bow_event, entity_tame_event,
     furnace_burn_event, furnace_extract_event, furnace_smelt_event, inventory_click_event,
     inventory_close_event, inventory_drag_event, inventory_open_event, player_exp_change_event,
     player_harvest_block_event, player_index, player_join_event, player_leave_event,
@@ -177,7 +177,7 @@ impl Plugin for Rummo {
             herbalism_config.clone(),
         );
         block_place_event::register(&context);
-        attact_event::register(
+        entity_damage_by_entity_event::register(
             &context,
             CombatConfig {
                 swords: swords_config,
