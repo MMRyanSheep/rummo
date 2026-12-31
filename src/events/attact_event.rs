@@ -22,39 +22,23 @@ use crate::skills::swords::counter::{self, Counter};
 use crate::skills::swords::{self, is_sword};
 use crate::skills::taming;
 use crate::skills::taming::config::{CombatExperienceConfig, TamingConfig};
+use crate::skills::tridents::config::{TridentsConfig, TridentsExperienceConfig};
+use crate::skills::tridents::{self, is_trident};
 use crate::skills::unarmed;
 use crate::vanilla_key;
 
-pub(crate) fn register(
-    context: &Context,
-    swords: SwordsConfig,
-    maces: MacesConfig,
-    spears: SpearsConfig,
-    taming: TamingConfig,
-    archery: ArcheryConfig,
-    crossbows: CrossbowsConfig,
-) {
-    context.register_event_handler(
-        CombatAttack {
-            swords,
-            maces,
-            spears,
-            taming,
-            archery,
-            crossbows,
-        },
-        EventPriority::Normal,
-        true,
-    );
+pub(crate) struct CombatAttackConfig {
+    pub(crate) swords: SwordsConfig,
+    pub(crate) maces: MacesConfig,
+    pub(crate) spears: SpearsConfig,
+    pub(crate) taming: TamingConfig,
+    pub(crate) archery: ArcheryConfig,
+    pub(crate) crossbows: CrossbowsConfig,
+    pub(crate) tridents: TridentsConfig,
 }
 
-struct CombatAttack {
-    swords: SwordsConfig,
-    maces: MacesConfig,
-    spears: SpearsConfig,
-    taming: TamingConfig,
-    archery: ArcheryConfig,
-    crossbows: CrossbowsConfig,
+pub(crate) fn register(context: &Context, config: CombatAttackConfig) {
+    context.register_event_handler(config, EventPriority::Normal, true);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,6 +48,7 @@ enum AttackCause {
     Spear,
     Mob,
     Arrow,
+    Trident,
     Other,
 }
 
@@ -84,6 +69,7 @@ impl AttackCause {
             "spear" => Self::Spear,
             "mob" => Self::Mob,
             "arrow" => Self::Arrow,
+            "trident" => Self::Trident,
             _ => Self::Other,
         }
     }
@@ -100,7 +86,7 @@ impl AttackCause {
     }
 }
 
-impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
+impl EventHandler<EntityDamageByEntityEvent> for CombatAttackConfig {
     async fn handle(&self, server: Server, event: EventRef<'_, EntityDamageByEntityEvent>) {
         let Ok(mut data) = event.get() else {
             return;
@@ -132,7 +118,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             }
             return;
         }
-        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and ranged arrow XP.
+        // Non-player-melee hits only matter for the counter above, pet combat Taming XP, and ranged weapon XP.
         if !cause.is_player_attack() {
             match cause {
                 AttackCause::Mob => award_pet_taming_exp(
@@ -148,11 +134,20 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     &self.archery.experience,
                     &self.crossbows.experience,
                 ),
+                AttackCause::Trident => award_thrown_trident_exp(
+                    &server,
+                    &data,
+                    defender.as_ref(),
+                    &self.tridents.experience,
+                ),
                 AttackCause::Player
                 | AttackCause::MaceSmash
                 | AttackCause::Spear
                 | AttackCause::Other => {}
             }
+            return;
+        }
+        if data.damager_id == data.entity_id {
             return;
         }
         let Some((attacker, attacker_uuid)) =
@@ -161,40 +156,34 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             return;
         };
 
+        let target_is_player = defender.is_some();
+        let defender_player = defender.as_ref().map(|(player, _)| player);
+        let target_living = if target_is_player {
+            None
+        } else {
+            let Some(living) = data
+                .target_world
+                .get_entity_by_id(data.entity_id)
+                .filter(|entity| entity.get_type() != EntityType::ArmorStand)
+                .and_then(|entity| entity.as_living())
+            else {
+                return;
+            };
+            Some(living)
+        };
+
         let Some(skill) = attack_skill(&attacker, cause).await else {
             return;
         };
 
-        let target_is_player = defender.is_some();
-        let defender_player = defender.as_ref().map(|(player, _)| player);
-        let target_living = if matches!(skill, SkillType::Maces | SkillType::Spears)
-            && data.damager_id != data.entity_id
-            && !target_is_player
-        {
-            data.target_world
-                .get_entity_by_id(data.entity_id)
-                .filter(|entity| entity.get_type() != EntityType::ArmorStand)
-                .and_then(|entity| entity.as_living())
-        } else {
-            None
-        };
-        let valid_living_target =
-            data.damager_id != data.entity_id && (target_is_player || target_living.is_some());
         let experience = match skill {
-            SkillType::Maces => {
-                if valid_living_target {
-                    maces::experience_for_damage(data.damage, target_is_player)
-                } else {
-                    0
-                }
-            }
-            SkillType::Spears => {
-                if valid_living_target {
-                    spears::experience_for_damage(data.damage, target_is_player)
-                } else {
-                    0
-                }
-            }
+            SkillType::Maces => maces::experience_for_damage(data.damage, target_is_player),
+            SkillType::Spears => spears::experience_for_damage(data.damage, target_is_player),
+            SkillType::Tridents => tridents::experience_for_damage(
+                &self.tridents.experience,
+                data.damage,
+                target_is_player,
+            ),
             _ => experience_for_damage(data.damage, target_is_player),
         };
         let updated_level = if experience > 0 {
@@ -249,7 +238,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     }
                 }
             }
-            SkillType::Maces if valid_living_target => {
+            SkillType::Maces => {
                 if let Some(level) = skill_level(SkillType::Maces) {
                     data.damage = maces::crush::add_bonus_damage(
                         &self.maces.crush,
@@ -276,7 +265,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     }
                 }
             }
-            SkillType::Spears if valid_living_target => {
+            SkillType::Spears => {
                 if let Some(level) = skill_level(SkillType::Spears) {
                     data.damage = spears::mastery::add_bonus_damage(
                         &self.spears.spear_mastery,
@@ -294,9 +283,7 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
                     .await;
                 }
             }
-            SkillType::Maces
-            | SkillType::Spears
-            | SkillType::Mining
+            SkillType::Mining
             | SkillType::Forging
             | SkillType::Acrobatics
             | SkillType::Woodcutting
@@ -305,7 +292,8 @@ impl EventHandler<EntityDamageByEntityEvent> for CombatAttack {
             | SkillType::Excavation
             | SkillType::Taming
             | SkillType::Archery
-            | SkillType::Crossbows => {}
+            | SkillType::Crossbows
+            | SkillType::Tridents => {}
         }
 
         if data.damage != original_damage
@@ -376,6 +364,27 @@ fn award_pet_taming_exp(
     }
 }
 
+/// Resolves the online player shooter/thrower for a ranged projectile hit, rejecting self-hits.
+fn resolve_ranged_shooter(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+) -> Option<(Player, u128)> {
+    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
+        let uuid = from_pumpkin_uuid(pumpkin_uuid);
+        let player = server.get_player_by_uuid(pumpkin_uuid)?;
+        (player, uuid)
+    } else {
+        player_index::get_player_with_uuid(server, data.damager_id)?
+    };
+    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
+        || shooter.as_entity().get_id() as i32 == data.entity_id
+    {
+        return None;
+    }
+    Some((shooter, shooter_uuid))
+}
+
 /// Awards Crossbows or Archery experience to an arrow's online shooter when it damages a valid target.
 fn award_ranged_arrow_exp(
     server: &Server,
@@ -384,24 +393,9 @@ fn award_ranged_arrow_exp(
     archery_config: &ArcheryExperienceConfig,
     crossbows_config: &CrossbowsExperienceConfig,
 ) {
-    let (shooter, shooter_uuid) = if let Some(pumpkin_uuid) = data.shooter_uuid {
-        let uuid = from_pumpkin_uuid(pumpkin_uuid);
-        let Some(player) = server.get_player_by_uuid(pumpkin_uuid) else {
-            return;
-        };
-        (player, uuid)
-    } else if let Some(player_and_uuid) =
-        player_index::get_player_with_uuid(server, data.damager_id)
-    {
-        player_and_uuid
-    } else {
+    let Some((shooter, shooter_uuid)) = resolve_ranged_shooter(server, data, defender) else {
         return;
     };
-    if defender.is_some_and(|(_, defender_uuid)| *defender_uuid == shooter_uuid)
-        || shooter.as_entity().get_id() as i32 == data.entity_id
-    {
-        return;
-    }
 
     let target_is_player = defender.is_some();
     let target_entity = if target_is_player {
@@ -479,6 +473,44 @@ fn award_ranged_arrow_exp(
     }
 }
 
+/// Awards Tridents experience to a thrown trident's online owner when it damages a valid target.
+fn award_thrown_trident_exp(
+    server: &Server,
+    data: &EntityDamageByEntityEvent,
+    defender: Option<&(Player, u128)>,
+    config: &TridentsExperienceConfig,
+) {
+    let Some((thrower, thrower_uuid)) = resolve_ranged_shooter(server, data, defender) else {
+        return;
+    };
+
+    let target_is_player = defender.is_some();
+    let valid_living_target = target_is_player
+        || data
+            .target_world
+            .get_entity_by_id(data.entity_id)
+            .is_some_and(|entity| {
+                entity.get_type() != EntityType::ArmorStand && entity.is_living()
+            });
+    if !valid_living_target {
+        return;
+    }
+
+    let experience = tridents::experience_for_damage(config, data.damage, target_is_player);
+    if experience == 0 {
+        return;
+    }
+    if let Err(error) =
+        SkillManager::add_exp_with_uuid(&thrower, thrower_uuid, SkillType::Tridents, experience)
+    {
+        tracing::error!(
+            damager_id = data.damager_id,
+            %error,
+            "Failed to add tridents experience"
+        );
+    }
+}
+
 /// The combat skill trained by the attack, based on the damage cause and held weapon.
 async fn attack_skill(attacker: &Player, cause: AttackCause) -> Option<SkillType> {
     let main_key = match attacker.get_item_in_hand(Hand::Right) {
@@ -529,6 +561,7 @@ fn resolve_attack_skill_parsed(
         Some(id) if is_sword(id) => Some(SkillType::Swords),
         Some(id) if is_mace(id) => Some(SkillType::Maces),
         Some(id) if is_spear(id) => Some(SkillType::Spears),
+        Some(id) if is_trident(id) => Some(SkillType::Tridents),
         _ => None,
     }
 }
@@ -589,16 +622,22 @@ fn is_arrow_attack(cause: &str) -> bool {
 }
 
 #[cfg(test)]
+fn is_trident_attack(cause: &str) -> bool {
+    AttackCause::parse(cause) == AttackCause::Trident
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
         AttackCause, SkillType, is_arrow_attack, is_mace_smash, is_mob_attack, is_player_attack,
-        is_spear_attack, resolve_attack_skill,
+        is_spear_attack, is_trident_attack, resolve_attack_skill,
     };
 
     const PLAYER_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "player", scaling: WhenCausedByLivingNonPlayer, id: 34 }"#;
     const MACE_SMASH_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "mace_smash", scaling: WhenCausedByLivingNonPlayer, id: 26 }"#;
     const SPEAR_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "spear", scaling: WhenCausedByLivingNonPlayer, id: 37 }"#;
     const ARROW_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "arrow", scaling: WhenCausedByLivingNonPlayer, id: 0 }"#;
+    const TRIDENT_CAUSE: &str = r#"DamageType { death_message_type: Default, exhaustion: 0.1, effects: None, message_id: "trident", scaling: WhenCausedByLivingNonPlayer, id: 46 }"#;
 
     #[test]
     fn recognizes_player_melee_mace_smash_and_spear_damage_in_the_host_event() {
@@ -607,22 +646,31 @@ mod tests {
         assert!(!is_spear_attack(PLAYER_CAUSE));
         assert!(!is_mob_attack(PLAYER_CAUSE));
         assert!(!is_arrow_attack(PLAYER_CAUSE));
+        assert!(!is_trident_attack(PLAYER_CAUSE));
 
         assert!(is_mace_smash(MACE_SMASH_CAUSE));
         assert!(!is_player_attack(MACE_SMASH_CAUSE));
         assert!(!is_spear_attack(MACE_SMASH_CAUSE));
         assert!(!is_mob_attack(MACE_SMASH_CAUSE));
         assert!(!is_arrow_attack(MACE_SMASH_CAUSE));
+        assert!(!is_trident_attack(MACE_SMASH_CAUSE));
 
         assert!(is_spear_attack(SPEAR_CAUSE));
         assert!(!is_player_attack(SPEAR_CAUSE));
         assert!(!is_mace_smash(SPEAR_CAUSE));
         assert!(!is_mob_attack(SPEAR_CAUSE));
         assert!(!is_arrow_attack(SPEAR_CAUSE));
+        assert!(!is_trident_attack(SPEAR_CAUSE));
 
         assert!(is_arrow_attack(ARROW_CAUSE));
+        assert!(!is_trident_attack(ARROW_CAUSE));
         assert!(!AttackCause::parse(ARROW_CAUSE).is_melee_attack());
         assert!(!AttackCause::parse(ARROW_CAUSE).is_player_attack());
+
+        assert!(is_trident_attack(TRIDENT_CAUSE));
+        assert!(!is_arrow_attack(TRIDENT_CAUSE));
+        assert!(!AttackCause::parse(TRIDENT_CAUSE).is_melee_attack());
+        assert!(!AttackCause::parse(TRIDENT_CAUSE).is_player_attack());
 
         assert!(is_mob_attack(
             &PLAYER_CAUSE.replace("\"player\"", "\"mob\"")
@@ -636,6 +684,34 @@ mod tests {
             assert!(!is_mace_smash(&cause));
             assert!(!is_spear_attack(&cause));
         }
+    }
+
+    #[test]
+    fn resolves_trident_melee_attacks_from_main_hand_only() {
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:trident"), None, PLAYER_CAUSE),
+            Some(SkillType::Tridents)
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("trident"), None, PLAYER_CAUSE),
+            Some(SkillType::Tridents)
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("custom:trident"), None, PLAYER_CAUSE),
+            None
+        );
+        assert_eq!(
+            resolve_attack_skill(None, Some("minecraft:trident"), PLAYER_CAUSE),
+            Some(SkillType::Unarmed)
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:trident"), None, MACE_SMASH_CAUSE),
+            None
+        );
+        assert_eq!(
+            resolve_attack_skill(Some("minecraft:trident"), None, SPEAR_CAUSE),
+            None
+        );
     }
 
     #[test]

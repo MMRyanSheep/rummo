@@ -1,0 +1,7 @@
+# Tridents experience awarded when a melee trident swing or thrown trident damages a living mob or player.
+# Formula: floor(min(damage, max_damage) * multiplier), halved for non-player targets (PvE).
+[experience]
+# Base multiplier applied to trident damage before PvE scaling (0.0 or higher; 0.0 disables).
+multiplier = 1.0
+# Maximum per-hit damage counted toward Tridents experience before PvE scaling (0.0 or higher).
+max_damage = 100.0

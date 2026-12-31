@@ -18,6 +18,7 @@ pub(crate) mod smelting;
 pub(crate) mod spears;
 pub(crate) mod swords;
 pub(crate) mod taming;
+pub(crate) mod tridents;
 pub(crate) mod unarmed;
 
 const PVE_EXPERIENCE_MULTIPLIER: f32 = 0.5;

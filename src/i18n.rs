@@ -422,6 +422,7 @@ mod tests {
             SkillType::Taming.name_key(),
             SkillType::Archery.name_key(),
             SkillType::Crossbows.name_key(),
+            SkillType::Tridents.name_key(),
             ChildSkillType::Salvage.name_key(),
             ChildSkillType::Smelting.name_key(),
             "forging.window_title",

@@ -47,6 +47,7 @@ use skills::spears::config::SpearsConfig;
 use skills::swords::config::SwordsConfig;
 use skills::swords::rupture_manager;
 use skills::taming::config::TamingConfig;
+use skills::tridents::config::TridentsConfig;
 use ui::{bossbar_manager::BossBarManager, bossbar_scheduler, skill_panel::SkillPanelContext};
 
 pub use skills::skill_manager;
@@ -105,6 +106,7 @@ impl Plugin for Rummo {
         let taming_config = TamingConfig::load(&directory.join("taming.toml"))?;
         let archery_config = ArcheryConfig::load(&directory.join("archery.toml"))?;
         let crossbows_config = CrossbowsConfig::load(&directory.join("crossbows.toml"))?;
+        let tridents_config = TridentsConfig::load(&directory.join("tridents.toml"))?;
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let salvage_config = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
         let smelting_config = Arc::new(SmeltingConfig::load(&directory.join("smelting.toml"))?);
@@ -176,12 +178,15 @@ impl Plugin for Rummo {
         block_place_event::register(&context);
         attact_event::register(
             &context,
-            swords_config,
-            maces_config,
-            spears_config,
-            taming_config,
-            archery_config,
-            crossbows_config,
+            attact_event::CombatAttackConfig {
+                swords: swords_config,
+                maces: maces_config,
+                spears: spears_config,
+                taming: taming_config,
+                archery: archery_config,
+                crossbows: crossbows_config,
+                tridents: tridents_config,
+            },
         );
         entity_damage_event::register(&context);
         entity_shoot_bow_event::register(&context);
@@ -324,6 +329,7 @@ mod tests {
             (SkillType::Taming, "taming"),
             (SkillType::Archery, "archery"),
             (SkillType::Crossbows, "crossbows"),
+            (SkillType::Tridents, "tridents"),
         ];
         for (skill, expected_id) in persisted {
             assert_eq!(skill.id(), expected_id);
