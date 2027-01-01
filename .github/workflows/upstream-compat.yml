@@ -1,0 +1,61 @@
+name: Upstream Compatibility
+
+# Builds rummo against unreleased Pumpkin plugin APIs to surface breaking changes early.
+# It never runs on pull requests, so an upstream failure cannot block a merge.
+on:
+  schedule:
+    # 06:00 JST (UTC+9) daily
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-compat
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Pumpkin ${{ matrix.branch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Drop the v0.3 entry once upstream merges that branch into master.
+        branch: [master, feat/v0.3-plugin-api]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustc --version
+
+      - name: Use the upstream plugin API
+        env:
+          UPSTREAM_BRANCH: ${{ matrix.branch }}
+        run: |
+          set -euo pipefail
+          cargo add pumpkin-plugin-api --package rummo \
+            --git https://github.com/Pumpkin-MC/Pumpkin --branch "$UPSTREAM_BRANCH"
+          {
+            echo "### Pumpkin \`$UPSTREAM_BRANCH\`"
+            grep -m 1 -A 3 '^name = "pumpkin-plugin-api"$' Cargo.lock | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.branch }}
+
+      - name: Check plugin
+        run: cargo check -p rummo --target wasm32-wasip3
+
+      - name: Test
+        run: cargo test -p rummo
+
+      - name: Build plugin
+        run: cargo build-plugin
