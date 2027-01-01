@@ -10,6 +10,7 @@ pub(crate) mod excavation;
 mod experience;
 pub(crate) mod forging;
 pub(crate) mod herbalism;
+pub(crate) mod limit_break;
 pub(crate) mod maces;
 pub(crate) mod mining;
 pub(crate) mod placed_block_tracker;

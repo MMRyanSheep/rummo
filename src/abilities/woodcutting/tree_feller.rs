@@ -1,7 +1,4 @@
-use std::future::{Future, poll_fn};
-use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::task::Poll;
 
 use pumpkin_plugin_api::common::{BlockPos, Hand};
 use pumpkin_plugin_api::text::TextComponent;
@@ -10,6 +7,7 @@ use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result as Plugi
 
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
+use crate::async_batch::run_concurrent_batch;
 use crate::fast_hash::FxHashSet;
 use crate::i18n;
 use crate::skills::axes::is_axe;
@@ -457,8 +455,7 @@ pub(crate) async fn fell_tree_verified(
         if batch_claims.claimed_indices.is_empty() {
             continue;
         }
-        let mut futures: Vec<Pin<Box<dyn Future<Output = WoodKind> + '_>>> =
-            Vec::with_capacity(batch_claims.claimed_indices.len());
+        let mut futures = Vec::with_capacity(batch_claims.claimed_indices.len());
         for &slot in &batch_claims.claimed_indices {
             let block = &batch[slot];
             let pos = block.pos.to_block_pos();
@@ -477,38 +474,9 @@ pub(crate) async fn fell_tree_verified(
                 kind
             }));
         }
-        if !futures.is_empty() {
-            run_concurrent_batch(futures, |kind| pending_drops.record_removed(kind)).await;
-        }
+        run_concurrent_batch(futures, |kind| pending_drops.record_removed(kind)).await;
         batch_claims.release();
     }
-}
-
-/// Polls a bounded batch of futures concurrently, invoking `on_complete` as each resolves.
-async fn run_concurrent_batch<T>(
-    mut futures: Vec<Pin<Box<dyn Future<Output = T> + '_>>>,
-    mut on_complete: impl FnMut(T),
-) {
-    poll_fn(|cx| {
-        let mut index = 0;
-        while index < futures.len() {
-            match futures[index].as_mut().poll(cx) {
-                Poll::Ready(value) => {
-                    drop(futures.swap_remove(index));
-                    on_complete(value);
-                }
-                Poll::Pending => {
-                    index += 1;
-                }
-            }
-        }
-        if futures.is_empty() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await;
 }
 
 // FIXME(pumpkin-upstream): Only used by `BlockDropItemEvent` to attach felled log drops;
@@ -1270,116 +1238,6 @@ mod tests {
             first.record_removed(WoodKind::OakWood);
         }
         assert_eq!(first_drops, [(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)]);
-    }
-
-    #[test]
-    fn concurrent_batch_resolves_out_of_order_and_handles_early_drop() {
-        use std::cell::RefCell;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::task::{Context, Waker};
-
-        struct CountdownFuture {
-            remaining_polls: usize,
-            value: WoodKind,
-            drops: Arc<AtomicUsize>,
-        }
-
-        impl Future for CountdownFuture {
-            type Output = WoodKind;
-
-            fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-                if self.remaining_polls == 0 {
-                    Poll::Ready(self.value)
-                } else {
-                    self.remaining_polls -= 1;
-                    Poll::Pending
-                }
-            }
-        }
-
-        impl Drop for CountdownFuture {
-            fn drop(&mut self) {
-                self.drops.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        let waker = Waker::noop();
-        let mut cx = Context::from_waker(waker);
-
-        let empty_completed = RefCell::new(Vec::new());
-        let mut empty_batch = Box::pin(run_concurrent_batch(
-            Vec::<Pin<Box<dyn Future<Output = WoodKind>>>>::new(),
-            |kind| empty_completed.borrow_mut().push(kind),
-        ));
-        assert!(empty_batch.as_mut().poll(&mut cx).is_ready());
-        assert!(empty_completed.borrow().is_empty());
-
-        let drops = Arc::new(AtomicUsize::new(0));
-        let completed = RefCell::new(Vec::new());
-        let futures: Vec<Pin<Box<dyn Future<Output = WoodKind>>>> = vec![
-            Box::pin(CountdownFuture {
-                remaining_polls: 2,
-                value: WoodKind::OakLog,
-                drops: Arc::clone(&drops),
-            }),
-            Box::pin(CountdownFuture {
-                remaining_polls: 0,
-                value: WoodKind::BirchLog,
-                drops: Arc::clone(&drops),
-            }),
-            Box::pin(CountdownFuture {
-                remaining_polls: 1,
-                value: WoodKind::SpruceLog,
-                drops: Arc::clone(&drops),
-            }),
-        ];
-        {
-            let mut batch = Box::pin(run_concurrent_batch(futures, |kind| {
-                completed.borrow_mut().push(kind);
-            }));
-            assert!(batch.as_mut().poll(&mut cx).is_pending());
-            assert_eq!(*completed.borrow(), [WoodKind::BirchLog]);
-            assert_eq!(drops.load(Ordering::Relaxed), 1);
-
-            assert!(batch.as_mut().poll(&mut cx).is_pending());
-            assert_eq!(
-                *completed.borrow(),
-                [WoodKind::BirchLog, WoodKind::SpruceLog]
-            );
-            assert_eq!(drops.load(Ordering::Relaxed), 2);
-
-            assert!(batch.as_mut().poll(&mut cx).is_ready());
-            assert_eq!(
-                *completed.borrow(),
-                [WoodKind::BirchLog, WoodKind::SpruceLog, WoodKind::OakLog]
-            );
-            assert_eq!(drops.load(Ordering::Relaxed), 3);
-        }
-
-        let cancel_drops = Arc::new(AtomicUsize::new(0));
-        let partial = RefCell::new(Vec::new());
-        let cancel_futures: Vec<Pin<Box<dyn Future<Output = WoodKind>>>> = vec![
-            Box::pin(CountdownFuture {
-                remaining_polls: 0,
-                value: WoodKind::CherryLog,
-                drops: Arc::clone(&cancel_drops),
-            }),
-            Box::pin(CountdownFuture {
-                remaining_polls: 3,
-                value: WoodKind::AcaciaLog,
-                drops: Arc::clone(&cancel_drops),
-            }),
-        ];
-        {
-            let mut batch = Box::pin(run_concurrent_batch(cancel_futures, |kind| {
-                partial.borrow_mut().push(kind);
-            }));
-            assert!(batch.as_mut().poll(&mut cx).is_pending());
-            assert_eq!(*partial.borrow(), [WoodKind::CherryLog]);
-            assert_eq!(cancel_drops.load(Ordering::Relaxed), 1);
-        }
-        assert_eq!(*partial.borrow(), [WoodKind::CherryLog]);
-        assert_eq!(cancel_drops.load(Ordering::Relaxed), 2);
     }
 
     #[test]

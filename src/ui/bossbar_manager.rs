@@ -1,11 +1,8 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
-use std::future::{Future, poll_fn};
 use std::mem;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::boss_bar::{BossBar, BossBarColor, BossBarDivision};
@@ -14,6 +11,7 @@ use pumpkin_plugin_api::{Player, Result, Server};
 use serde::Deserialize;
 
 use super::bossbar_scheduler;
+use crate::async_batch::run_concurrent_batch;
 use crate::config;
 use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::skills::skill_manager::{SkillInfo, SkillType, to_pumpkin_uuid};
@@ -384,8 +382,7 @@ impl BossBarManager {
                 .collect::<Vec<_>>()
         };
         for chunk in expired.chunks(CONCURRENT_BAR_OPS) {
-            let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> =
-                Vec::with_capacity(chunk.len());
+            let mut futures = Vec::with_capacity(chunk.len());
             for (uuid, bar) in chunk {
                 let uuid = *uuid;
                 let bar = Arc::clone(bar);
@@ -399,7 +396,7 @@ impl BossBarManager {
                     }
                 }));
             }
-            run_concurrent_unit_batch(futures).await;
+            run_concurrent_batch(futures, |()| {}).await;
         }
     }
 
@@ -419,41 +416,16 @@ impl BossBarManager {
         let state = mem::take(&mut *self.state.lock().expect("boss bar state lock"));
         let bars: Vec<Arc<PlayerBossBar>> = state.bars.into_values().collect();
         for chunk in bars.chunks(CONCURRENT_BAR_OPS) {
-            let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> =
-                Vec::with_capacity(chunk.len());
+            let mut futures = Vec::with_capacity(chunk.len());
             for bar in chunk {
                 let bar = Arc::clone(bar);
                 futures.push(Box::pin(async move {
                     bar.remove_all().await;
                 }));
             }
-            run_concurrent_unit_batch(futures).await;
+            run_concurrent_batch(futures, |()| {}).await;
         }
     }
-}
-
-pub(super) async fn run_concurrent_unit_batch(
-    mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>>,
-) {
-    if futures.is_empty() {
-        return;
-    }
-    poll_fn(|cx| {
-        let mut index = 0;
-        while index < futures.len() {
-            if futures[index].as_mut().poll(cx).is_ready() {
-                drop(futures.swap_remove(index));
-            } else {
-                index += 1;
-            }
-        }
-        if futures.is_empty() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await;
 }
 
 struct RenderedState {

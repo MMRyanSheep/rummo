@@ -1,4 +1,5 @@
 mod abilities;
+mod async_batch;
 mod commands;
 mod config;
 mod enchantments;
