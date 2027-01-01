@@ -1,10 +1,20 @@
-pub(crate) mod armor;
 pub(crate) mod effects;
 
 use crate::skills::combat::{self, MeleeHit};
 use crate::skills::experience_for_damage;
+use crate::skills::limit_break::{self, LimitBreakConfig};
 use crate::skills::skill_manager::SkillType;
 use crate::vanilla_key;
+
+/// Limit Break (Armor Impact) configuration used by Axes melee hits.
+pub(crate) const ARMOR_IMPACT: LimitBreakConfig = LimitBreakConfig {
+    unlock_level: 1,
+    max_level: 100,
+    base_chance: 0.0,
+    max_chance: 0.325,
+    base_damage: 0.0,
+    damage_per_level: 3.0,
+};
 
 /// Awards Axes melee experience and applies Axes hit effects, returning the updated damage.
 pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>) -> f32 {
@@ -15,7 +25,7 @@ pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>) -> f32 {
     };
     let damage = effects::multiply_damage(hit.damage, target_is_player, level);
     if let Some(target) = hit.target.as_player() {
-        armor::wear_player_armor(target, level).await;
+        limit_break::try_limit_break(&ARMOR_IMPACT, target, level).await;
     }
     damage
 }

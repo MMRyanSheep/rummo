@@ -15,6 +15,7 @@ use crate::skills::axes;
 use crate::skills::excavation::config::ExcavationConfig;
 use crate::skills::forging::repair;
 use crate::skills::herbalism::{self, config::HerbalismConfig};
+use crate::skills::limit_break;
 use crate::skills::maces;
 use crate::skills::maces::config::MacesConfig;
 use crate::skills::mining::MiningEffects;
@@ -804,14 +805,17 @@ fn axes_sections(messages: &Messages, level: u32) -> (Vec<SubSkillEntry>, Vec<St
         stat_kv(
             messages,
             "skill_panel.stat.armor_impact_chance",
-            format_percent(axes::armor::crit_chance(level) * PERCENT_SCALE),
+            format_percent(limit_break::chance(&axes::ARMOR_IMPACT, level) * PERCENT_SCALE),
         ),
         stat_kv(
             messages,
             "skill_panel.stat.armor_impact_durability",
             messages.format(
                 "skill_panel.stat.armor_impact_durability_value",
-                &[("durability", &axes::armor::durability_loss_for_level(level))],
+                &[(
+                    "durability",
+                    &limit_break::durability_loss(&axes::ARMOR_IMPACT, level),
+                )],
             ),
         ),
     ];

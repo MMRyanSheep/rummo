@@ -10,7 +10,6 @@ pub(crate) mod entity_tame_event;
 pub(crate) mod furnace_burn_event;
 pub(crate) mod furnace_extract_event;
 pub(crate) mod furnace_smelt_event;
-pub(crate) mod interact_event;
 pub(crate) mod inventory_click_event;
 pub(crate) mod inventory_close_event;
 pub(crate) mod inventory_drag_event;
