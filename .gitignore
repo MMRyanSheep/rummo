@@ -6,3 +6,4 @@
 /wiki/.vitepress/cache/
 /wiki/.vitepress/dist/
 /.claude
+.DS_Store
