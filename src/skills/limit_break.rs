@@ -2,8 +2,8 @@
 
 use std::pin::pin;
 
-use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
-use pumpkin_plugin_api::{ItemStack, Player, PlayerInventory};
+use pumpkin_plugin_api::Player;
+use pumpkin_plugin_api::world::EquipmentSlot;
 use serde::Deserialize;
 
 use crate::async_batch::run_concurrent_pinned;
@@ -75,33 +75,12 @@ impl LimitBreakConfig {
     }
 }
 
-#[derive(Clone, Copy)]
-enum ArmorSlot {
-    Boots,
-    Leggings,
-    Chestplate,
-    Helmet,
-}
-
-impl ArmorSlot {
-    fn get(self, inventory: &PlayerInventory) -> Option<ItemStack> {
-        match self {
-            Self::Boots => inventory.get_boots(),
-            Self::Leggings => inventory.get_leggings(),
-            Self::Chestplate => inventory.get_chestplate(),
-            Self::Helmet => inventory.get_helmet(),
-        }
-    }
-
-    async fn set(self, inventory: &PlayerInventory, item: Option<ItemStack>) {
-        match self {
-            Self::Boots => inventory.set_boots(item).await,
-            Self::Leggings => inventory.set_leggings(item).await,
-            Self::Chestplate => inventory.set_chestplate(item).await,
-            Self::Helmet => inventory.set_helmet(item).await,
-        }
-    }
-}
+const ARMOR_SLOTS: [EquipmentSlot; 4] = [
+    EquipmentSlot::Feet,
+    EquipmentSlot::Legs,
+    EquipmentSlot::Chest,
+    EquipmentSlot::Head,
+];
 
 /// Trigger chance for `level`, linearly interpolated from `base_chance` at `unlock_level` to
 /// `max_chance` at `max_level`.
@@ -141,7 +120,7 @@ pub(crate) fn durability_loss(config: &LimitBreakConfig, level: u32) -> i32 {
 /// Rolls Limit Break for `level` using `config` and, on success, applies durability loss to every
 /// equipped armor piece on `target`.
 ///
-/// Returns `true` if Limit Break triggered and modified or broke at least one armor piece.
+/// Returns `true` if Limit Break triggered and broke at least one armor piece.
 pub(crate) async fn try_limit_break(
     config: &LimitBreakConfig,
     target: &Player,
@@ -155,156 +134,31 @@ pub(crate) async fn try_limit_break(
     wear_player_armor(target, loss).await
 }
 
-/// Applies `durability_loss` to every equipped armor piece on `player`, breaking pieces whose
-/// remaining durability drops below zero.
+/// Applies `durability_loss` to every equipped armor piece on `player` via
+/// [`Player::damage_item_in_slot`], respecting Unbreaking, firing item damage/break events, and
+/// syncing the inventory.
 ///
-/// Returns `true` if at least one armor slot was modified or broken.
+/// Returns `true` if at least one armor piece broke.
 pub(crate) async fn wear_player_armor(player: &Player, durability_loss: i32) -> bool {
     if durability_loss <= 0 {
         return false;
     }
 
-    let inventory = player.get_inventory();
-    // WIT order: [boots, leggings, chestplate, helmet].
-    let slots = [
-        ArmorSlot::Boots,
-        ArmorSlot::Leggings,
-        ArmorSlot::Chestplate,
-        ArmorSlot::Helmet,
-    ];
-    let contents = inventory.get_armor_contents();
-    let mut iter = slots.into_iter().zip(contents).map(|(slot, stack)| {
-        stack.map(|stack| wear_armor_slot(&inventory, slot, stack, durability_loss))
-    });
-    let mut pending = [
-        pin!(iter.next().flatten()),
-        pin!(iter.next().flatten()),
-        pin!(iter.next().flatten()),
-        pin!(iter.next().flatten()),
-    ];
-    let mut modified = false;
-    run_concurrent_pinned(&mut pending, |changed| modified |= changed).await;
-    modified
-}
-
-async fn wear_armor_slot(
-    inventory: &PlayerInventory,
-    slot: ArmorSlot,
-    stack: ItemStack,
-    durability_loss: i32,
-) -> bool {
-    if let Some(update) = wear_stack(&stack, durability_loss).await
-        && let Some(current) = slot.get(inventory)
-        && stack.is_similar(current).await
-    {
-        slot.set(inventory, update).await;
-        return true;
-    }
-    false
+    let [feet, legs, chest, head] =
+        ARMOR_SLOTS.map(|slot| Some(player.damage_item_in_slot(slot, durability_loss)));
+    let mut pending = [pin!(feet), pin!(legs), pin!(chest), pin!(head)];
+    let mut broke = false;
+    run_concurrent_pinned(&mut pending, |item_broke| broke |= item_broke).await;
+    broke
 }
 
 fn should_trigger(chance: f64, roll: f64) -> bool {
     chance > 0.0 && roll < chance
 }
 
-/// Returns the slot update, with an empty slot for broken armor, leaving `stack` unchanged for revalidation.
-async fn wear_stack(stack: &ItemStack, durability_loss: i32) -> Option<Option<ItemStack>> {
-    let mut damage = 0;
-    let mut max_damage = None;
-    for component in stack.get_components().await {
-        match component.component {
-            DataComponent::Damage => damage = decode_durability(&component.value)?,
-            DataComponent::MaxDamage => max_damage = Some(decode_durability(&component.value)?),
-            _ => {}
-        }
-    }
-
-    // The host exposes component overrides, so an unmodified stack needs the item default.
-    let max_damage = match max_damage {
-        Some(value) => value,
-        None => vanilla_max_damage(&stack.get_registry_key().await)?,
-    };
-    if max_damage == 0 {
-        return None;
-    }
-    let Some(new_damage) = damage_armor(damage, max_damage, durability_loss) else {
-        return Some(None);
-    };
-    let updated = stack.clone().await;
-    updated
-        .set_component(DataComponent::Damage, encode_durability(new_damage))
-        .await;
-    Some(Some(updated))
-}
-
-fn damage_armor(damage: i32, max_damage: i32, durability_loss: i32) -> Option<i32> {
-    damage
-        .checked_add(durability_loss)
-        .filter(|new_damage| *new_damage <= max_damage)
-}
-
-fn vanilla_max_damage(key: &str) -> Option<i32> {
-    let key = key.strip_prefix("minecraft:").unwrap_or(key);
-    if key == "elytra" {
-        return Some(432);
-    }
-
-    let (material, piece) = key.split_once('_')?;
-    let material_multiplier = match material {
-        "leather" => 5,
-        "golden" => 7,
-        "copper" => 11,
-        "chainmail" | "iron" => 15,
-        "turtle" if piece == "helmet" => 25,
-        "diamond" => 33,
-        "netherite" => 37,
-        _ => return None,
-    };
-    let piece_durability = match piece {
-        "helmet" => 11,
-        "chestplate" => 16,
-        "leggings" => 15,
-        "boots" => 13,
-        _ => return None,
-    };
-    Some(material_multiplier * piece_durability)
-}
-
-fn decode_durability(bytes: &[u8]) -> Option<i32> {
-    let mut value = 0u32;
-    for (index, &byte) in bytes.iter().enumerate() {
-        if index == 4 && byte > 0x07 {
-            return None;
-        }
-        value |= u32::from(byte & 0x7f) << (index * 7);
-        if byte & 0x80 == 0 {
-            return (index + 1 == bytes.len()).then_some(value as i32);
-        }
-    }
-    None
-}
-
-fn encode_durability(mut value: i32) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(5);
-    while value >= 0x80 {
-        bytes.push((value as u8 & 0x7f) | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
-    bytes
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn breaks_armor_only_when_remaining_durability_would_be_negative() {
-        assert_eq!(damage_armor(149, 250, 100), Some(249));
-        assert_eq!(damage_armor(150, 250, 100), Some(250));
-        assert_eq!(damage_armor(151, 250, 100), None);
-        assert_eq!(damage_armor(i32::MAX, i32::MAX, 1), None);
-    }
 
     #[test]
     fn scales_default_curve_to_level_100() {
@@ -410,28 +264,5 @@ mod tests {
             let parsed: LimitBreakConfig = toml::from_str(invalid).unwrap();
             assert!(parsed.validate("limit_break").is_err(), "{invalid}");
         }
-    }
-
-    #[test]
-    fn encodes_durability_components_as_varints() {
-        assert_eq!(encode_durability(400), [0x90, 0x03]);
-        for value in [0, 100, 127, 128, 400, i32::MAX] {
-            assert_eq!(decode_durability(&encode_durability(value)), Some(value));
-        }
-        assert_eq!(decode_durability(&[0x80]), None);
-        assert_eq!(decode_durability(&[0xff, 0xff, 0xff, 0xff, 0x08]), None);
-    }
-
-    #[test]
-    fn resolves_vanilla_armor_max_durability() {
-        assert_eq!(vanilla_max_damage("minecraft:elytra"), Some(432));
-        assert_eq!(
-            vanilla_max_damage("minecraft:diamond_chestplate"),
-            Some(528)
-        );
-        assert_eq!(vanilla_max_damage("minecraft:netherite_boots"), Some(481));
-        assert_eq!(vanilla_max_damage("minecraft:turtle_helmet"), Some(275));
-        assert_eq!(vanilla_max_damage("minecraft:turtle_chestplate"), None);
-        assert_eq!(vanilla_max_damage("minecraft:diamond_sword"), None);
     }
 }
