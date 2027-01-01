@@ -15,7 +15,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 fastrand = "2"
-pumpkin-plugin-api = "0.3.0"
+# Pinned exactly: the SDK version does not track the WIT version, and a server rejects
+# plugins built for a WIT minor version it does not support.
+pumpkin-plugin-api = "=0.3.0"
 redb = "4.3"
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
