@@ -1,11 +1,10 @@
 use std::fmt::{self, Display};
-use std::future::Future;
-use std::pin::Pin;
 use std::time::Instant;
 
 use pumpkin_plugin_api::Server;
 
-use super::bossbar_manager::{BossBarManager, run_concurrent_unit_batch};
+use super::bossbar_manager::BossBarManager;
+use crate::async_batch::run_concurrent_batch;
 use crate::i18n::{self, Messages};
 use crate::skills::skill_manager::{SkillInfo, SkillType, to_pumpkin_uuid};
 
@@ -17,8 +16,7 @@ pub(super) async fn render_dirty(manager: &BossBarManager, server: &Server, now:
         return;
     }
     for chunk in due.chunks(RENDER_CONCURRENCY) {
-        let mut futures: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> =
-            Vec::with_capacity(chunk.len());
+        let mut futures = Vec::with_capacity(chunk.len());
         for &(skill, info) in chunk {
             futures.push(Box::pin(async move {
                 let Some(player) = server.get_player_by_uuid(to_pumpkin_uuid(info.player_uuid))
@@ -41,7 +39,7 @@ pub(super) async fn render_dirty(manager: &BossBarManager, server: &Server, now:
                 manager.clear_rendered(&bar, skill, info);
             }));
         }
-        run_concurrent_unit_batch(futures).await;
+        run_concurrent_batch(futures, |()| {}).await;
     }
 }
 

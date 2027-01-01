@@ -1,12 +1,12 @@
 //! Limit Break: reusable armor durability damage mechanic shared across combat skills.
 
-use std::future::{Future, poll_fn};
-use std::pin::Pin;
-use std::task::Poll;
+use std::pin::pin;
 
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
 use pumpkin_plugin_api::{ItemStack, Player, PlayerInventory};
 use serde::Deserialize;
+
+use crate::async_batch::run_concurrent_pinned;
 
 /// Per-skill configuration for Limit Break trigger chance and armor durability damage scaling.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -173,43 +173,34 @@ pub(crate) async fn wear_player_armor(player: &Player, durability_loss: i32) -> 
         ArmorSlot::Helmet,
     ];
     let contents = inventory.get_armor_contents();
-    let mut futures: Vec<Pin<Box<dyn Future<Output = bool> + '_>>> = Vec::with_capacity(4);
-    for (slot, stack) in slots.into_iter().zip(contents) {
-        if let Some(stack) = stack {
-            let inventory = &inventory;
-            futures.push(Box::pin(async move {
-                if let Some(update) = wear_stack(&stack, durability_loss).await
-                    && let Some(current) = slot.get(inventory)
-                    && stack.is_similar(current).await
-                {
-                    slot.set(inventory, update).await;
-                    return true;
-                }
-                false
-            }));
-        }
-    }
-    if futures.is_empty() {
-        return false;
-    }
+    let mut iter = slots.into_iter().zip(contents).map(|(slot, stack)| {
+        stack.map(|stack| wear_armor_slot(&inventory, slot, stack, durability_loss))
+    });
+    let mut pending = [
+        pin!(iter.next().flatten()),
+        pin!(iter.next().flatten()),
+        pin!(iter.next().flatten()),
+        pin!(iter.next().flatten()),
+    ];
     let mut modified = false;
-    poll_fn(|cx| {
-        let mut index = 0;
-        while index < futures.len() {
-            if let Poll::Ready(changed) = futures[index].as_mut().poll(cx) {
-                modified |= changed;
-                drop(futures.swap_remove(index));
-            } else {
-                index += 1;
-            }
-        }
-        if futures.is_empty() {
-            Poll::Ready(modified)
-        } else {
-            Poll::Pending
-        }
-    })
-    .await
+    run_concurrent_pinned(&mut pending, |changed| modified |= changed).await;
+    modified
+}
+
+async fn wear_armor_slot(
+    inventory: &PlayerInventory,
+    slot: ArmorSlot,
+    stack: ItemStack,
+    durability_loss: i32,
+) -> bool {
+    if let Some(update) = wear_stack(&stack, durability_loss).await
+        && let Some(current) = slot.get(inventory)
+        && stack.is_similar(current).await
+    {
+        slot.set(inventory, update).await;
+        return true;
+    }
+    false
 }
 
 fn should_trigger(chance: f64, roll: f64) -> bool {
