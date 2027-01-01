@@ -12,6 +12,7 @@ use crate::abilities::active_ability_manager;
 use crate::abilities::cooldown_manager::CooldownManager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::events::player_index;
+use crate::mana;
 use crate::settings::SettingsManager;
 use crate::skills::archery::shot_tracker as archery_shot_tracker;
 use crate::skills::block_owner_tracker;
@@ -91,10 +92,16 @@ const TRACKERS: &[TrackerLifecycle] = &[
         on_player_leave: None,
         on_unload: herbalism::clear,
     },
+    TrackerLifecycle {
+        schedule_cleanup: Some(mana::schedule_cleanup),
+        on_player_leave: None,
+        on_unload: mana::shutdown,
+    },
 ];
 
 /// Initializes lookup tables, runtime trackers, persistent managers, and online player indices.
 pub(crate) fn initialize(context: &Context, state: &Arc<PluginState>) -> Result<()> {
+    mana::initialize(state.mana);
     tree_feller::initialize()?;
     mining::initialize()?;
     herbalism::initialize(&state.block_experience)?;

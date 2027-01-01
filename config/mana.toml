@@ -1,0 +1,22 @@
+# Cell edge length in blocks. Must be a power of 2 between 1 and 256 (16 aligns with Minecraft chunks).
+cell_size = 16
+# Spatial wavelength of the primary mana noise layer in blocks. Must be > 0.
+wavelength = 300.0
+# Number of FBM noise octaves (1 to 8).
+octaves = 2
+# Amplitude decay per octave, from 0.0 to 1.0.
+persistence = 0.35
+# Frequency multiplier per octave. Must be >= 1.0.
+lacunarity = 2.0
+# Minimum baseline mana capacity of a cell. Must be > 0 and <= max_base_mana.
+min_base_mana = 100.0
+# Maximum baseline mana capacity of a cell. Must be >= min_base_mana.
+max_base_mana = 500.0
+# Default linear recovery rate in mana per second after cooldown ends. Must be > 0.
+default_regen_per_sec = 1.0
+# Default cooldown duration in seconds before mana begins recovering after consumption. Must be >= 0.
+default_cooldown_secs = 5.0
+# Player MP regen multiplier when cell mana is 0. Must be >= 0 and <= max_regen_multiplier.
+min_regen_multiplier = 1.0
+# Player MP regen multiplier when cell mana reaches max_base_mana. Must be >= min_regen_multiplier.
+max_regen_multiplier = 2.0

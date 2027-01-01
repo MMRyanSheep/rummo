@@ -11,6 +11,8 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Context, Player, Result, Server};
 
 use crate::i18n::{self, Messages};
+#[cfg(debug_assertions)]
+use crate::mana::debug_command as mana_debug;
 use crate::settings::{SettingId, SettingValue, SettingValueKind, SettingsManager};
 use crate::skills::skill_manager::{
     ChildSkillType, SkillInfo, SkillManager, SkillType, player_uuid,
@@ -145,6 +147,16 @@ pub(super) async fn register(
             PermissionDefault::Op(PermissionLevel::Two),
         )?;
         rummo = rummo.then(command.node());
+    }
+    #[cfg(debug_assertions)]
+    {
+        register_permission(
+            context,
+            mana_debug::PERMISSION,
+            mana_debug::PERMISSION_DESCRIPTION,
+            PermissionDefault::Op(PermissionLevel::Two),
+        )?;
+        rummo = rummo.then(mana_debug::node());
     }
     register_permission(
         context,
@@ -612,6 +624,16 @@ impl CommandHandler for ShowHelp {
                         messages.text(command.description_key),
                     )));
                 }
+            }
+            #[cfg(debug_assertions)]
+            if sender
+                .has_permission(mana_debug::PERMISSION.to_owned())
+                .await
+            {
+                sender.send_message(TextComponent::text(&format!(
+                    "/rummo debug mana [consume|reset|map] — {}",
+                    mana_debug::PERMISSION_DESCRIPTION,
+                )));
             }
         }
         Ok(0)

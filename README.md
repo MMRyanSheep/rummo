@@ -28,11 +28,13 @@ cargo build-plugin --release
 
 Copy `target/wasm32-wasip3/release/rummo.wasm` into your Pumpkin server's `plugins/` directory and start the server. Default TOML configuration files are generated automatically in the plugin's data folder on first load.
 
-For local development, place a Pumpkin executable at `server/pumpkin` (`server/pumpkin.exe` on Windows) or set `PUMPKIN_EXE`, then build, install, and launch the server in one step:
+For local development, place a Pumpkin executable in `server/` (such as `pumpkin-ARM64-macOS`, `pumpkin-X64-macOS`, `pumpkin-macos`, or `pumpkin` on macOS; `pumpkin-X64-Windows.exe`, `pumpkin-ARM64-Windows.exe`, `pumpkin-windows.exe`, or `pumpkin.exe` on Windows; or `pumpkin-X64-Linux` / `pumpkin-ARM64-Linux` / `pumpkin` on Linux) or set `PUMPKIN_EXE`, then build, install, and launch the server in one step:
 
 ```sh
 cargo run
 ```
+
+On macOS/Linux, `cargo run` automatically marks a downloaded Pumpkin binary executable if its execute bit is missing. If macOS Gatekeeper blocks a browser-downloaded binary, allow it in **System Settings -> Privacy & Security** or run `xattr -d com.apple.quarantine server/pumpkin-ARM64-macOS`.
 
 See the [Wiki](https://mmryansheep.github.io/rummo/) for gameplay guides, skill details, commands, and configuration options.
 
