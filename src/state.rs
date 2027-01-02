@@ -6,6 +6,7 @@ use std::sync::Arc;
 use pumpkin_plugin_api::Result;
 
 use crate::abilities::ability_registry::AbilityRegistry;
+use crate::mana::config::ManaConfig;
 use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::combat::CombatConfig;
@@ -21,6 +22,7 @@ use crate::ui::skill_panel::SkillPanelContext;
 /// Shared, immutable runtime state loaded during `Plugin::on_load` and distributed via `Arc`.
 pub(crate) struct PluginState {
     pub(crate) block_experience: BlockExperienceConfig,
+    pub(crate) mana: ManaConfig,
     pub(crate) mining_effects: MiningEffects,
     pub(crate) boss_bars: Arc<BossBarManager>,
     pub(crate) ability_registry: AbilityRegistry,
@@ -44,6 +46,7 @@ impl PluginState {
     /// localized text.
     pub(crate) async fn load(directory: &Path) -> Result<Self> {
         let block_experience = BlockExperienceConfig::load(directory)?;
+        let mana = ManaConfig::load(&directory.join("mana.toml"))?;
         let mining_effects = MiningEffects::load(&directory.join("mining.toml"))?;
         let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
         let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml"))?;
@@ -64,6 +67,7 @@ impl PluginState {
 
         Ok(Self {
             block_experience,
+            mana,
             mining_effects,
             boss_bars,
             ability_registry,

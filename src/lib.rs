@@ -6,6 +6,7 @@ mod enchantments;
 mod events;
 mod fast_hash;
 mod i18n;
+mod mana;
 mod runtime_state;
 mod settings;
 pub mod skills;
