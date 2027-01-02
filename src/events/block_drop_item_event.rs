@@ -71,7 +71,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                 drops_origin |= vanilla_key(&key) == expected;
             }
             if drops_origin {
-                tree_feller::fell_tree_verified(
+                let drops = tree_feller::fell_tree_verified(
                     &data.target_world,
                     kind,
                     data.block_pos,
@@ -80,6 +80,10 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                     },
                 )
                 .await;
+                drop(data);
+                if !drops.is_empty() {
+                    apply_tree_drops_async(&event, &drops).await;
+                }
             }
             return;
         }
@@ -265,6 +269,32 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         {
             herbalism::green_thumb::schedule_replant(world_id, block_pos, entry);
         }
+    }
+}
+
+async fn apply_tree_drops_async(
+    event: &EventRef<'_, BlockDropItemEvent>,
+    drops: &[(tree_feller::WoodKind, u16)],
+) {
+    // A failed set consumes the record. Retry only against the same live event.
+    let mut last_error = None;
+    for _ in 0..2 {
+        match event.get() {
+            Ok(mut current) => {
+                if current.cancelled {
+                    return;
+                }
+                tree_feller::merge_drops(&mut current.items, drops).await;
+                match event.set(current) {
+                    Ok(()) => return,
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if let Some(error) = last_error {
+        tracing::error!(%error, "Failed to apply tree feller block drops");
     }
 }
 
