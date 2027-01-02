@@ -33,6 +33,8 @@ impl EventHandler<InventoryCloseEvent> for InventoryClose {
                 FURNACES.clear_open(&data.player);
             }
         }
+        // Pumpkin refunds `SlotPolicy::ReturnSlot` items (inputs and outputs) before firing
+        // `InventoryCloseEvent`, so we only drop the tracked view handle here.
         if (has_forging || has_salvage)
             && let Ok(details) = event.inventory_close_details()
         {

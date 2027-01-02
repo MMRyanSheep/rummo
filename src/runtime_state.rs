@@ -147,6 +147,8 @@ pub(crate) async fn on_player_leave(state: &PluginState, player: &Player) {
             on_leave(player, entity_id, uuid);
         }
     }
+    // Pumpkin closes the active screen and returns `SlotPolicy::ReturnSlot` items
+    // before saving player data on disconnect; this only clears any leftover tracking.
     state.forging_window.on_player_leave(uuid);
     state.salvage_window.on_player_leave(uuid);
     state.boss_bars.remove_player_uuid(uuid).await;

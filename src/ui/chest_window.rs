@@ -196,6 +196,7 @@ struct ActiveView<V, P, B> {
     refresh_generation: u64,
     busy: bool,
     refresh_scheduled: bool,
+    refresh_after_action: bool,
 }
 
 /// Pure in-memory registry of active views keyed by Pumpkin's `view_id`.
@@ -247,6 +248,7 @@ impl<V: Clone, P: Clone, B: Copy + Eq> ViewRegistry<V, P, B> {
                 refresh_generation: 0,
                 busy: false,
                 refresh_scheduled: false,
+                refresh_after_action: false,
             },
         );
     }
@@ -289,13 +291,15 @@ impl<V: Clone, P: Clone, B: Copy + Eq> ViewRegistry<V, P, B> {
         Some((entry.player_uuid, entry.view.clone()))
     }
 
-    fn finish_action(&mut self, view_id: u64) -> Option<(u64, V, P)> {
+    fn finish_action(&mut self, view_id: u64) -> Option<(u64, V, P, bool)> {
         let entry = self.by_view.get_mut(&view_id)?;
         entry.busy = false;
+        let needs_refresh = std::mem::take(&mut entry.refresh_after_action);
         Some((
             entry.refresh_generation,
             entry.view.clone(),
             entry.prototypes.clone(),
+            needs_refresh,
         ))
     }
 
@@ -303,6 +307,7 @@ impl<V: Clone, P: Clone, B: Copy + Eq> ViewRegistry<V, P, B> {
         let entry = self.by_view.get_mut(&view_id)?;
         entry.refresh_scheduled = false;
         if entry.busy {
+            entry.refresh_after_action = true;
             return None;
         }
         entry.refresh_generation = entry.refresh_generation.wrapping_add(1);
@@ -373,7 +378,7 @@ impl<V: Clone, P: Clone, B: Copy + Eq> ViewRegistry<V, P, B> {
 
 type PrototypeRef<B> = Arc<WindowPrototypes<B>>;
 type LiveViewRegistry<B> = ViewRegistry<Arc<InventoryView>, PrototypeRef<B>, B>;
-type FinishedAction<B> = (u64, Arc<InventoryView>, PrototypeRef<B>);
+type FinishedAction<B> = (u64, Arc<InventoryView>, PrototypeRef<B>, bool);
 
 /// Unified container window service backed by Pumpkin v0.3 `SlotPolicy`, `InventoryView`,
 /// `InventoryContentsChangeEvent`, and `SlotEditBatch`.
@@ -579,7 +584,7 @@ impl<H: ChestWindowHandler> ChestWindow<H> {
                 next_button,
                 committed,
             } => {
-                if let Some((generation, view, prototypes)) = finished {
+                if let Some((generation, view, prototypes, needs_refresh)) = finished {
                     self.apply_button_state(
                         view_id,
                         generation,
@@ -589,6 +594,9 @@ impl<H: ChestWindowHandler> ChestWindow<H> {
                         committed,
                     )
                     .await;
+                    if needs_refresh {
+                        self.schedule_refresh_view(view_id);
+                    }
                 }
             }
             ActionOutcome::RetryRefresh => {
@@ -805,14 +813,15 @@ mod tests {
         assert!(!registry.can_apply_button(1, gen2, true, false));
         assert!(registry.can_apply_button(1, gen2, true, true));
 
-        // Action marks the view busy and invalidates prior refresh generations.
+        // Action marks the view busy and defers overlapping refreshes until completion.
         assert!(registry.begin_action(1).is_some());
         assert!(registry.is_busy(1));
         assert!(registry.begin_action(1).is_none());
         assert!(registry.begin_refresh(1).is_none());
 
-        let (action_gen, _, ()) = registry.finish_action(1).unwrap();
+        let (action_gen, _, (), needs_refresh) = registry.finish_action(1).unwrap();
         assert!(!registry.is_busy(1));
+        assert!(needs_refresh);
         assert!(action_gen > gen2);
         assert!(!registry.commit_button(1, gen2, false, false));
         assert!(registry.commit_button(1, action_gen, false, false));
