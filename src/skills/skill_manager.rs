@@ -12,6 +12,8 @@ use crate::ui::bossbar_manager::BossBarManager;
 static MANAGER: Mutex<Option<Arc<SkillManager>>> = Mutex::new(None);
 type LevelChangeHandler = Arc<dyn Fn(&Player, SkillType, u32) + Send + Sync>;
 
+pub(crate) type SkillMask = u64;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
 pub enum SkillType {
@@ -60,8 +62,8 @@ impl SkillType {
     }
 
     #[inline]
-    pub(crate) const fn bit(self) -> u16 {
-        1u16 << (self as u8)
+    pub(crate) const fn bit(self) -> SkillMask {
+        1 << (self as u8)
     }
 
     pub const fn id(self) -> &'static str {
@@ -128,6 +130,17 @@ impl SkillType {
         }
     }
 }
+
+const _: () = {
+    assert!(SkillType::ALL.len() <= SkillMask::BITS as usize);
+    let mut i = 0;
+    while i < SkillType::ALL.len() {
+        assert!(SkillType::ALL[i].index() == i);
+        let expected: SkillMask = 1 << i;
+        assert!(SkillType::ALL[i].bit() == expected);
+        i += 1;
+    }
+};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ChildSkillType {
@@ -615,7 +628,7 @@ mod tests {
         );
         assert_eq!(SkillType::Tridents.id(), "tridents");
         assert_eq!(SkillType::Tridents.name_key(), "skill.tridents");
-        assert_eq!(SkillType::Tridents.bit(), 1u16 << 15);
+        assert_eq!(SkillType::Tridents.bit(), 1 << 15);
         let (axes_skill, previous_level) = manager.update_experience(axes_key, |_| 4).unwrap();
         assert_eq!(axes_skill.level, previous_level);
         manager.update_experience(axes_key, |_| 2005).unwrap();
@@ -708,5 +721,20 @@ mod tests {
             ChildSkillType::Smelting.parents(),
             &[SkillType::Mining, SkillType::Forging]
         );
+    }
+
+    #[test]
+    fn skill_type_bits_are_unique_and_match_all_indices() {
+        assert!(SkillType::COUNT <= SkillMask::BITS as usize);
+        let mut seen: SkillMask = 0;
+        for (idx, &skill) in SkillType::ALL.iter().enumerate() {
+            assert_eq!(skill.index(), idx);
+            let bit = skill.bit();
+            assert_eq!(bit, 1 << idx);
+            assert_eq!(seen & bit, 0, "duplicate bit for {skill:?}");
+            seen |= bit;
+            assert_eq!(SkillType::from_id(skill.id()), Some(skill));
+        }
+        assert_eq!(seen.count_ones() as usize, SkillType::COUNT);
     }
 }

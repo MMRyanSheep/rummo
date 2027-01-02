@@ -9,7 +9,7 @@ use pumpkin_plugin_api::text::TextComponent;
 
 use super::ability_definition::AbilityDefinition;
 use super::ability_lifecycle_service::AbilityLifecycleService;
-use super::ability_manager::AbilityId;
+use super::ability_manager::{AbilityId, AbilityMask};
 use super::ability_registry::AbilityRegistry;
 use super::cooldown_manager::CooldownManager;
 use super::excavation::giga_drill_breaker::{
@@ -33,7 +33,7 @@ pub(super) static ACTIVE_ABILITY_MANAGER: LazyLock<Mutex<ActiveAbilityManager>> 
 pub(crate) struct ActiveAbilityManager {
     expiration_queue: BinaryHeap<Reverse<ExpirationEntry>>,
     timed_active: FxHashMap<Uuid, [Option<Instant>; AbilityId::COUNT]>,
-    toggled_abilities: FxHashMap<Uuid, u8>,
+    toggled_abilities: FxHashMap<Uuid, AbilityMask>,
 }
 
 pub(crate) struct ExpirationEntry {
@@ -175,7 +175,7 @@ impl ActiveAbilityManager {
         true
     }
 
-    fn take_toggled_for_player(&mut self, player_id: Uuid) -> u8 {
+    fn take_toggled_for_player(&mut self, player_id: Uuid) -> AbilityMask {
         self.toggled_abilities.remove(&player_id).unwrap_or(0)
     }
 

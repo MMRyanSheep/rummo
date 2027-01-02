@@ -1,7 +1,7 @@
 use std::mem;
 
 use crate::fast_hash::FxHashMap;
-use crate::skills::skill_manager::SkillType;
+use crate::skills::skill_manager::{SkillMask, SkillType};
 
 use super::{FlushBatch, PlayerSkills, Progress, SkillKey};
 
@@ -10,9 +10,9 @@ pub(super) struct SkillCache {
     players: FxHashMap<u128, PlayerSkills>,
     online: crate::fast_hash::FxHashSet<u128>,
     /// Per-player bitmask of dirty `SkillType` slots waiting to be flushed.
-    pending: FxHashMap<u128, u16>,
+    pending: FxHashMap<u128, SkillMask>,
     /// Per-player dirty bitmasks currently being written to disk.
-    in_flight: FxHashMap<u128, u16>,
+    in_flight: FxHashMap<u128, SkillMask>,
     flushing: bool,
 }
 
@@ -142,7 +142,7 @@ impl SkillCache {
         self.build_sorted_batch(&pending)
     }
 
-    fn build_sorted_batch(&self, dirty: &FxHashMap<u128, u16>) -> FlushBatch {
+    fn build_sorted_batch(&self, dirty: &FxHashMap<u128, SkillMask>) -> FlushBatch {
         let mut rows = Vec::with_capacity(dirty.len().saturating_mul(2));
         for (&uuid, &mask) in dirty {
             let Some(skills) = self.players.get(&uuid) else {
@@ -391,5 +391,74 @@ mod tests {
         let _batch = cache.begin_flush(&[1]).unwrap();
         cache.finish_flush(true);
         assert!(!cache.is_loaded(1));
+    }
+
+    #[test]
+    fn flushes_all_skills_in_sorted_order_including_highest_bit() {
+        let mut cache = SkillCache::default();
+        cache.mark_online(1);
+        cache.finish_load(1, [Progress::default(); SkillType::COUNT]);
+
+        for (idx, &skill) in SkillType::ALL.iter().enumerate() {
+            cache.update_loaded((1, skill), |_| Progress {
+                level: (idx as u32) + 2,
+                experience: (idx as u32) * 10,
+            });
+        }
+
+        let batch = cache.begin_flush(&[1]).unwrap();
+        assert_eq!(batch.len(), SkillType::COUNT);
+        assert!(batch.windows(2).all(|pair| pair[0].1.id() < pair[1].1.id()));
+        for (idx, &skill) in SkillType::ALL.iter().enumerate() {
+            assert_eq!(
+                pending_progress(&batch, (1, skill)),
+                Some(Progress {
+                    level: (idx as u32) + 2,
+                    experience: (idx as u32) * 10,
+                })
+            );
+        }
+        cache.finish_flush(true);
+        assert!(cache.dirty_players().is_empty());
+    }
+
+    #[test]
+    fn merges_failed_flush_mask_with_newly_dirtied_skills() {
+        let mut cache = SkillCache::default();
+        cache.mark_online(1);
+        cache.finish_load(1, [Progress::default(); SkillType::COUNT]);
+
+        let mining = Progress {
+            level: 2,
+            experience: 10,
+        };
+        let tridents = Progress {
+            level: 5,
+            experience: 40,
+        };
+        let axes = Progress {
+            level: 3,
+            experience: 20,
+        };
+
+        cache.update_loaded((1, SkillType::Mining), |_| mining);
+        cache.update_loaded((1, SkillType::Tridents), |_| tridents);
+        let first = cache.begin_flush(&[1]).unwrap();
+        assert_eq!(first.len(), 2);
+
+        cache.update_loaded((1, SkillType::Axes), |_| axes);
+        cache.finish_flush(false);
+
+        let retry = cache.begin_flush(&[1]).unwrap();
+        assert_eq!(retry.len(), 3);
+        assert_eq!(pending_progress(&retry, (1, SkillType::Axes)), Some(axes));
+        assert_eq!(
+            pending_progress(&retry, (1, SkillType::Mining)),
+            Some(mining)
+        );
+        assert_eq!(
+            pending_progress(&retry, (1, SkillType::Tridents)),
+            Some(tridents)
+        );
     }
 }
