@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::inventory::{Inventory, PlayerInventory, SlotEditBatch, TransactionError};
-use pumpkin_plugin_api::{Block, ItemStack, Result};
+use pumpkin_plugin_api::{Block, ItemStack, Player, Result, Server};
 
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::vanilla_key;
@@ -267,6 +267,13 @@ async fn has_off_hand_item(inventory: &PlayerInventory, expected: VanillaItemId<
         return false;
     };
     match_stack(stack, expected).await.is_some()
+}
+
+/// Reports whether `player` still matches the currently online entity for that UUID.
+fn same_online_session(server: &Server, player: &Player) -> bool {
+    server
+        .get_player_by_uuid(player.get_id())
+        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
 }
 
 #[cfg(test)]

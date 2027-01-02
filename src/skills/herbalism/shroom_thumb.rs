@@ -87,7 +87,7 @@ pub(crate) async fn try_convert_mycelium(
     let Some((held_id, other_id)) = mushroom_pair(&held_stack.get_registry_key().await) else {
         return false;
     };
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -96,7 +96,7 @@ pub(crate) async fn try_convert_mycelium(
     {
         return false;
     }
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -221,12 +221,6 @@ async fn consume_mushroom_pair(
             true
         }
     }
-}
-
-fn same_online_session(server: &Server, player: &Player) -> bool {
-    server
-        .get_player_by_uuid(player.get_id())
-        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
 }
 
 #[cfg(test)]

@@ -95,11 +95,15 @@ pub(crate) async fn can_accept_in_slot(
         return true;
     };
     let existing_key = existing.get_registry_key().await;
-    if vanilla_key(&existing_key) == Some("air") || existing.get_count().await == 0 {
+    let normalized_existing = normalize_item_key(&existing_key);
+    if normalized_existing == "air" {
         return true;
     }
-    normalize_item_key(&existing_key) == normalize_item_key(item_key)
-        && existing.get_count().await < existing.get_max_count().await
+    let count = existing.get_count().await;
+    if count == 0 {
+        return true;
+    }
+    normalized_existing == normalize_item_key(item_key) && count < existing.get_max_count().await
 }
 
 pub(crate) async fn can_accept_input_or_fuel(

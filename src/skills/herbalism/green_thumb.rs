@@ -315,9 +315,11 @@ pub(crate) fn roll_crop(config: &GreenThumbConfig, level: u32) -> bool {
 
 /// Attempts to consume 1 matching seed/crop item directly from `items`.
 pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_item: &str) -> bool {
-    let expected = vanilla_key(seed_item);
+    let Some(expected) = vanilla_key(seed_item) else {
+        return false;
+    };
     for (index, stack) in items.iter().enumerate() {
-        if vanilla_key(&stack.get_registry_key().await) == expected {
+        if vanilla_key(&stack.get_registry_key().await) == Some(expected) {
             let count = stack.get_count().await;
             if count > 1 {
                 stack.set_count(count - 1).await;
@@ -373,15 +375,8 @@ fn has_valid_support(world: &World, pos: BlockPos, entry: ReplantEntry) -> bool 
         ReplantCrop::Wheat
         | ReplantCrop::Carrots
         | ReplantCrop::Potatoes
-        | ReplantCrop::Beetroots => {
-            let below = BlockPos {
-                x: pos.x,
-                y: pos.y - 1,
-                z: pos.z,
-            };
-            is_valid_support_block(entry.crop, &world.get_block(below).name)
-        }
-        ReplantCrop::NetherWart => {
+        | ReplantCrop::Beetroots
+        | ReplantCrop::NetherWart => {
             let below = BlockPos {
                 x: pos.x,
                 y: pos.y - 1,
@@ -449,7 +444,7 @@ pub(crate) async fn try_convert_block(
     if vanilla_key(&stack.get_registry_key().await) != Some("wheat_seeds") {
         return false;
     }
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -479,7 +474,7 @@ pub(crate) async fn try_convert_block(
     if gamemode != GameMode::Creative && !consume_hand_item(player, hand, "wheat_seeds").await {
         return false;
     }
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -527,12 +522,6 @@ async fn consume_hand_item(player: &Player, hand: Hand, expected_id: &str) -> bo
         }
         Hand::Left => super::consume_off_hand(&inventory, expected).await,
     }
-}
-
-fn same_online_session(server: &Server, player: &Player) -> bool {
-    server
-        .get_player_by_uuid(player.get_id())
-        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
 }
 
 #[cfg(test)]
