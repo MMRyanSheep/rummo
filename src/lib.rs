@@ -6,6 +6,7 @@ mod enchantments;
 mod events;
 mod fast_hash;
 mod i18n;
+mod runtime_state;
 mod settings;
 pub mod skills;
 mod state;
@@ -19,27 +20,8 @@ use pumpkin_plugin_api::permissions::FS_WRITE_DATA;
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result};
 use tracing::info;
 
-use abilities::active_ability_manager;
-use abilities::cooldown_manager::CooldownManager;
-use abilities::woodcutting::tree_feller;
-use events::{
-    block_break_event, block_drop_item_event, block_place_event, brew_event, brewing_start_event,
-    entity_damage_by_entity_event, entity_damage_event, entity_shoot_bow_event, entity_tame_event,
-    furnace_burn_event, furnace_extract_event, furnace_smelt_event, inventory_click_event,
-    inventory_close_event, inventory_drag_event, inventory_open_event, player_exp_change_event,
-    player_harvest_block_event, player_index, player_join_event, player_leave_event,
-    projectile_launch_event, right_click_air_event, right_click_block_event,
-};
-use settings::SettingsManager;
-use skills::alchemy::stand_tracker;
-use skills::archery::shot_tracker as archery_shot_tracker;
-use skills::crossbows::shot_tracker as crossbows_shot_tracker;
-use skills::placed_block_tracker;
-use skills::skill_manager::{ChildSkillType, SkillManager, SkillType, player_uuid};
-use skills::smelting::furnace_tracker;
-use skills::swords::rupture_manager;
+use skills::skill_manager::SkillManager;
 use state::PluginState;
-use ui::bossbar_scheduler;
 
 pub use skills::skill_manager;
 
@@ -65,95 +47,36 @@ impl Plugin for Rummo {
     }
 
     async fn on_load(&self, context: Context) -> Result<()> {
-        let data_folder = context.get_data_folder();
-        let directory = Path::new(&data_folder);
-        i18n::load(directory)?;
-        let state = Arc::new(PluginState::load(directory).await?);
-        tree_feller::initialize()?;
-        skills::mining::initialize()?;
-        skills::herbalism::initialize(&state.block_experience)?;
-        placed_block_tracker::initialize(
-            skills::mining::tracked_ores()
-                .iter()
-                .copied()
-                .chain(state.block_experience.iter_excavation().map(|(id, _)| id))
-                .chain(state.excavation.referenced_blocks())
-                .map(str::to_owned),
-        );
+        let state = load_configs(&context).await?;
+        init_trackers(&context, &state)?;
         enchantments::register_all(&context).await?;
-        SkillManager::initialize(&context, Arc::clone(&state.boss_bars))?;
-        SettingsManager::initialize(&context)?;
         commands::register(&context, SkillManager::max_level()?, Arc::clone(&state)).await?;
-        {
-            let state = Arc::clone(&state);
-            SkillManager::set_level_change_handler(Arc::new(move |player, skill, level| {
-                if skill == SkillType::Mining {
-                    state.mining_effects.apply_speed_for_level(player, level);
-                }
-                if state.salvage_sessions.has_active()
-                    && ChildSkillType::Salvage.parents().contains(&skill)
-                {
-                    state.salvage_sessions.schedule_refresh(player_uuid(player));
-                }
-            }))?;
-        }
-        player_index::initialize(&context);
-        player_join_event::register(&context, Arc::clone(&state));
-        player_leave_event::register(&context, Arc::clone(&state));
-        block_break_event::register(&context, Arc::clone(&state));
-        player_harvest_block_event::register(&context, Arc::clone(&state));
-        block_place_event::register(&context);
-        entity_damage_by_entity_event::register(&context, Arc::clone(&state));
-        entity_damage_event::register(&context);
-        entity_shoot_bow_event::register(&context);
-        projectile_launch_event::register(&context);
-        entity_tame_event::register(&context, Arc::clone(&state));
-        // FIXME(pumpkin-upstream): Upstream `BlockDropItemEvent` is unfinished, so
-        // features driven by this handler do not take effect in-game yet.
-        block_drop_item_event::register(&context, Arc::clone(&state));
-        right_click_air_event::register(&context, Arc::clone(&state));
-        right_click_block_event::register(&context, Arc::clone(&state));
-        inventory_open_event::register(&context);
-        inventory_close_event::register(&context, Arc::clone(&state));
-        inventory_click_event::register(&context, Arc::clone(&state));
-        inventory_drag_event::register(&context);
-        brew_event::register(&context, Arc::clone(&state));
-        brewing_start_event::register(&context, Arc::clone(&state));
-        furnace_burn_event::register(&context, Arc::clone(&state));
-        furnace_smelt_event::register(&context, Arc::clone(&state));
-        furnace_extract_event::register(&context);
-        player_exp_change_event::register(&context, Arc::clone(&state));
-        CooldownManager::schedule_cleanup();
-        placed_block_tracker::schedule_cleanup();
-        archery_shot_tracker::schedule_cleanup();
-        crossbows_shot_tracker::schedule_cleanup();
-        stand_tracker::schedule_cleanup();
-        furnace_tracker::schedule_cleanup();
-        bossbar_scheduler::register(&context, &state.boss_bars);
-        rupture_manager::register();
+        events::register_all(&context, &state);
+        schedule_cleanups(&context, &state);
         info!("rummo loaded");
         Ok(())
     }
 
     async fn on_unload(&self, _context: Context) -> Result<()> {
-        active_ability_manager::clear();
-        CooldownManager::clear();
-        rupture_manager::clear();
-        player_index::clear();
-        tree_feller::clear();
-        placed_block_tracker::clear();
-        archery_shot_tracker::clear();
-        crossbows_shot_tracker::clear();
-        stand_tracker::clear();
-        furnace_tracker::clear();
-        skills::herbalism::clear();
-        let settings_shutdown = SettingsManager::shutdown();
-        let skill_shutdown = SkillManager::shutdown().await;
-        settings_shutdown?;
-        skill_shutdown?;
+        runtime_state::on_unload().await?;
         info!("rummo unloaded");
         Ok(())
     }
+}
+
+async fn load_configs(context: &Context) -> Result<Arc<PluginState>> {
+    let data_folder = context.get_data_folder();
+    let directory = Path::new(&data_folder);
+    i18n::load(directory)?;
+    Ok(Arc::new(PluginState::load(directory).await?))
+}
+
+fn init_trackers(context: &Context, state: &Arc<PluginState>) -> Result<()> {
+    runtime_state::initialize(context, state)
+}
+
+fn schedule_cleanups(context: &Context, state: &PluginState) {
+    runtime_state::schedule_cleanup(context, state);
 }
 
 /// Returns the unnamespaced path for vanilla `minecraft:` keys and bare keys,

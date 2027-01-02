@@ -1,4 +1,6 @@
 //! Rupture: sword hits can make a player bleed, losing health every tick for a short while.
+//!
+//! The 1-tick bleed task is scheduled on demand when bleeding starts, so idle servers pay zero tick cost.
 
 use std::sync::{LazyLock, Mutex};
 
@@ -31,9 +33,6 @@ struct Bleed {
     damage_per_tick: f32,
     remaining_ticks: u32,
 }
-
-/// Rupture schedules its 1-tick task on demand when bleeding begins, so idle servers pay zero tick cost.
-pub(crate) fn register() {}
 
 pub(crate) fn clear() {
     let task_id = {
