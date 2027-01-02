@@ -1,7 +1,6 @@
 pub(crate) mod catalysis;
 pub(crate) mod config;
 pub(crate) mod recipes;
-pub(crate) mod stand_tracker;
 
 use pumpkin_plugin_api::block_entity::{BlockEntityType, ContainerBlockEntity};
 use pumpkin_plugin_api::common::BlockPos;

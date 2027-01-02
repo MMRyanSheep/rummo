@@ -3,8 +3,7 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, InventoryCloseEvent};
 use pumpkin_plugin_api::{Context, Screen, Server};
 
-use crate::skills::alchemy::stand_tracker;
-use crate::skills::smelting::furnace_tracker;
+use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
 use crate::state::PluginState;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
@@ -17,8 +16,8 @@ struct InventoryClose {
 
 impl EventHandler<InventoryCloseEvent> for InventoryClose {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryCloseEvent>) {
-        let has_stands = stand_tracker::has_open_stands();
-        let has_furnaces = furnace_tracker::has_open_furnaces();
+        let has_stands = BREWING_STANDS.has_open();
+        let has_furnaces = FURNACES.has_open();
         let has_forging = self.state.forging_sessions.has_active();
         let has_salvage = self.state.salvage_sessions.has_active();
         if !has_stands && !has_furnaces && !has_forging && !has_salvage {
@@ -28,10 +27,10 @@ impl EventHandler<InventoryCloseEvent> for InventoryClose {
             return;
         };
         if has_stands {
-            stand_tracker::clear_open(&data.player);
+            BREWING_STANDS.clear_open(&data.player);
         }
         if has_furnaces {
-            furnace_tracker::clear_open(&data.player);
+            FURNACES.clear_open(&data.player);
         }
         if data.window_type == Some(Screen::Generic9x3) {
             if has_forging {

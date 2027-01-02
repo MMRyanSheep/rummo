@@ -1,6 +1,5 @@
 pub(crate) mod config;
 pub(crate) mod fuel_efficiency;
-pub(crate) mod furnace_tracker;
 pub(crate) mod second_smelt;
 pub(crate) mod understanding_the_art;
 

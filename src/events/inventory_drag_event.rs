@@ -1,9 +1,10 @@
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, InventoryDragEvent};
 use pumpkin_plugin_api::{Context, Server};
 
-use crate::skills::alchemy::{self, brewing_stand_container, can_accept_ingredient, stand_tracker};
+use crate::skills::alchemy::{self, brewing_stand_container, can_accept_ingredient};
+use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
 use crate::skills::skill_manager::player_uuid;
-use crate::skills::smelting::{self, furnace_tracker};
+use crate::skills::smelting;
 
 pub(crate) fn register(context: &Context) {
     context.register_event_handler(InventoryDrag, EventPriority::Normal, false);
@@ -13,8 +14,8 @@ struct InventoryDrag;
 
 impl EventHandler<InventoryDragEvent> for InventoryDrag {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryDragEvent>) {
-        let has_stands = stand_tracker::has_open_stands();
-        let has_furnaces = furnace_tracker::has_open_furnaces();
+        let has_stands = BREWING_STANDS.has_open();
+        let has_furnaces = FURNACES.has_open();
         if !has_stands && !has_furnaces {
             return;
         }
@@ -25,7 +26,7 @@ impl EventHandler<InventoryDragEvent> for InventoryDrag {
             return;
         }
         let uuid = player_uuid(&data.player);
-        if has_stands && let Some((world_name, pos)) = stand_tracker::get_open_stand_uuid(uuid) {
+        if has_stands && let Some((world_name, pos)) = BREWING_STANDS.get_open_uuid(uuid) {
             let Some(cursor) = data.player.get_inventory().get_cursor_item() else {
                 return;
             };
@@ -36,13 +37,11 @@ impl EventHandler<InventoryDragEvent> for InventoryDrag {
                 return;
             };
             if can_accept_ingredient(&container, item_id).await {
-                stand_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
+                BREWING_STANDS.record_owner_if_open_uuid(uuid, &world_name, pos);
             }
             return;
         }
-        if has_furnaces
-            && let Some((world_name, pos)) = furnace_tracker::get_open_furnace_uuid(uuid)
-        {
+        if has_furnaces && let Some((world_name, pos)) = FURNACES.get_open_uuid(uuid) {
             let Some(cursor) = data.player.get_inventory().get_cursor_item() else {
                 return;
             };
@@ -54,7 +53,7 @@ impl EventHandler<InventoryDragEvent> for InventoryDrag {
                 return;
             };
             if smelting::can_accept_input_or_fuel(&container, &item_key).await {
-                furnace_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
+                FURNACES.record_owner_if_open_uuid(uuid, &world_name, pos);
             }
         }
     }

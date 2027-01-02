@@ -6,8 +6,8 @@ use pumpkin_plugin_api::{Context, Screen, Server};
 
 use crate::skills::alchemy::{
     self, INGREDIENT_SLOT, brewing_stand_container, can_accept_ingredient, fuel_slot_absorbs,
-    stand_tracker,
 };
+use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
 use crate::skills::forging::window::{
     ClickAction as ForgingClickAction, SessionClickState as ForgingClickState,
     classify_click as classify_forging_click,
@@ -17,7 +17,7 @@ use crate::skills::salvage::window::{
     classify_click as classify_salvage_click,
 };
 use crate::skills::skill_manager::player_uuid;
-use crate::skills::smelting::{self, FUEL_SLOT, INPUT_SLOT, furnace_tracker};
+use crate::skills::smelting::{self, FUEL_SLOT, INPUT_SLOT};
 use crate::state::PluginState;
 use crate::vanilla_key;
 
@@ -209,7 +209,7 @@ struct BrewingInventoryClick;
 
 impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
-        if !stand_tracker::has_open_stands() {
+        if !BREWING_STANDS.has_open() {
             return;
         }
         let Ok(data) = event.get() else {
@@ -219,7 +219,7 @@ impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
             return;
         }
         let uuid = player_uuid(&data.player);
-        let Some((world_name, pos)) = stand_tracker::get_open_stand_uuid(uuid) else {
+        let Some((world_name, pos)) = BREWING_STANDS.get_open_uuid(uuid) else {
             return;
         };
 
@@ -268,7 +268,7 @@ impl EventHandler<InventoryClickEvent> for BrewingInventoryClick {
         };
 
         if placed_ingredient {
-            stand_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
+            BREWING_STANDS.record_owner_if_open_uuid(uuid, &world_name, pos);
         }
     }
 }
@@ -277,7 +277,7 @@ struct FurnaceInventoryClick;
 
 impl EventHandler<InventoryClickEvent> for FurnaceInventoryClick {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
-        if !furnace_tracker::has_open_furnaces() {
+        if !FURNACES.has_open() {
             return;
         }
         let Ok(data) = event.get() else {
@@ -287,7 +287,7 @@ impl EventHandler<InventoryClickEvent> for FurnaceInventoryClick {
             return;
         }
         let uuid = player_uuid(&data.player);
-        let Some((world_name, pos)) = furnace_tracker::get_open_furnace_uuid(uuid) else {
+        let Some((world_name, pos)) = FURNACES.get_open_uuid(uuid) else {
             return;
         };
 
@@ -336,7 +336,7 @@ impl EventHandler<InventoryClickEvent> for FurnaceInventoryClick {
         };
 
         if placed_item {
-            furnace_tracker::record_owner_if_open_uuid(uuid, &world_name, pos);
+            FURNACES.record_owner_if_open_uuid(uuid, &world_name, pos);
         }
     }
 }

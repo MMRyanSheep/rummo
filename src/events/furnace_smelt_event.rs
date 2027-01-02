@@ -3,8 +3,9 @@ use std::sync::Arc;
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, FurnaceSmeltEvent};
 use pumpkin_plugin_api::{Context, Server};
 
+use crate::skills::block_owner_tracker::FURNACES;
 use crate::skills::skill_manager::{ChildSkillType, SkillManager, to_pumpkin_uuid};
-use crate::skills::smelting::{FurnaceEntity, INPUT_SLOT, furnace_tracker, second_smelt};
+use crate::skills::smelting::{FurnaceEntity, INPUT_SLOT, second_smelt};
 use crate::state::PluginState;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
@@ -17,7 +18,7 @@ struct FurnaceSmelt {
 
 impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
     async fn handle(&self, server: Server, event: EventRef<'_, FurnaceSmeltEvent>) {
-        if !furnace_tracker::has_owners() {
+        if !FURNACES.has_owners() {
             return;
         }
         let Ok(data) = event.get() else {
@@ -26,7 +27,7 @@ impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
         if data.cancelled {
             return;
         }
-        let candidates = furnace_tracker::candidates_at(data.block_pos);
+        let candidates = FURNACES.candidates_at(data.block_pos);
         if candidates.is_empty() {
             return;
         }
@@ -36,7 +37,7 @@ impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
                 continue;
             };
             let Some(furnace) = FurnaceEntity::from_world(&world, data.block_pos) else {
-                furnace_tracker::clear_owner(&world_name, data.block_pos);
+                FURNACES.clear_owner(&world_name, data.block_pos);
                 continue;
             };
             if !furnace.is_burning() || furnace.get_cooking_time_spent() != 0 {
@@ -51,7 +52,7 @@ impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
                 continue;
             }
 
-            furnace_tracker::touch_owner(&world_name, data.block_pos);
+            FURNACES.touch_owner(&world_name, data.block_pos);
 
             if server
                 .get_player_by_uuid(to_pumpkin_uuid(owner_uuid))

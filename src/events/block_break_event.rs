@@ -9,14 +9,14 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::i18n;
-use crate::skills::alchemy::stand_tracker;
 use crate::skills::axes;
+use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
 use crate::skills::excavation;
 use crate::skills::herbalism;
 use crate::skills::mining;
 use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
-use crate::skills::smelting::{self, furnace_tracker};
+use crate::skills::smelting;
 use crate::skills::swords;
 use crate::state::PluginState;
 
@@ -37,11 +37,11 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
             return;
         }
         let id = placed_block_tracker::block_id(&data.block);
-        if id == "brewing_stand" && stand_tracker::has_owners() {
-            stand_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
+        if id == "brewing_stand" && BREWING_STANDS.has_owners() {
+            BREWING_STANDS.clear_owner(&data.target_world.get_id(), data.block_pos);
         }
-        if smelting::is_furnace_block_id(id) && furnace_tracker::has_owners() {
-            furnace_tracker::clear_owner(&data.target_world.get_id(), data.block_pos);
+        if smelting::is_furnace_block_id(id) && FURNACES.has_owners() {
+            FURNACES.clear_owner(&data.target_world.get_id(), data.block_pos);
         }
         let Some(player) = data.player.as_ref() else {
             return;

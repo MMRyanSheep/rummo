@@ -13,14 +13,13 @@ use crate::abilities::cooldown_manager::CooldownManager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::events::player_index;
 use crate::settings::SettingsManager;
-use crate::skills::alchemy::stand_tracker;
 use crate::skills::archery::shot_tracker as archery_shot_tracker;
+use crate::skills::block_owner_tracker;
 use crate::skills::crossbows::shot_tracker as crossbows_shot_tracker;
 use crate::skills::herbalism;
 use crate::skills::mining;
 use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{ChildSkillType, SkillManager, SkillType, player_uuid};
-use crate::skills::smelting::furnace_tracker;
 use crate::skills::swords::rupture_manager;
 use crate::state::PluginState;
 use crate::ui::bossbar_scheduler;
@@ -53,14 +52,9 @@ const TRACKERS: &[TrackerLifecycle] = &[
         on_unload: crossbows_shot_tracker::clear,
     },
     TrackerLifecycle {
-        schedule_cleanup: Some(stand_tracker::schedule_cleanup),
-        on_player_leave: Some(|_, _, uuid| stand_tracker::clear_open_uuid(uuid)),
-        on_unload: stand_tracker::clear,
-    },
-    TrackerLifecycle {
-        schedule_cleanup: Some(furnace_tracker::schedule_cleanup),
-        on_player_leave: Some(|_, _, uuid| furnace_tracker::clear_open_uuid(uuid)),
-        on_unload: furnace_tracker::clear,
+        schedule_cleanup: Some(block_owner_tracker::schedule_cleanup),
+        on_player_leave: Some(|_, _, uuid| block_owner_tracker::clear_player_uuid(uuid)),
+        on_unload: block_owner_tracker::clear,
     },
     TrackerLifecycle {
         schedule_cleanup: None,

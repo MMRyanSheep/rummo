@@ -12,6 +12,11 @@ use crate::skills::skill_manager::player_uuid;
 const OWNER_TTL: Duration = Duration::from_secs(30 * 60);
 const CLEANUP_INTERVAL_TICKS: u64 = 20 * 60 * 5;
 
+static CLEANUP_TASK: Mutex<Option<u32>> = Mutex::new(None);
+pub(crate) static BREWING_STANDS: BlockOwnerTracker =
+    BlockOwnerTracker::new("brewing stand tracker lock");
+pub(crate) static FURNACES: BlockOwnerTracker = BlockOwnerTracker::new("furnace tracker lock");
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct BlockKey {
     world_id: u32,
@@ -164,24 +169,17 @@ fn new_map() -> Mutex<BlockOwnerMap> {
 /// Process-global tracker pairing currently open container blocks with TTL-scoped block owners.
 pub(crate) struct BlockOwnerTracker {
     tracker_lock_msg: &'static str,
-    cleanup_lock_msg: &'static str,
     open_count: AtomicUsize,
     owner_count: AtomicUsize,
-    cleanup_task: Mutex<Option<u32>>,
     inner: LazyLock<Mutex<BlockOwnerMap>>,
 }
 
 impl BlockOwnerTracker {
-    pub(crate) const fn new(
-        tracker_lock_msg: &'static str,
-        cleanup_lock_msg: &'static str,
-    ) -> Self {
+    const fn new(tracker_lock_msg: &'static str) -> Self {
         Self {
             tracker_lock_msg,
-            cleanup_lock_msg,
             open_count: AtomicUsize::new(0),
             owner_count: AtomicUsize::new(0),
-            cleanup_task: Mutex::new(None),
             inner: LazyLock::new(new_map),
         }
     }
@@ -287,44 +285,57 @@ impl BlockOwnerTracker {
             .candidates_at(pos, now)
     }
 
-    pub(crate) fn start_cleanup(&'static self) {
-        let task_id = schedule_repeating_task(
-            CLEANUP_INTERVAL_TICKS,
-            CLEANUP_INTERVAL_TICKS,
-            move |_| async move {
-                if !self.has_owners() {
-                    return;
-                }
-                let now = Instant::now();
-                let mut tracker = self.inner.lock().expect(self.tracker_lock_msg);
-                tracker.cleanup(now);
-                self.owner_count
-                    .store(tracker.block_owners.len(), Ordering::Relaxed);
-            },
-        );
-        let previous = self
-            .cleanup_task
-            .lock()
-            .expect(self.cleanup_lock_msg)
-            .replace(task_id);
-        if let Some(previous) = previous {
-            cancel_task(previous);
+    fn cleanup_now(&self, now: Instant) {
+        if !self.has_owners() {
+            return;
         }
+        let mut tracker = self.inner.lock().expect(self.tracker_lock_msg);
+        tracker.cleanup(now);
+        self.owner_count
+            .store(tracker.block_owners.len(), Ordering::Relaxed);
     }
 
-    pub(crate) fn clear(&self) {
-        let previous = self
-            .cleanup_task
-            .lock()
-            .expect(self.cleanup_lock_msg)
-            .take();
-        if let Some(task_id) = previous {
-            cancel_task(task_id);
-        }
+    fn clear_state(&self) {
         self.inner.lock().expect(self.tracker_lock_msg).clear();
         self.open_count.store(0, Ordering::Relaxed);
         self.owner_count.store(0, Ordering::Relaxed);
     }
+}
+
+pub(crate) fn schedule_cleanup() {
+    let task_id =
+        schedule_repeating_task(CLEANUP_INTERVAL_TICKS, CLEANUP_INTERVAL_TICKS, |_| async {
+            if !BREWING_STANDS.has_owners() && !FURNACES.has_owners() {
+                return;
+            }
+            let now = Instant::now();
+            BREWING_STANDS.cleanup_now(now);
+            FURNACES.cleanup_now(now);
+        });
+    let previous = CLEANUP_TASK
+        .lock()
+        .expect("block owner cleanup lock")
+        .replace(task_id);
+    if let Some(previous) = previous {
+        cancel_task(previous);
+    }
+}
+
+pub(crate) fn clear_player_uuid(uuid: u128) {
+    BREWING_STANDS.clear_open_uuid(uuid);
+    FURNACES.clear_open_uuid(uuid);
+}
+
+pub(crate) fn clear() {
+    let previous = CLEANUP_TASK
+        .lock()
+        .expect("block owner cleanup lock")
+        .take();
+    if let Some(task_id) = previous {
+        cancel_task(task_id);
+    }
+    BREWING_STANDS.clear_state();
+    FURNACES.clear_state();
 }
 
 #[cfg(test)]

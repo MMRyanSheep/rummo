@@ -7,7 +7,7 @@ use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::alchemy::INGREDIENT_SLOT;
 use crate::skills::alchemy::recipes::{self, PotionContainer};
-use crate::skills::alchemy::stand_tracker;
+use crate::skills::block_owner_tracker::BREWING_STANDS;
 use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
 use crate::state::PluginState;
 use crate::vanilla_key;
@@ -30,7 +30,7 @@ impl EventHandler<BrewEvent> for BrewComplete {
         if data.cancelled {
             return;
         }
-        let candidates = stand_tracker::candidates_at(data.block_pos);
+        let candidates = BREWING_STANDS.candidates_at(data.block_pos);
         if candidates.is_empty() {
             return;
         }
@@ -42,7 +42,7 @@ impl EventHandler<BrewEvent> for BrewComplete {
             let Some(BlockEntityType::BrewingStandBlockEntity(stand)) =
                 world.get_block_entity(data.block_pos)
             else {
-                stand_tracker::clear_owner(&world_name, data.block_pos);
+                BREWING_STANDS.clear_owner(&world_name, data.block_pos);
                 continue;
             };
             if stand.get_brew_time() != 0 || (stand.get_fuel() as u8) != data.fuel_level {
@@ -90,9 +90,9 @@ impl EventHandler<BrewEvent> for BrewComplete {
             }
 
             if ingredient_count <= 1 {
-                stand_tracker::clear_owner(&world_name, data.block_pos);
+                BREWING_STANDS.clear_owner(&world_name, data.block_pos);
             } else {
-                stand_tracker::touch_owner(&world_name, data.block_pos);
+                BREWING_STANDS.touch_owner(&world_name, data.block_pos);
             }
 
             if total_exp > 0

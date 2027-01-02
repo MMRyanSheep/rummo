@@ -4,7 +4,7 @@ use pumpkin_plugin_api::events::{BrewingStartEvent, EventHandler, EventPriority,
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::alchemy::catalysis;
-use crate::skills::alchemy::stand_tracker;
+use crate::skills::block_owner_tracker::BREWING_STANDS;
 use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
 use crate::state::PluginState;
 
@@ -18,7 +18,7 @@ struct BrewingStart {
 
 impl EventHandler<BrewingStartEvent> for BrewingStart {
     async fn handle(&self, server: Server, event: EventRef<'_, BrewingStartEvent>) {
-        if !stand_tracker::has_owners() {
+        if !BREWING_STANDS.has_owners() {
             return;
         }
         let Ok(mut data) = event.get() else {
@@ -27,7 +27,7 @@ impl EventHandler<BrewingStartEvent> for BrewingStart {
         if data.cancelled || data.brewing_time <= 1 {
             return;
         }
-        let Some(owner_uuid) = stand_tracker::owner_at(&data.target_world, data.block_pos) else {
+        let Some(owner_uuid) = BREWING_STANDS.owner_at(&data.target_world, data.block_pos) else {
             return;
         };
         if server
