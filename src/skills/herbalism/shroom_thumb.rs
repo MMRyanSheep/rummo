@@ -1,8 +1,9 @@
 use pumpkin_plugin_api::common::{BlockPos, GameMode, Hand};
+use pumpkin_plugin_api::inventory::{SlotEditBatch, TransactionError};
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::world::BlockFlags;
-use pumpkin_plugin_api::{ItemStack, Player, Server};
+use pumpkin_plugin_api::{Player, Server};
 
 use super::config::ShroomThumbConfig;
 use crate::i18n;
@@ -31,19 +32,14 @@ pub(crate) fn chance(config: &ShroomThumbConfig, level: u32) -> f64 {
     (ratio * config.max_chance).clamp(0.0, 1.0)
 }
 
-/// Returns `(held_id, complementary_item_key)` if `item_key` is a red or brown mushroom.
+const MAX_PAIR_ATTEMPTS: usize = 2;
+
+/// Returns `(held_id, complementary_id)` if `item_key` is a red or brown mushroom.
 fn mushroom_pair(item_key: &str) -> Option<(&'static str, &'static str)> {
     match vanilla_key(item_key)? {
-        "red_mushroom" => Some(("red_mushroom", "minecraft:brown_mushroom")),
-        "brown_mushroom" => Some(("brown_mushroom", "minecraft:red_mushroom")),
+        "red_mushroom" => Some(("red_mushroom", "brown_mushroom")),
+        "brown_mushroom" => Some(("brown_mushroom", "red_mushroom")),
         _ => None,
-    }
-}
-
-const fn opposite_hand(hand: Hand) -> Hand {
-    match hand {
-        Hand::Left => Hand::Right,
-        Hand::Right => Hand::Left,
     }
 }
 
@@ -80,7 +76,7 @@ pub(crate) async fn try_convert_mycelium(
     let Some(held_stack) = player.get_item_in_hand(hand) else {
         return false;
     };
-    let Some((held_id, other_key)) = mushroom_pair(&held_stack.get_registry_key().await) else {
+    let Some((held_id, other_id)) = mushroom_pair(&held_stack.get_registry_key().await) else {
         return false;
     };
     if !same_online_session(server, player) {
@@ -88,7 +84,7 @@ pub(crate) async fn try_convert_mycelium(
     }
 
     if gamemode != GameMode::Creative
-        && !consume_mushroom_pair(player, hand, held_id, other_key).await
+        && !consume_mushroom_pair(player, hand, held_id, other_id).await
     {
         return false;
     }
@@ -131,75 +127,84 @@ pub(crate) async fn try_convert_mycelium(
     true
 }
 
-async fn consume_mushroom_pair(
-    player: &Player,
-    hand: Hand,
-    held_id: &str,
-    other_key: &str,
-) -> bool {
+async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other_id: &str) -> bool {
     let inventory = player.get_inventory();
-    let other_hand = opposite_hand(hand);
-    let other_id = vanilla_key(other_key).unwrap_or(other_key);
+    match hand {
+        Hand::Right => {
+            let storage = inventory.as_inventory();
+            // Fast path: when both mushrooms live in the 36-slot main storage (0..36),
+            // consume both slots in a single atomic `apply_checked` transaction.
+            let mut found_in_storage = false;
+            for _ in 0..MAX_PAIR_ATTEMPTS {
+                let held_slot = u32::from(inventory.get_selected_slot());
+                let Some(held_stack) = storage.get_item(held_slot) else {
+                    return false;
+                };
+                if vanilla_key(&held_stack.get_registry_key().await) != Some(held_id) {
+                    return false;
+                }
+                let held_count = held_stack.get_count().await;
+                if held_count == 0 {
+                    return false;
+                }
+                let Some((other_slot, other_stack, other_count)) =
+                    super::find_matching_storage_slot(&storage, other_id, Some(held_slot)).await
+                else {
+                    found_in_storage = false;
+                    break;
+                };
+                found_in_storage = true;
+                let held_replacement = super::decrement_replacement(&held_stack, held_count).await;
+                let other_replacement =
+                    super::decrement_replacement(&other_stack, other_count).await;
+                match SlotEditBatch::new()
+                    .replace(held_slot, Some(held_stack), held_replacement)
+                    .replace(other_slot, Some(other_stack), other_replacement)
+                    .commit(&storage)
+                    .await
+                {
+                    Ok(()) => return true,
+                    Err(TransactionError::Mismatch) => continue,
+                    Err(_) => return false,
+                }
+            }
+            if found_in_storage {
+                return false;
+            }
 
-    let has_other_in_storage = inventory.as_inventory().contains_item(other_key);
-    let has_other_in_other_hand = if !has_other_in_storage {
-        match inventory.get_item_in_hand(other_hand) {
-            Some(stack) => vanilla_key(&stack.get_registry_key().await) == Some(other_id),
-            None => false,
+            // Fallback: the complementary mushroom is in the off-hand slot (outside 0..36).
+            if !super::has_off_hand_item(&inventory, other_id).await {
+                return false;
+            }
+            let Some(refund_held) =
+                super::consume_main_hand_checked_with_refund(&inventory, held_id).await
+            else {
+                return false;
+            };
+            if !super::consume_off_hand(&inventory, other_id).await {
+                inventory.give_item(refund_held, true).await;
+                inventory.sync();
+                return false;
+            }
+            true
         }
-    } else {
-        false
-    };
-    if !has_other_in_storage && !has_other_in_other_hand {
-        return false;
+        Hand::Left => {
+            if !super::has_off_hand_item(&inventory, held_id).await {
+                return false;
+            }
+            let Some(refund_other) =
+                super::consume_storage_item_checked_with_refund(&inventory, other_id).await
+            else {
+                return false;
+            };
+            if !super::consume_off_hand(&inventory, held_id).await {
+                inventory.give_item(refund_other, true).await;
+                inventory.sync();
+                return false;
+            }
+            true
+        }
     }
-
-    // Consume the complementary mushroom first, then the held one (refunding on concurrent loss).
-    let consumed_other = if inventory
-        .as_inventory()
-        .remove_by_id(other_key.to_owned(), 1)
-        .await
-        == 0
-    {
-        true
-    } else {
-        consume_from_hand(player, other_hand, other_id).await
-    };
-    if !consumed_other {
-        return false;
-    }
-
-    if !consume_from_hand(player, hand, held_id).await {
-        inventory
-            .give_item(ItemStack::new(other_key, 1), true)
-            .await;
-        inventory.sync();
-        return false;
-    }
-
-    inventory.sync();
-    true
-}
-
-async fn consume_from_hand(player: &Player, hand: Hand, expected_id: &str) -> bool {
-    let inventory = player.get_inventory();
-    let Some(stack) = inventory.get_item_in_hand(hand) else {
-        return false;
-    };
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
-        return false;
-    }
-    let count = stack.get_count().await;
-    if count == 0 {
-        return false;
-    }
-    if count > 1 {
-        stack.set_count(count - 1).await;
-        inventory.set_item_in_hand(hand, Some(stack)).await;
-    } else {
-        inventory.set_item_in_hand(hand, None).await;
-    }
-    true
 }
 
 fn same_online_session(server: &Server, player: &Player) -> bool {
@@ -245,11 +250,11 @@ mod tests {
 
         assert_eq!(
             mushroom_pair("minecraft:red_mushroom"),
-            Some(("red_mushroom", "minecraft:brown_mushroom"))
+            Some(("red_mushroom", "brown_mushroom"))
         );
         assert_eq!(
             mushroom_pair("brown_mushroom"),
-            Some(("brown_mushroom", "minecraft:red_mushroom"))
+            Some(("brown_mushroom", "red_mushroom"))
         );
         assert_eq!(mushroom_pair("minecraft:crimson_fungus"), None);
         assert_eq!(mushroom_pair("custom:red_mushroom"), None);

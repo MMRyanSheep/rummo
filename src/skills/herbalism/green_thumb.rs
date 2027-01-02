@@ -332,30 +332,15 @@ pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_ite
 
 /// Fallback: attempts to consume 1 matching seed/crop item from the player's inventory or off-hand.
 pub(crate) async fn consume_seed_from_inventory(player: &Player, seed_item: &str) -> bool {
+    let Some(expected_id) = vanilla_key(seed_item) else {
+        return false;
+    };
     let inventory = player.get_inventory();
-    if inventory
-        .as_inventory()
-        .remove_by_id(seed_item.to_owned(), 1)
-        .await
-        == 0
-    {
-        inventory.sync();
-        return true;
+    match super::consume_storage_item_checked(&inventory, expected_id).await {
+        super::CheckedConsume::Consumed => true,
+        super::CheckedConsume::Aborted => false,
+        super::CheckedConsume::NotFound => super::consume_off_hand(&inventory, expected_id).await,
     }
-    if let Some(off_hand) = inventory.get_off_hand()
-        && vanilla_key(&off_hand.get_registry_key().await) == vanilla_key(seed_item)
-    {
-        let count = off_hand.get_count().await;
-        if count > 1 {
-            off_hand.set_count(count - 1).await;
-            inventory.set_off_hand(Some(off_hand)).await;
-        } else {
-            inventory.set_off_hand(None).await;
-        }
-        inventory.sync();
-        return true;
-    }
-    false
 }
 
 // FIXME(pumpkin-upstream): Only called from `BlockDropItemEvent`, which is unfinished
@@ -532,24 +517,10 @@ pub(crate) async fn try_convert_block(
 
 async fn consume_hand_item(player: &Player, hand: Hand, expected_id: &str) -> bool {
     let inventory = player.get_inventory();
-    let Some(stack) = inventory.get_item_in_hand(hand) else {
-        return false;
-    };
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
-        return false;
+    match hand {
+        Hand::Right => super::consume_main_hand_checked(&inventory, expected_id).await,
+        Hand::Left => super::consume_off_hand(&inventory, expected_id).await,
     }
-    let count = stack.get_count().await;
-    if count == 0 {
-        return false;
-    }
-    if count > 1 {
-        stack.set_count(count - 1).await;
-        inventory.set_item_in_hand(hand, Some(stack)).await;
-    } else {
-        inventory.set_item_in_hand(hand, None).await;
-    }
-    inventory.sync();
-    true
 }
 
 fn same_online_session(server: &Server, player: &Player) -> bool {

@@ -131,13 +131,13 @@ rummo 侧代码大多已写好，只是从未在游戏内生效：
 
 ## 阶段 5：命令与背包操作收尾
 
-- [ ] 技能参数改用 `CommandNode::choices`，由服务器校验和补全。
-- [ ] 子命令权限改用 `require_permission`。
-- [ ] 改用 `try_register_command`，明确处理注册失败。
-- [ ] 评估用 `apply_checked` / `transfer_to` 替换缴械（`disarm.rs`）、Green Thumb 与 Shroom Thumb 扣除物品时的先读后写。
-- [ ] 评估用 `inventory-drag-details` 准确判断酿造台与熔炉的拖拽目标槽位。
+- [x] 技能参数改用 `CommandNode::choices`，由服务器校验和补全（覆盖全部 16 个主技能，不包含派生子技能）。
+- [x] 子命令权限改用 `require_permission`（`/rummo settings` 与四个管理子命令交由服务端校验与补全过滤，同时移除管理命令硬编码的 OP 等级判断，`/rummo help` 同步按权限节点过滤）。
+- [x] 改用 `try_register_command`，命令冲突或注册失败时返回带命令名的明确错误，不再静默吞掉。
+- [x] 用 `transfer_to` 替换缴械（`disarm.rs`）的手动移除/写入/回滚逻辑；用 `apply_checked`（`SlotEditBatch`）替换 Green Thumb 与 Shroom Thumb 主背包（0..36 槽位）的先读后写扣除（Shroom Thumb 两种蘑菇均在主背包时合并为单次双槽原子事务；0.3 的 `Inventory::apply_checked` 不覆盖 40 号副手槽，副手分支保留 `PlayerInventory` 读写并附注释说明）。
+- [x] 用 `inventory-drag-details` 准确判断酿造台（仅 3 号原料槽）与熔炉（仅 0 号原料槽 / 1 号燃料槽）的拖拽目标槽位，忽略纯玩家背包内拖拽及自定义 GUI 拖拽。
 
-**完成标准**：现有命令和权限节点保持兼容。
+**完成标准**：现有命令和权限节点保持兼容（游戏内验证待维护者执行）。
 
 ## 阶段 6：暂缓，持续关注
 

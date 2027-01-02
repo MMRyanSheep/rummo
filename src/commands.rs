@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use pumpkin_plugin_api::command::{
-    Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, ConsumedArgs, StringType,
+    Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, ConsumedArgs,
 };
-use pumpkin_plugin_api::command_wit::{Number, PermissionLevel as CommandPermissionLevel};
+use pumpkin_plugin_api::command_wit::Number;
 use pumpkin_plugin_api::commands::CommandHandler;
 use pumpkin_plugin_api::common::RgbColor;
 use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
@@ -132,6 +132,7 @@ pub(super) async fn register(
         messages.text("command.description.settings"),
         PermissionDefault::Allow,
     )?;
+    let skill_choices = editable_skill_choices();
     let mut rummo = Command::new(&["rummo".into()], description)
         .execute(ShowInfo)
         .then(CommandNode::literal("help").execute(ShowHelp(max_level)))
@@ -144,7 +145,7 @@ pub(super) async fn register(
             messages.text(command.description_key),
             PermissionDefault::Op(PermissionLevel::Two),
         )?;
-        rummo = rummo.then(command.node());
+        rummo = rummo.then(command.node(&skill_choices)?);
     }
     register_permission(
         context,
@@ -152,9 +153,7 @@ pub(super) async fn register(
         description,
         PermissionDefault::Allow,
     )?;
-    context
-        .register_command(rummo, RUMMO_PERMISSION.to_owned())
-        .await;
+    register_command(context, "rummo", rummo, RUMMO_PERMISSION).await?;
 
     for &(skill, permission) in SKILL_COMMANDS {
         let description = skill_description(&messages, skill);
@@ -163,9 +162,7 @@ pub(super) async fn register(
             skill,
             state: Arc::clone(&state),
         });
-        context
-            .register_command(command, permission.to_owned())
-            .await;
+        register_command(context, skill.id(), command, permission).await?;
     }
     for &(child, permission) in CHILD_SKILL_COMMANDS {
         let description = child_skill_description(&messages, child);
@@ -174,11 +171,28 @@ pub(super) async fn register(
             child,
             state: Arc::clone(&state),
         });
-        context
-            .register_command(command, permission.to_owned())
-            .await;
+        register_command(context, child.id(), command, permission).await?;
     }
     Ok(())
+}
+
+async fn register_command(
+    context: &Context,
+    name: &str,
+    command: Command,
+    permission: &str,
+) -> Result<()> {
+    context
+        .try_register_command(command, permission.to_owned())
+        .await
+        .map_err(|error| format!("Failed to register command '/{name}': {error}"))
+}
+
+fn editable_skill_choices() -> Vec<String> {
+    SkillType::ALL
+        .iter()
+        .map(|skill| skill.id().to_owned())
+        .collect()
 }
 
 fn register_permission(
@@ -207,22 +221,17 @@ struct EditSkill {
 }
 
 impl EditSkill {
-    fn node(self) -> CommandNode {
+    fn node(self, skill_choices: &[String]) -> Result<CommandNode> {
         let value = CommandNode::argument(
             self.argument,
             &ArgumentType::Long((Some(i64::from(self.minimum)), Some(i64::from(self.maximum)))),
         )
         .execute(self);
-        let skill = CommandNode::argument("skill", &ArgumentType::String(StringType::SingleWord))
-            .then(value);
+        let skill = CommandNode::choices("skill", skill_choices)?.then(value);
         let player = CommandNode::argument("Player", &ArgumentType::Players).then(skill);
-        CommandNode::literal(self.name).then(player)
-    }
-
-    async fn can_execute(&self, sender: &CommandSender) -> bool {
-        // Pumpkin attaches permission nodes to the root command only.
-        sender.has_permission_level(CommandPermissionLevel::Two)
-            && sender.has_permission(self.permission.to_owned()).await
+        Ok(CommandNode::literal(self.name)
+            .require_permission(self.permission)
+            .then(player))
     }
 }
 
@@ -234,9 +243,6 @@ impl CommandHandler for EditSkill {
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let messages = i18n::for_sender(&sender);
-        if !self.can_execute(&sender).await {
-            return Err(command_failure(messages.text("command.error.permission")));
-        }
 
         let player = match args.get_value("Player") {
             Arg::Players(mut players) if players.len() == 1 => players.pop(),
@@ -406,7 +412,9 @@ fn settings_error(messages: &Messages, error: String) -> CommandError {
 }
 
 fn settings_command_node(state: Arc<PluginState>) -> CommandNode {
-    let mut settings = CommandNode::literal("settings").execute(ListSettings);
+    let mut settings = CommandNode::literal("settings")
+        .require_permission(SETTINGS_PERMISSION)
+        .execute(ListSettings);
     for setting in SettingId::ALL {
         let value_node = match setting.value_kind() {
             SettingValueKind::Bool => {
@@ -424,7 +432,7 @@ fn settings_command_node(state: Arc<PluginState>) -> CommandNode {
     settings
 }
 
-async fn require_settings_player(
+fn require_settings_player(
     sender: &CommandSender,
 ) -> Result<(Player, Arc<Messages>), CommandError> {
     let Some(player) = sender.as_player() else {
@@ -432,11 +440,6 @@ async fn require_settings_player(
         return Err(command_failure(messages.text("command.error.player_only")));
     };
     let messages = i18n::for_player(&player);
-    if !sender.has_permission(SETTINGS_PERMISSION.to_owned()).await {
-        return Err(command_failure(
-            messages.text("command.error.no_permission"),
-        ));
-    }
     Ok((player, messages))
 }
 
@@ -449,7 +452,7 @@ impl CommandHandler for ListSettings {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let (player, messages) = require_settings_player(&sender).await?;
+        let (player, messages) = require_settings_player(&sender)?;
         let settings = SettingsManager::get_all_for_uuid(player_uuid(&player))
             .map_err(|error| settings_error(&messages, error))?;
         let panel = settings_panel::build_settings_list(&messages, &settings);
@@ -469,7 +472,7 @@ impl CommandHandler for ShowSetting {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let (player, messages) = require_settings_player(&sender).await?;
+        let (player, messages) = require_settings_player(&sender)?;
         let current = SettingsManager::get_for_uuid(player_uuid(&player), self.setting)
             .map_err(|error| settings_error(&messages, error))?;
         let panel = settings_panel::build_setting_detail(&messages, self.setting, current);
@@ -490,7 +493,7 @@ impl CommandHandler for SetSetting {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let (player, messages) = require_settings_player(&sender).await?;
+        let (player, messages) = require_settings_player(&sender)?;
         let value = match self.setting.value_kind() {
             SettingValueKind::Bool => match args.get_value("value") {
                 Arg::Bool(value) => SettingValue::Bool(value),
@@ -602,16 +605,14 @@ impl CommandHandler for ShowHelp {
                 }
             }
         }
-        if sender.has_permission_level(CommandPermissionLevel::Two) {
-            for command in admin_commands(self.0) {
-                if sender.has_permission(command.permission.to_owned()).await {
-                    sender.send_message(TextComponent::text(&format!(
-                        "/rummo {} <Player> <skill> <{}> — {}",
-                        command.name,
-                        command.argument,
-                        messages.text(command.description_key),
-                    )));
-                }
+        for command in admin_commands(self.0) {
+            if sender.has_permission(command.permission.to_owned()).await {
+                sender.send_message(TextComponent::text(&format!(
+                    "/rummo {} <Player> <skill> <{}> — {}",
+                    command.name,
+                    command.argument,
+                    messages.text(command.description_key),
+                )));
             }
         }
         Ok(0)
@@ -684,5 +685,36 @@ mod tests {
             assert_eq!(permission, format!("rummo:commands.{}", child.id()));
         }
         assert_eq!(CHILD_SKILL_COMMANDS.len(), ChildSkillType::COUNT);
+    }
+
+    #[test]
+    fn editable_skill_choices_cover_all_parent_skills_only() {
+        let choices = editable_skill_choices();
+        assert_eq!(choices.len(), SkillType::ALL.len());
+        for skill in SkillType::ALL {
+            let id = skill.id();
+            assert_eq!(
+                choices
+                    .iter()
+                    .filter(|choice| choice.as_str() == id)
+                    .count(),
+                1,
+                "expected exact single choice for {id}"
+            );
+            assert!(
+                !id.is_empty()
+                    && id
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '+')),
+                "skill choice {id} must be a valid unquoted command word"
+            );
+        }
+        for child in ChildSkillType::ALL {
+            assert!(
+                !choices.iter().any(|choice| choice == child.id()),
+                "child skill {} must not be editable via admin commands",
+                child.id()
+            );
+        }
     }
 }

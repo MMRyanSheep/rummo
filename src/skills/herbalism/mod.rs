@@ -6,9 +6,15 @@ pub(crate) mod shroom_thumb;
 
 use std::sync::OnceLock;
 
-use pumpkin_plugin_api::{Block, Result};
+use pumpkin_plugin_api::common::Hand;
+use pumpkin_plugin_api::inventory::{Inventory, PlayerInventory, SlotEditBatch, TransactionError};
+use pumpkin_plugin_api::{Block, ItemStack, Result};
 
 use crate::skills::block_experience::BlockExperienceConfig;
+use crate::vanilla_key;
+
+const STORAGE_SLOT_COUNT: u32 = 36;
+const MAX_CONSUME_ATTEMPTS: usize = 2;
 
 const AGEABLE_CROPS: &[&str] = &[
     "wheat",
@@ -106,6 +112,187 @@ pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) ->
     properties
         .iter()
         .any(|(key, value)| key == "age" && value.parse::<u8>().is_ok_and(|age| age >= min_age))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedConsume {
+    Consumed,
+    NotFound,
+    Aborted,
+}
+
+pub(crate) async fn decrement_replacement(stack: &ItemStack, count: u8) -> Option<ItemStack> {
+    if count > 1 {
+        Some(stack.with_count(count - 1).await)
+    } else {
+        None
+    }
+}
+
+pub(crate) async fn find_matching_storage_slot(
+    storage: &Inventory,
+    expected_id: &str,
+    exclude_slot: Option<u32>,
+) -> Option<(u32, ItemStack, u8)> {
+    let size = storage.get_size().min(STORAGE_SLOT_COUNT);
+    for slot in 0..size {
+        if exclude_slot == Some(slot) {
+            continue;
+        }
+        let Some(stack) = storage.get_item(slot) else {
+            continue;
+        };
+        if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
+            continue;
+        }
+        let count = stack.get_count().await;
+        if count > 0 {
+            return Some((slot, stack, count));
+        }
+    }
+    None
+}
+
+/// Atomically consumes 1 matching item from the player's selected hotbar slot using `apply_checked`.
+pub(crate) async fn consume_main_hand_checked(
+    inventory: &PlayerInventory,
+    expected_id: &str,
+) -> bool {
+    let storage = inventory.as_inventory();
+    for _ in 0..MAX_CONSUME_ATTEMPTS {
+        let slot = u32::from(inventory.get_selected_slot());
+        let Some(expected) = storage.get_item(slot) else {
+            return false;
+        };
+        if vanilla_key(&expected.get_registry_key().await) != Some(expected_id) {
+            return false;
+        }
+        let count = expected.get_count().await;
+        if count == 0 {
+            return false;
+        }
+        let replacement = decrement_replacement(&expected, count).await;
+        match SlotEditBatch::new()
+            .replace(slot, Some(expected), replacement)
+            .commit(&storage)
+            .await
+        {
+            Ok(()) => return true,
+            Err(TransactionError::Mismatch) => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Atomically consumes 1 matching item from the player's selected hotbar slot and returns a
+/// 1-item snapshot suitable for refunding if a follow-up off-hand operation fails.
+pub(crate) async fn consume_main_hand_checked_with_refund(
+    inventory: &PlayerInventory,
+    expected_id: &str,
+) -> Option<ItemStack> {
+    let storage = inventory.as_inventory();
+    for _ in 0..MAX_CONSUME_ATTEMPTS {
+        let slot = u32::from(inventory.get_selected_slot());
+        let expected = storage.get_item(slot)?;
+        if vanilla_key(&expected.get_registry_key().await) != Some(expected_id) {
+            return None;
+        }
+        let count = expected.get_count().await;
+        if count == 0 {
+            return None;
+        }
+        let refund = expected.with_count(1).await;
+        let replacement = decrement_replacement(&expected, count).await;
+        match SlotEditBatch::new()
+            .replace(slot, Some(expected), replacement)
+            .commit(&storage)
+            .await
+        {
+            Ok(()) => return Some(refund),
+            Err(TransactionError::Mismatch) => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// Atomically consumes 1 matching item from the player's 36-slot main storage using `apply_checked`.
+pub(crate) async fn consume_storage_item_checked(
+    inventory: &PlayerInventory,
+    expected_id: &str,
+) -> CheckedConsume {
+    let storage = inventory.as_inventory();
+    for _ in 0..MAX_CONSUME_ATTEMPTS {
+        let Some((slot, expected, count)) =
+            find_matching_storage_slot(&storage, expected_id, None).await
+        else {
+            return CheckedConsume::NotFound;
+        };
+        let replacement = decrement_replacement(&expected, count).await;
+        match SlotEditBatch::new()
+            .replace(slot, Some(expected), replacement)
+            .commit(&storage)
+            .await
+        {
+            Ok(()) => return CheckedConsume::Consumed,
+            Err(TransactionError::Mismatch) => continue,
+            Err(_) => return CheckedConsume::Aborted,
+        }
+    }
+    CheckedConsume::Aborted
+}
+
+/// Atomically consumes 1 matching item from main storage (0..36) and returns a 1-item snapshot
+/// preserving components for refunding if a paired off-hand consumption fails.
+pub(crate) async fn consume_storage_item_checked_with_refund(
+    inventory: &PlayerInventory,
+    expected_id: &str,
+) -> Option<ItemStack> {
+    let storage = inventory.as_inventory();
+    for _ in 0..MAX_CONSUME_ATTEMPTS {
+        let (slot, expected, count) =
+            find_matching_storage_slot(&storage, expected_id, None).await?;
+        let refund = expected.with_count(1).await;
+        let replacement = decrement_replacement(&expected, count).await;
+        match SlotEditBatch::new()
+            .replace(slot, Some(expected), replacement)
+            .commit(&storage)
+            .await
+        {
+            Ok(()) => return Some(refund),
+            Err(TransactionError::Mismatch) => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// Consumes 1 matching item from the player's off-hand slot.
+///
+/// Pumpkin 0.3's `Inventory::apply_checked` only addresses the 36 main storage slots (`0..36`),
+/// not the off-hand equipment slot (`40`), so off-hand updates remain on `PlayerInventory`.
+pub(crate) async fn consume_off_hand(inventory: &PlayerInventory, expected_id: &str) -> bool {
+    let Some(stack) = inventory.get_off_hand() else {
+        return false;
+    };
+    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
+        return false;
+    }
+    let count = stack.get_count().await;
+    if count == 0 {
+        return false;
+    }
+    let replacement = decrement_replacement(&stack, count).await;
+    inventory.set_item_in_hand(Hand::Left, replacement).await;
+    true
+}
+
+pub(crate) async fn has_off_hand_item(inventory: &PlayerInventory, expected_id: &str) -> bool {
+    let Some(stack) = inventory.get_off_hand() else {
+        return false;
+    };
+    vanilla_key(&stack.get_registry_key().await) == Some(expected_id) && stack.get_count().await > 0
 }
 
 #[cfg(test)]
