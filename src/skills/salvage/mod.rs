@@ -4,4 +4,4 @@ pub(crate) mod config;
 pub(crate) mod window;
 
 pub(crate) use config::SalvageConfig;
-pub(crate) use window::{SalvageSessions, SalvageWindowTemplate};
+pub(crate) use window::{SalvageHandler, SalvageWindow};

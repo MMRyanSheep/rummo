@@ -38,18 +38,12 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             return;
         }
         if vanilla_key(&data.block) == Some("iron_block") {
-            self.state
-                .forging_window
-                .open(&server, &data.player, &self.state.forging_sessions)
-                .await;
+            self.state.forging_window.open(&data.player).await;
             cancel_block_interaction(&event, data, "iron");
             return;
         }
         if vanilla_key(&data.block) == Some("gold_block") {
-            self.state
-                .salvage_window
-                .open(&server, &data.player, &self.state.salvage_sessions)
-                .await;
+            self.state.salvage_window.open(&data.player).await;
             cancel_block_interaction(&event, data, "gold");
             return;
         }

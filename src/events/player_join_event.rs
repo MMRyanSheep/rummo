@@ -19,7 +19,7 @@ struct PlayerJoin {
 }
 
 impl EventHandler<PlayerJoinEvent> for PlayerJoin {
-    async fn handle(&self, server: Server, event: EventRef<'_, PlayerJoinEvent>) {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerJoinEvent>) {
         let Ok(data) = event.get() else {
             return;
         };
@@ -43,13 +43,5 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
         berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
         super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
         giga_drill_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
-        self.state
-            .forging_sessions
-            .on_player_join_uuid(&server, player, uuid)
-            .await;
-        self.state
-            .salvage_sessions
-            .on_player_join_uuid(&server, player, uuid)
-            .await;
     }
 }

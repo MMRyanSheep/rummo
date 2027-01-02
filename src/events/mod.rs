@@ -12,6 +12,7 @@ mod furnace_extract_event;
 mod furnace_smelt_event;
 mod inventory_click_event;
 mod inventory_close_event;
+mod inventory_contents_change_event;
 mod inventory_drag_event;
 mod inventory_open_event;
 mod player_harvest_block_event;
@@ -48,6 +49,7 @@ pub(crate) fn register_all(context: &Context, state: &Arc<PluginState>) {
     inventory_open_event::register(context);
     inventory_close_event::register(context, Arc::clone(state));
     inventory_click_event::register(context, Arc::clone(state));
+    inventory_contents_change_event::register(context, Arc::clone(state));
     inventory_drag_event::register(context);
     brew_event::register(context, Arc::clone(state));
     brewing_start_event::register(context, Arc::clone(state));

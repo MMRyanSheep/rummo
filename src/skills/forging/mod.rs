@@ -2,7 +2,7 @@ pub(crate) mod recipes;
 pub(crate) mod repair;
 pub(crate) mod window;
 
-pub(crate) use window::{ChestWindowTemplate, ForgingSessions};
+pub(crate) use window::{ForgingHandler, ForgingWindow};
 
 use pumpkin_plugin_api::ItemStack;
 

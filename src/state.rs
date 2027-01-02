@@ -10,10 +10,10 @@ use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::combat::CombatConfig;
 use crate::skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
-use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
+use crate::skills::forging::{ForgingHandler, ForgingWindow};
 use crate::skills::herbalism::config::HerbalismConfig;
 use crate::skills::mining::MiningEffects;
-use crate::skills::salvage::{SalvageConfig, SalvageSessions, SalvageWindowTemplate};
+use crate::skills::salvage::{SalvageConfig, SalvageHandler, SalvageWindow};
 use crate::skills::smelting::config::SmeltingConfig;
 use crate::ui::bossbar_manager::BossBarManager;
 use crate::ui::skill_panel::SkillPanelContext;
@@ -31,10 +31,8 @@ pub(crate) struct PluginState {
     pub(crate) alchemy: AlchemyConfig,
     pub(crate) salvage: Arc<SalvageConfig>,
     pub(crate) smelting: SmeltingConfig,
-    pub(crate) forging_window: ChestWindowTemplate,
-    pub(crate) forging_sessions: Arc<ForgingSessions>,
-    pub(crate) salvage_window: SalvageWindowTemplate,
-    pub(crate) salvage_sessions: Arc<SalvageSessions>,
+    pub(crate) forging_window: Arc<ForgingWindow>,
+    pub(crate) salvage_window: Arc<SalvageWindow>,
 }
 
 impl PluginState {
@@ -57,10 +55,8 @@ impl PluginState {
         let alchemy = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
         let salvage = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
         let smelting = SmeltingConfig::load(&directory.join("smelting.toml"))?;
-        let forging_window = ChestWindowTemplate::forging().await;
-        let forging_sessions = Arc::new(ForgingSessions::default());
-        let salvage_window = SalvageWindowTemplate::salvage().await;
-        let salvage_sessions = Arc::new(SalvageSessions::new(Arc::clone(&salvage)));
+        let forging_window = ForgingHandler::new_window().await;
+        let salvage_window = SalvageHandler::new_window(Arc::clone(&salvage)).await;
 
         Ok(Self {
             block_experience,
@@ -75,9 +71,7 @@ impl PluginState {
             salvage,
             smelting,
             forging_window,
-            forging_sessions,
             salvage_window,
-            salvage_sessions,
         })
     }
 

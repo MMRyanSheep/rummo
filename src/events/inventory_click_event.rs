@@ -8,18 +8,12 @@ use crate::skills::alchemy::{
     self, INGREDIENT_SLOT, brewing_stand_container, can_accept_ingredient, fuel_slot_absorbs,
 };
 use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
-use crate::skills::forging::window::{
-    ClickAction as ForgingClickAction, SessionClickState as ForgingClickState,
-    classify_click as classify_forging_click,
-};
-use crate::skills::salvage::window::{
-    ClickAction as SalvageClickAction, SessionClickState as SalvageClickState,
-    classify_click as classify_salvage_click,
-};
 use crate::skills::skill_manager::player_uuid;
 use crate::skills::smelting::{self, FUEL_SLOT, INPUT_SLOT};
 use crate::state::PluginState;
-use crate::vanilla_key;
+use crate::ui::chest_window::{
+    ACTION_BUTTON_ID, ChestWindow, ChestWindowHandler, is_trigger_click,
+};
 
 const PLAYER_INVENTORY_START_SLOT: i16 = 5;
 const OFFHAND_SWAP_BUTTON: i32 = 40;
@@ -35,173 +29,47 @@ struct MenuInventoryClick {
 }
 
 impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
-    async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
-        let forging_sessions = &self.state.forging_sessions;
-        let salvage_sessions = &self.state.salvage_sessions;
-        let has_forging = forging_sessions.has_active();
-        let has_salvage = salvage_sessions.has_active();
-        if !has_forging && !has_salvage {
+    async fn handle(&self, _server: Server, event: EventRef<'_, InventoryClickEvent>) {
+        let forging_window = &self.state.forging_window;
+        let salvage_window = &self.state.salvage_window;
+        if !forging_window.has_active() && !salvage_window.has_active() {
             return;
         }
-        let Ok(mut data) = event.get() else {
+        let Ok(details) = event.inventory_click_details() else {
             return;
         };
-        if data.cancelled || data.window_type != Some(Screen::Generic9x3) {
+        if forging_window.owns_view(details.view_id, details.gui_id) {
+            handle_window_click(forging_window, &event, details.view_id, details.button_id).await;
             return;
         }
-        let uuid = player_uuid(&data.player);
-        if has_forging {
-            match forging_sessions.click_state(uuid) {
-                ForgingClickState::None => {}
-                ForgingClickState::Busy => {
-                    data.cancelled = true;
-                    if let Err(error) = event.set(data) {
-                        tracing::error!(%error, "Failed to cancel forging inventory click");
-                    }
-                    return;
-                }
-                ForgingClickState::Interactive => {
-                    match classify_forging_click(data.raw_slot, data.click_type) {
-                        ForgingClickAction::Allow => {}
-                        ForgingClickAction::AllowAndRefresh => {
-                            forging_sessions.schedule_refresh(uuid);
-                        }
-                        ForgingClickAction::ShiftFromPlayer => {
-                            let Some(clicked) = data.clicked_item.as_ref() else {
-                                return;
-                            };
-                            let key = clicked.get_registry_key().await;
-                            if forging_sessions.click_state(uuid) != ForgingClickState::Interactive
-                            {
-                                data.cancelled = true;
-                            } else {
-                                let item = vanilla_key(&key);
-                                if item == Some("air") {
-                                    return;
-                                }
-                                if matches!(
-                                    item,
-                                    Some(
-                                        "gray_stained_glass_pane"
-                                            | "green_stained_glass_pane"
-                                            | "red_stained_glass_pane"
-                                    )
-                                ) || !forging_sessions.has_empty_input_slot(uuid)
-                                {
-                                    data.cancelled = true;
-                                } else {
-                                    forging_sessions.schedule_refresh(uuid);
-                                }
-                            }
-                        }
-                        ForgingClickAction::TriggerForge => {
-                            data.cancelled = true;
-                            forging_sessions
-                                .trigger_forge(&server, &data.player, uuid)
-                                .await;
-                        }
-                        ForgingClickAction::TakeOutput => {
-                            let empty_cursor = match data.cursor.as_ref() {
-                                Some(stack) => {
-                                    vanilla_key(&stack.get_registry_key().await) == Some("air")
-                                }
-                                None => true,
-                            };
-                            if empty_cursor
-                                && forging_sessions.click_state(uuid)
-                                    == ForgingClickState::Interactive
-                            {
-                                forging_sessions.schedule_refresh(uuid);
-                            } else {
-                                data.cancelled = true;
-                            }
-                        }
-                        ForgingClickAction::Cancel => data.cancelled = true,
-                    }
-                    if data.cancelled
-                        && let Err(error) = event.set(data)
-                    {
-                        tracing::error!(%error, "Failed to cancel forging inventory click");
-                    }
-                    return;
-                }
-            }
+        if salvage_window.owns_view(details.view_id, details.gui_id) {
+            handle_window_click(salvage_window, &event, details.view_id, details.button_id).await;
         }
-        if has_salvage {
-            match salvage_sessions.click_state(uuid) {
-                SalvageClickState::None => {}
-                SalvageClickState::Busy => {
-                    data.cancelled = true;
-                    if let Err(error) = event.set(data) {
-                        tracing::error!(%error, "Failed to cancel salvage inventory click");
-                    }
-                }
-                SalvageClickState::Interactive => {
-                    match classify_salvage_click(data.raw_slot, data.click_type) {
-                        SalvageClickAction::Allow => {}
-                        SalvageClickAction::AllowAndRefresh => {
-                            salvage_sessions.schedule_refresh(uuid);
-                        }
-                        SalvageClickAction::ShiftFromPlayer => {
-                            let Some(clicked) = data.clicked_item.as_ref() else {
-                                return;
-                            };
-                            let key = clicked.get_registry_key().await;
-                            if salvage_sessions.click_state(uuid) != SalvageClickState::Interactive
-                            {
-                                data.cancelled = true;
-                            } else {
-                                let item = vanilla_key(&key);
-                                if item == Some("air") {
-                                    return;
-                                }
-                                if matches!(
-                                    item,
-                                    Some(
-                                        "gray_stained_glass_pane"
-                                            | "green_stained_glass_pane"
-                                            | "red_stained_glass_pane"
-                                    )
-                                ) || !salvage_sessions.has_empty_input_slot(uuid)
-                                {
-                                    data.cancelled = true;
-                                } else {
-                                    salvage_sessions.schedule_refresh(uuid);
-                                }
-                            }
-                        }
-                        SalvageClickAction::TriggerSalvage => {
-                            data.cancelled = true;
-                            salvage_sessions
-                                .trigger_salvage(&server, &data.player, uuid)
-                                .await;
-                        }
-                        SalvageClickAction::TakeOutput => {
-                            let empty_cursor = match data.cursor.as_ref() {
-                                Some(stack) => {
-                                    vanilla_key(&stack.get_registry_key().await) == Some("air")
-                                }
-                                None => true,
-                            };
-                            if empty_cursor
-                                && salvage_sessions.click_state(uuid)
-                                    == SalvageClickState::Interactive
-                            {
-                                salvage_sessions.schedule_refresh(uuid);
-                            } else {
-                                data.cancelled = true;
-                            }
-                        }
-                        SalvageClickAction::Cancel => data.cancelled = true,
-                    }
-                    if data.cancelled
-                        && let Err(error) = event.set(data)
-                    {
-                        tracing::error!(%error, "Failed to cancel salvage inventory click");
-                    }
-                }
-            }
-        }
+    }
+}
+
+async fn handle_window_click<H: ChestWindowHandler>(
+    window: &Arc<ChestWindow<H>>,
+    event: &EventRef<'_, InventoryClickEvent>,
+    view_id: u64,
+    button_id: Option<u32>,
+) {
+    let busy = window.is_view_busy(view_id);
+    if !busy && button_id != Some(ACTION_BUTTON_ID) {
+        return;
+    }
+    let Ok(mut data) = event.get() else {
+        return;
+    };
+    if data.cancelled {
+        return;
+    }
+    data.cancelled = true;
+    if !busy && button_id == Some(ACTION_BUTTON_ID) && is_trigger_click(data.click_type) {
+        window.trigger_action(view_id, &data.player).await;
+    }
+    if let Err(error) = event.set(data) {
+        tracing::error!(window = H::LAYOUT.name, %error, "Failed to cancel window inventory click");
     }
 }
 
