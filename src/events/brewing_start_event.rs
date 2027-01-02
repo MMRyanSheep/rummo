@@ -1,17 +1,19 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::events::{BrewingStartEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::alchemy::catalysis;
-use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: AlchemyConfig) {
-    context.register_event_handler(BrewingStart { config }, EventPriority::Normal, true);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(BrewingStart { state }, EventPriority::Normal, true);
 }
 
 struct BrewingStart {
-    config: AlchemyConfig,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<BrewingStartEvent> for BrewingStart {
@@ -43,7 +45,7 @@ impl EventHandler<BrewingStartEvent> for BrewingStart {
         };
 
         let adjusted =
-            catalysis::adjusted_brew_time(&self.config.catalysis, level, data.brewing_time);
+            catalysis::adjusted_brew_time(&self.state.alchemy.catalysis, level, data.brewing_time);
         if adjusted != data.brewing_time {
             data.brewing_time = adjusted;
             if let Err(error) = event.set(data) {

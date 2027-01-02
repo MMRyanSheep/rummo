@@ -4,15 +4,15 @@ use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerEx
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::skill_manager::{ChildSkillType, SkillManager, player_uuid};
-use crate::skills::smelting::config::SmeltingConfig;
 use crate::skills::smelting::{furnace_tracker, understanding_the_art};
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: Arc<SmeltingConfig>) {
-    context.register_event_handler(PlayerExpChange { config }, EventPriority::Normal, true);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(PlayerExpChange { state }, EventPriority::Normal, true);
 }
 
 struct PlayerExpChange {
-    config: Arc<SmeltingConfig>,
+    state: Arc<PluginState>,
 }
 
 // FIXME(pumpkin-upstream): Workaround for Understanding the Art because Pumpkin
@@ -46,7 +46,7 @@ impl EventHandler<PlayerExpChangeEvent> for PlayerExpChange {
         };
 
         let boosted = understanding_the_art::boosted_exp(
-            &self.config.understanding_the_art,
+            &self.state.smelting.understanding_the_art,
             level,
             data.amount,
         );

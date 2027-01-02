@@ -1,8 +1,10 @@
 //! Shared combat types, target/shooter/weapon resolution, and combat experience helpers.
 
+use std::path::Path;
+
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::events::EntityDamageByEntityEvent;
-use pumpkin_plugin_api::{Entity, EntityType, Player, Server, World};
+use pumpkin_plugin_api::{Entity, EntityType, Player, Result, Server, World};
 
 use super::archery::config::ArcheryConfig;
 use super::axes;
@@ -25,6 +27,21 @@ pub(crate) struct CombatConfig {
     pub(crate) archery: ArcheryConfig,
     pub(crate) crossbows: CrossbowsConfig,
     pub(crate) tridents: TridentsConfig,
+}
+
+impl CombatConfig {
+    /// Loads every combat skill config from the plugin data directory.
+    pub(crate) fn load(directory: &Path) -> Result<Self> {
+        Ok(Self {
+            swords: SwordsConfig::load(&directory.join("swords.toml"))?,
+            maces: MacesConfig::load(&directory.join("maces.toml"))?,
+            spears: SpearsConfig::load(&directory.join("spears.toml"))?,
+            taming: TamingConfig::load(&directory.join("taming.toml"))?,
+            archery: ArcheryConfig::load(&directory.join("archery.toml"))?,
+            crossbows: CrossbowsConfig::load(&directory.join("crossbows.toml"))?,
+            tridents: TridentsConfig::load(&directory.join("tridents.toml"))?,
+        })
+    }
 }
 
 /// Parsed damage source category for `EntityDamageByEntityEvent`.

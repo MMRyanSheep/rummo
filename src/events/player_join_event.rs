@@ -7,36 +7,15 @@ use crate::abilities::excavation::giga_drill_breaker;
 use crate::abilities::mining::super_breaker;
 use crate::abilities::unarmed::berserk;
 use crate::settings::SettingsManager;
-use crate::skills::forging::ForgingSessions;
-use crate::skills::mining::MiningEffects;
-use crate::skills::salvage::SalvageSessions;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
-use crate::ui::bossbar_manager::BossBarManager;
+use crate::state::PluginState;
 
-pub(crate) fn register(
-    context: &Context,
-    mining_effects: Arc<MiningEffects>,
-    boss_bars: Arc<BossBarManager>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
-) {
-    context.register_event_handler(
-        PlayerJoin {
-            mining_effects,
-            boss_bars,
-            forging_sessions,
-            salvage_sessions,
-        },
-        EventPriority::Highest,
-        false,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(PlayerJoin { state }, EventPriority::Highest, false);
 }
 
 struct PlayerJoin {
-    mining_effects: Arc<MiningEffects>,
-    boss_bars: Arc<BossBarManager>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<PlayerJoinEvent> for PlayerJoin {
@@ -59,15 +38,17 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoin {
                 true
             }
         };
-        self.boss_bars.add_player_uuid(uuid, show_boss_bar);
-        self.mining_effects.apply_speed_for_uuid(player, uuid);
+        self.state.boss_bars.add_player_uuid(uuid, show_boss_bar);
+        self.state.mining_effects.apply_speed_for_uuid(player, uuid);
         berserk::remove_stale_speed_modifier_for_uuid(player, uuid);
         super_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
         giga_drill_breaker::remove_stale_speed_modifier_for_uuid(player, uuid);
-        self.forging_sessions
+        self.state
+            .forging_sessions
             .on_player_join_uuid(&server, player, uuid)
             .await;
-        self.salvage_sessions
+        self.state
+            .salvage_sessions
             .on_player_join_uuid(&server, player, uuid)
             .await;
     }

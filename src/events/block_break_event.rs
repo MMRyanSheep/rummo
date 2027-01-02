@@ -11,36 +11,21 @@ use crate::abilities::woodcutting::tree_feller;
 use crate::i18n;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::axes;
-use crate::skills::block_experience::BlockExperienceConfig;
-use crate::skills::excavation::{self, config::ExcavationConfig};
-use crate::skills::herbalism::{self, config::HerbalismConfig};
+use crate::skills::excavation;
+use crate::skills::herbalism;
 use crate::skills::mining;
 use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 use crate::skills::smelting::{self, furnace_tracker};
 use crate::skills::swords;
+use crate::state::PluginState;
 
-pub(crate) fn register(
-    context: &Context,
-    experience: Arc<BlockExperienceConfig>,
-    herbalism_config: Arc<HerbalismConfig>,
-    excavation_config: Arc<ExcavationConfig>,
-) {
-    context.register_event_handler(
-        BlockBreak {
-            experience,
-            herbalism_config,
-            excavation_config,
-        },
-        EventPriority::Normal,
-        false,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(BlockBreak { state }, EventPriority::Normal, false);
 }
 
 struct BlockBreak {
-    experience: Arc<BlockExperienceConfig>,
-    herbalism_config: Arc<HerbalismConfig>,
-    excavation_config: Arc<ExcavationConfig>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<BlockBreakEvent> for BlockBreak {
@@ -61,7 +46,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         let Some(player) = data.player.as_ref() else {
             return;
         };
-        if let Some((skill, exp)) = self.experience.get(id) {
+        if let Some((skill, exp)) = self.state.block_experience.get(id) {
             match skill {
                 SkillType::Woodcutting => {
                     if let Some(hand) = player.get_item_in_hand(Hand::Right)
@@ -146,7 +131,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                         let final_exp = excavation::scaled_block_exp(
                             exp,
                             giga_drill_breaker,
-                            self.excavation_config.giga_drill_breaker.xp_multiplier,
+                            self.state.excavation.giga_drill_breaker.xp_multiplier,
                         );
                         if let Err(error) = SkillManager::add_exp_with_uuid(
                             player,
@@ -166,14 +151,14 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
             }
         }
         if data.should_drop
-            && herbalism::hylian_luck::matches_enabled_block(&self.herbalism_config.hylian_luck, id)
+            && herbalism::hylian_luck::matches_enabled_block(&self.state.herbalism.hylian_luck, id)
         {
             match SkillManager::get_level_by_uuid(player_uuid(player), SkillType::Herbalism) {
-                Ok(level) if level >= self.herbalism_config.hylian_luck.unlock_level => {
+                Ok(level) if level >= self.state.herbalism.hylian_luck.unlock_level => {
                     if let Some(hand) = player.get_item_in_hand(Hand::Right)
                         && swords::is_sword(&hand.get_registry_key().await)
                         && let Some(drop_key) = herbalism::hylian_luck::roll_bonus_drop(
-                            &self.herbalism_config.hylian_luck,
+                            &self.state.herbalism.hylian_luck,
                             id,
                             level,
                         )

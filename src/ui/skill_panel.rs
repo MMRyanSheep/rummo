@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use pumpkin_plugin_api::command::CommandSender;
 use pumpkin_plugin_api::common::NamedColor;
 use pumpkin_plugin_api::text::TextComponent;
@@ -36,18 +34,18 @@ const PERCENT_SCALE: f64 = 100.0;
 const HEADER_BORDER: &str = "[]=====[]";
 
 /// Loaded skill and ability configs needed to render live stats in `/<skill>`.
-#[derive(Clone)]
-pub(crate) struct SkillPanelContext {
-    pub(crate) mining_effects: Arc<MiningEffects>,
-    pub(crate) herbalism_config: Arc<HerbalismConfig>,
-    pub(crate) excavation_config: Arc<ExcavationConfig>,
-    pub(crate) swords_config: SwordsConfig,
-    pub(crate) maces_config: MacesConfig,
-    pub(crate) spears_config: SpearsConfig,
-    pub(crate) alchemy_config: AlchemyConfig,
-    pub(crate) salvage_config: Arc<SalvageConfig>,
-    pub(crate) smelting_config: Arc<SmeltingConfig>,
-    pub(crate) ability_registry: Arc<AbilityRegistry>,
+#[derive(Clone, Copy)]
+pub(crate) struct SkillPanelContext<'a> {
+    pub(crate) mining_effects: &'a MiningEffects,
+    pub(crate) herbalism_config: &'a HerbalismConfig,
+    pub(crate) excavation_config: &'a ExcavationConfig,
+    pub(crate) swords_config: &'a SwordsConfig,
+    pub(crate) maces_config: &'a MacesConfig,
+    pub(crate) spears_config: &'a SpearsConfig,
+    pub(crate) alchemy_config: &'a AlchemyConfig,
+    pub(crate) salvage_config: &'a SalvageConfig,
+    pub(crate) smelting_config: &'a SmeltingConfig,
+    pub(crate) ability_registry: &'a AbilityRegistry,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -161,7 +159,7 @@ pub(crate) fn build_skill_panel(
     messages: &Messages,
     skill: SkillType,
     info: SkillInfo,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> SkillPanel {
     let title = messages.text(skill.name_key()).to_owned();
     let progress = SkillHeaderProgress::Primary {
@@ -179,7 +177,7 @@ pub(crate) fn build_child_skill_panel(
     messages: &Messages,
     child: ChildSkillType,
     info: &ChildSkillInfo,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> SkillPanel {
     let title = messages.text(child.name_key()).to_owned();
     let parents = info
@@ -486,7 +484,7 @@ fn skill_sections(
     messages: &Messages,
     skill: SkillType,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
     match skill {
         SkillType::Mining => mining_sections(messages, level, context),
@@ -494,13 +492,13 @@ fn skill_sections(
         SkillType::Herbalism => herbalism_sections(messages, level, context),
         SkillType::Excavation => excavation_sections(messages, level, context),
         SkillType::Axes => axes_sections(messages, level),
-        SkillType::Swords => swords_sections(messages, level, &context.swords_config),
-        SkillType::Maces => maces_sections(messages, level, &context.maces_config),
-        SkillType::Spears => spears_sections(messages, level, &context.spears_config),
-        SkillType::Unarmed => unarmed_sections(messages, level, &context.ability_registry),
+        SkillType::Swords => swords_sections(messages, level, context.swords_config),
+        SkillType::Maces => maces_sections(messages, level, context.maces_config),
+        SkillType::Spears => spears_sections(messages, level, context.spears_config),
+        SkillType::Unarmed => unarmed_sections(messages, level, context.ability_registry),
         SkillType::Acrobatics => acrobatics_sections(messages, level),
         SkillType::Forging => forging_sections(messages, level),
-        SkillType::Alchemy => alchemy_sections(messages, level, &context.alchemy_config),
+        SkillType::Alchemy => alchemy_sections(messages, level, context.alchemy_config),
         SkillType::Taming => (Vec::new(), Vec::new()),
         SkillType::Archery => (Vec::new(), Vec::new()),
         SkillType::Crossbows => (Vec::new(), Vec::new()),
@@ -511,14 +509,14 @@ fn skill_sections(
 fn mining_sections(
     messages: &Messages,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
     let sub_skills = vec![
         ability_sub_skill(
             messages,
             AbilityId::SuperBreaker,
             "skill_panel.sub_skill.super_breaker.description",
-            &context.ability_registry,
+            context.ability_registry,
             level,
         ),
         passive_sub_skill(
@@ -560,7 +558,7 @@ fn mining_sections(
     if let Some(length) = ability_length_stat(
         messages,
         AbilityId::SuperBreaker,
-        &context.ability_registry,
+        context.ability_registry,
         level,
     ) {
         stats.push(length);
@@ -571,19 +569,19 @@ fn mining_sections(
 fn woodcutting_sections(
     messages: &Messages,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
     let sub_skills = vec![ability_sub_skill(
         messages,
         AbilityId::TreeFeller,
         "skill_panel.sub_skill.tree_feller.description",
-        &context.ability_registry,
+        context.ability_registry,
         level,
     )];
     let stats = ability_length_stat(
         messages,
         AbilityId::TreeFeller,
-        &context.ability_registry,
+        context.ability_registry,
         level,
     )
     .into_iter()
@@ -594,9 +592,9 @@ fn woodcutting_sections(
 fn herbalism_sections(
     messages: &Messages,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
-    let config = &context.herbalism_config;
+    let config = context.herbalism_config;
     let shroom_thumb = if level < config.shroom_thumb.unlock_level {
         SubSkillEntry::Locked {
             unlock_level: config.shroom_thumb.unlock_level,
@@ -624,7 +622,7 @@ fn herbalism_sections(
             messages,
             AbilityId::GreenTerra,
             "skill_panel.sub_skill.green_terra.description",
-            &context.ability_registry,
+            context.ability_registry,
             level,
         ),
         passive_sub_skill(
@@ -682,7 +680,7 @@ fn herbalism_sections(
     if let Some(length) = ability_length_stat(
         messages,
         AbilityId::GreenTerra,
-        &context.ability_registry,
+        context.ability_registry,
         level,
     ) {
         stats.push(length);
@@ -693,9 +691,9 @@ fn herbalism_sections(
 fn excavation_sections(
     messages: &Messages,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
-    let config = &context.excavation_config;
+    let config = context.excavation_config;
     let archaeology = match config.min_unlock_level() {
         Some(unlock_level) if level < unlock_level => SubSkillEntry::Locked { unlock_level },
         _ => passive_sub_skill(
@@ -709,7 +707,7 @@ fn excavation_sections(
             messages,
             AbilityId::GigaDrillBreaker,
             "skill_panel.sub_skill.giga_drill_breaker.description",
-            &context.ability_registry,
+            context.ability_registry,
             level,
         ),
         archaeology,
@@ -738,7 +736,7 @@ fn excavation_sections(
     if let Some(length) = ability_length_stat(
         messages,
         AbilityId::GigaDrillBreaker,
-        &context.ability_registry,
+        context.ability_registry,
         level,
     ) {
         stats.push(length);
@@ -1206,11 +1204,11 @@ fn child_skill_sections(
     messages: &Messages,
     child: ChildSkillType,
     level: u32,
-    context: &SkillPanelContext,
+    context: &SkillPanelContext<'_>,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
     match child {
-        ChildSkillType::Salvage => salvage_sections(messages, level, &context.salvage_config),
-        ChildSkillType::Smelting => smelting_sections(messages, level, &context.smelting_config),
+        ChildSkillType::Salvage => salvage_sections(messages, level, context.salvage_config),
+        ChildSkillType::Smelting => smelting_sections(messages, level, context.smelting_config),
     }
 }
 
@@ -1533,7 +1531,37 @@ mod tests {
 
     use super::*;
 
-    fn test_context() -> SkillPanelContext {
+    struct TestPanelConfigs {
+        mining_effects: MiningEffects,
+        herbalism_config: HerbalismConfig,
+        excavation_config: ExcavationConfig,
+        swords_config: SwordsConfig,
+        maces_config: MacesConfig,
+        spears_config: SpearsConfig,
+        alchemy_config: AlchemyConfig,
+        salvage_config: SalvageConfig,
+        smelting_config: SmeltingConfig,
+        ability_registry: AbilityRegistry,
+    }
+
+    impl TestPanelConfigs {
+        fn as_context(&self) -> SkillPanelContext<'_> {
+            SkillPanelContext {
+                mining_effects: &self.mining_effects,
+                herbalism_config: &self.herbalism_config,
+                excavation_config: &self.excavation_config,
+                swords_config: &self.swords_config,
+                maces_config: &self.maces_config,
+                spears_config: &self.spears_config,
+                alchemy_config: &self.alchemy_config,
+                salvage_config: &self.salvage_config,
+                smelting_config: &self.smelting_config,
+                ability_registry: &self.ability_registry,
+            }
+        }
+    }
+
+    fn test_configs() -> TestPanelConfigs {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let directory = std::env::temp_dir().join(format!(
             "rummo-panel-{}-{}",
@@ -1541,23 +1569,19 @@ mod tests {
             timestamp.as_nanos()
         ));
         fs::create_dir(&directory).unwrap();
-        let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml")).unwrap());
-        let herbalism_config =
-            Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml")).unwrap());
+        let mining_effects = MiningEffects::load(&directory.join("mining.toml")).unwrap();
+        let herbalism_config = HerbalismConfig::load(&directory.join("herbalism.toml")).unwrap();
         let excavation_config =
-            Arc::new(ExcavationConfig::load(&directory.join("excavation_treasures.toml")).unwrap());
+            ExcavationConfig::load(&directory.join("excavation_treasures.toml")).unwrap();
         let swords_config = SwordsConfig::load(&directory.join("swords.toml")).unwrap();
         let maces_config = MacesConfig::load(&directory.join("maces.toml")).unwrap();
         let spears_config = SpearsConfig::load(&directory.join("spears.toml")).unwrap();
         let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml")).unwrap();
-        let salvage_config =
-            Arc::new(SalvageConfig::load(&directory.join("salvage.toml")).unwrap());
-        let smelting_config =
-            Arc::new(SmeltingConfig::load(&directory.join("smelting.toml")).unwrap());
-        let ability_registry =
-            Arc::new(AbilityRegistry::load(&directory.join("abilities.toml")).unwrap());
+        let salvage_config = SalvageConfig::load(&directory.join("salvage.toml")).unwrap();
+        let smelting_config = SmeltingConfig::load(&directory.join("smelting.toml")).unwrap();
+        let ability_registry = AbilityRegistry::load(&directory.join("abilities.toml")).unwrap();
         fs::remove_dir_all(&directory).unwrap();
-        SkillPanelContext {
+        TestPanelConfigs {
             mining_effects,
             herbalism_config,
             excavation_config,
@@ -1630,7 +1654,8 @@ mod tests {
 
     #[test]
     fn renders_mining_panel_in_english_and_chinese_with_row_wrapping() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let info = skill_info(SkillType::Mining, 15, 320, Some(1320));
 
         let en = build_skill_panel(
@@ -1708,7 +1733,8 @@ mod tests {
 
     #[test]
     fn highlights_super_abilities_gold_and_toggle_mode_at_threshold() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -1764,7 +1790,8 @@ mod tests {
 
     #[test]
     fn renders_locked_multi_rank_and_max_level_states_for_swords() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -1870,7 +1897,8 @@ mod tests {
 
     #[test]
     fn renders_herbalism_panel_and_stats_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -1933,7 +1961,8 @@ mod tests {
 
     #[test]
     fn renders_maces_panel_and_stats_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2019,7 +2048,8 @@ mod tests {
 
     #[test]
     fn renders_spears_panel_and_stats_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2103,7 +2133,8 @@ mod tests {
 
     #[test]
     fn renders_alchemy_panel_and_stats_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2202,7 +2233,8 @@ mod tests {
 
     #[test]
     fn renders_axes_unarmed_acrobatics_and_forging_stats() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
 
         let axes_panel = build_skill_panel(
@@ -2341,7 +2373,8 @@ mod tests {
 
     #[test]
     fn renders_salvage_child_panel_across_unlock_thresholds() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2395,7 +2428,8 @@ mod tests {
 
     #[test]
     fn renders_smelting_child_panel_across_unlock_thresholds() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2475,7 +2509,8 @@ mod tests {
 
     #[test]
     fn renders_excavation_panel_across_unlocks_and_toggle_mode() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2556,7 +2591,8 @@ mod tests {
 
     #[test]
     fn renders_taming_panel_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2597,7 +2633,8 @@ mod tests {
 
     #[test]
     fn renders_archery_panel_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2638,7 +2675,8 @@ mod tests {
 
     #[test]
     fn renders_crossbows_panel_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2679,7 +2717,8 @@ mod tests {
 
     #[test]
     fn renders_tridents_panel_in_english_and_chinese() {
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
@@ -2725,7 +2764,8 @@ mod tests {
         use std::hint::black_box;
         use std::time::Instant;
 
-        let context = test_context();
+        let configs = test_configs();
+        let context = configs.as_context();
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 

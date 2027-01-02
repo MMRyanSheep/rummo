@@ -8,33 +8,16 @@ use crate::settings::SettingsManager;
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::archery::shot_tracker as archery_shot_tracker;
 use crate::skills::crossbows::shot_tracker as crossbows_shot_tracker;
-use crate::skills::forging::ForgingSessions;
-use crate::skills::salvage::SalvageSessions;
 use crate::skills::skill_manager::{SkillManager, player_uuid};
 use crate::skills::smelting::furnace_tracker;
-use crate::ui::bossbar_manager::BossBarManager;
+use crate::state::PluginState;
 
-pub(crate) fn register(
-    context: &Context,
-    boss_bars: Arc<BossBarManager>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
-) {
-    context.register_event_handler(
-        PlayerLeave {
-            boss_bars,
-            forging_sessions,
-            salvage_sessions,
-        },
-        EventPriority::Highest,
-        false,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(PlayerLeave { state }, EventPriority::Highest, false);
 }
 
 struct PlayerLeave {
-    boss_bars: Arc<BossBarManager>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
@@ -52,13 +35,15 @@ impl EventHandler<PlayerLeaveEvent> for PlayerLeave {
         furnace_tracker::clear_open_uuid(uuid);
         furnace_tracker::clear_pending_extract_uuid(uuid);
         active_ability_manager::on_player_leave_uuid(player, uuid);
-        self.forging_sessions
+        self.state
+            .forging_sessions
             .on_player_leave_uuid(player, uuid)
             .await;
-        self.salvage_sessions
+        self.state
+            .salvage_sessions
             .on_player_leave_uuid(player, uuid)
             .await;
-        self.boss_bars.remove_player_uuid(uuid).await;
+        self.state.boss_bars.remove_player_uuid(uuid).await;
         SettingsManager::on_player_leave_uuid(uuid);
         SkillManager::on_player_leave_uuid(uuid);
     }

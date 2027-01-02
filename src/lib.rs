@@ -8,6 +8,7 @@ mod fast_hash;
 mod i18n;
 mod settings;
 pub mod skills;
+mod state;
 mod storage;
 mod ui;
 
@@ -18,7 +19,6 @@ use pumpkin_plugin_api::permissions::FS_WRITE_DATA;
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result};
 use tracing::info;
 
-use abilities::ability_registry::AbilityRegistry;
 use abilities::active_ability_manager;
 use abilities::cooldown_manager::CooldownManager;
 use abilities::woodcutting::tree_feller;
@@ -31,26 +31,15 @@ use events::{
     projectile_launch_event, right_click_air_event, right_click_block_event,
 };
 use settings::SettingsManager;
-use skills::alchemy::{config::AlchemyConfig, stand_tracker};
-use skills::archery::{config::ArcheryConfig, shot_tracker as archery_shot_tracker};
-use skills::block_experience::BlockExperienceConfig;
-use skills::combat::CombatConfig;
-use skills::crossbows::{config::CrossbowsConfig, shot_tracker as crossbows_shot_tracker};
-use skills::excavation::{config::ExcavationConfig, treasures::ExcavationTreasureIndex};
-use skills::forging::{ChestWindowTemplate, ForgingSessions};
-use skills::herbalism::config::HerbalismConfig;
-use skills::maces::config::MacesConfig;
-use skills::mining::MiningEffects;
+use skills::alchemy::stand_tracker;
+use skills::archery::shot_tracker as archery_shot_tracker;
+use skills::crossbows::shot_tracker as crossbows_shot_tracker;
 use skills::placed_block_tracker;
-use skills::salvage::{SalvageConfig, SalvageSessions, SalvageWindowTemplate};
 use skills::skill_manager::{ChildSkillType, SkillManager, SkillType, player_uuid};
-use skills::smelting::{config::SmeltingConfig, furnace_tracker};
-use skills::spears::config::SpearsConfig;
-use skills::swords::config::SwordsConfig;
+use skills::smelting::furnace_tracker;
 use skills::swords::rupture_manager;
-use skills::taming::config::TamingConfig;
-use skills::tridents::config::TridentsConfig;
-use ui::{bossbar_manager::BossBarManager, bossbar_scheduler, skill_panel::SkillPanelContext};
+use state::PluginState;
+use ui::bossbar_scheduler;
 
 pub use skills::skill_manager;
 
@@ -78,155 +67,69 @@ impl Plugin for Rummo {
     async fn on_load(&self, context: Context) -> Result<()> {
         let data_folder = context.get_data_folder();
         let directory = Path::new(&data_folder);
-        let block_experience_config = Arc::new(BlockExperienceConfig::load(directory)?);
         i18n::load(directory)?;
-        let mining_effects = Arc::new(MiningEffects::load(&directory.join("mining.toml"))?);
-        let boss_bars = Arc::new(BossBarManager::load(&directory.join("bossbar.toml"))?);
-        let ability_registry = Arc::new(AbilityRegistry::load(&directory.join("abilities.toml"))?);
+        let state = Arc::new(PluginState::load(directory).await?);
         tree_feller::initialize()?;
         skills::mining::initialize()?;
-        skills::herbalism::initialize(&block_experience_config)?;
-        let herbalism_config = Arc::new(HerbalismConfig::load(&directory.join("herbalism.toml"))?);
-        let excavation_config = Arc::new(ExcavationConfig::load(
-            &directory.join("excavation_treasures.toml"),
-        )?);
-        let excavation_treasures = Arc::new(ExcavationTreasureIndex::build(
-            excavation_config.clone(),
-            &block_experience_config,
-        ));
+        skills::herbalism::initialize(&state.block_experience)?;
         placed_block_tracker::initialize(
             skills::mining::tracked_ores()
                 .iter()
                 .copied()
-                .chain(block_experience_config.iter_excavation().map(|(id, _)| id))
-                .chain(excavation_config.referenced_blocks())
+                .chain(state.block_experience.iter_excavation().map(|(id, _)| id))
+                .chain(state.excavation.referenced_blocks())
                 .map(str::to_owned),
         );
-        let swords_config = SwordsConfig::load(&directory.join("swords.toml"))?;
-        let maces_config = MacesConfig::load(&directory.join("maces.toml"))?;
-        let spears_config = SpearsConfig::load(&directory.join("spears.toml"))?;
-        let taming_config = TamingConfig::load(&directory.join("taming.toml"))?;
-        let archery_config = ArcheryConfig::load(&directory.join("archery.toml"))?;
-        let crossbows_config = CrossbowsConfig::load(&directory.join("crossbows.toml"))?;
-        let tridents_config = TridentsConfig::load(&directory.join("tridents.toml"))?;
-        let alchemy_config = AlchemyConfig::load(&directory.join("alchemy.toml"))?;
-        let salvage_config = Arc::new(SalvageConfig::load(&directory.join("salvage.toml"))?);
-        let smelting_config = Arc::new(SmeltingConfig::load(&directory.join("smelting.toml"))?);
-        let forging_window = Arc::new(ChestWindowTemplate::forging().await);
-        let forging_sessions = Arc::new(ForgingSessions::default());
         enchantments::register_all(&context).await?;
-        let salvage_window = Arc::new(SalvageWindowTemplate::salvage().await);
-        let salvage_sessions = Arc::new(SalvageSessions::new(salvage_config.clone()));
-        let panel_context = SkillPanelContext {
-            mining_effects: mining_effects.clone(),
-            herbalism_config: herbalism_config.clone(),
-            excavation_config: excavation_config.clone(),
-            swords_config,
-            maces_config,
-            spears_config,
-            alchemy_config,
-            salvage_config,
-            smelting_config: smelting_config.clone(),
-            ability_registry: ability_registry.clone(),
-        };
-        SkillManager::initialize(&context, boss_bars.clone())?;
+        SkillManager::initialize(&context, Arc::clone(&state.boss_bars))?;
         SettingsManager::initialize(&context)?;
-        commands::register(
-            &context,
-            SkillManager::max_level()?,
-            panel_context,
-            boss_bars.clone(),
-        )
-        .await?;
+        commands::register(&context, SkillManager::max_level()?, Arc::clone(&state)).await?;
         {
-            let mining_effects = mining_effects.clone();
-            let salvage_sessions = salvage_sessions.clone();
+            let state = Arc::clone(&state);
             SkillManager::set_level_change_handler(Arc::new(move |player, skill, level| {
                 if skill == SkillType::Mining {
-                    mining_effects.apply_speed_for_level(player, level);
+                    state.mining_effects.apply_speed_for_level(player, level);
                 }
-                if salvage_sessions.has_active()
+                if state.salvage_sessions.has_active()
                     && ChildSkillType::Salvage.parents().contains(&skill)
                 {
-                    salvage_sessions.schedule_refresh(player_uuid(player));
+                    state.salvage_sessions.schedule_refresh(player_uuid(player));
                 }
             }))?;
         }
         player_index::initialize(&context);
-        player_join_event::register(
-            &context,
-            mining_effects,
-            boss_bars.clone(),
-            forging_sessions.clone(),
-            salvage_sessions.clone(),
-        );
-        player_leave_event::register(
-            &context,
-            boss_bars.clone(),
-            forging_sessions.clone(),
-            salvage_sessions.clone(),
-        );
-        block_break_event::register(
-            &context,
-            block_experience_config.clone(),
-            herbalism_config.clone(),
-            excavation_config,
-        );
-        player_harvest_block_event::register(
-            &context,
-            block_experience_config,
-            herbalism_config.clone(),
-        );
+        player_join_event::register(&context, Arc::clone(&state));
+        player_leave_event::register(&context, Arc::clone(&state));
+        block_break_event::register(&context, Arc::clone(&state));
+        player_harvest_block_event::register(&context, Arc::clone(&state));
         block_place_event::register(&context);
-        entity_damage_by_entity_event::register(
-            &context,
-            CombatConfig {
-                swords: swords_config,
-                maces: maces_config,
-                spears: spears_config,
-                taming: taming_config,
-                archery: archery_config,
-                crossbows: crossbows_config,
-                tridents: tridents_config,
-            },
-        );
+        entity_damage_by_entity_event::register(&context, Arc::clone(&state));
         entity_damage_event::register(&context);
         entity_shoot_bow_event::register(&context);
         projectile_launch_event::register(&context);
-        entity_tame_event::register(&context, taming_config);
+        entity_tame_event::register(&context, Arc::clone(&state));
         // FIXME(pumpkin-upstream): Upstream `BlockDropItemEvent` is unfinished, so
         // features driven by this handler do not take effect in-game yet.
-        block_drop_item_event::register(&context, herbalism_config.clone(), excavation_treasures);
-        right_click_air_event::register(&context, ability_registry);
-        right_click_block_event::register(
-            &context,
-            forging_window,
-            forging_sessions.clone(),
-            salvage_window,
-            salvage_sessions.clone(),
-            herbalism_config,
-        );
+        block_drop_item_event::register(&context, Arc::clone(&state));
+        right_click_air_event::register(&context, Arc::clone(&state));
+        right_click_block_event::register(&context, Arc::clone(&state));
         inventory_open_event::register(&context);
-        inventory_close_event::register(
-            &context,
-            forging_sessions.clone(),
-            salvage_sessions.clone(),
-        );
-        inventory_click_event::register(&context, forging_sessions, salvage_sessions);
+        inventory_close_event::register(&context, Arc::clone(&state));
+        inventory_click_event::register(&context, Arc::clone(&state));
         inventory_drag_event::register(&context);
-        brew_event::register(&context, alchemy_config);
-        brewing_start_event::register(&context, alchemy_config);
-        furnace_burn_event::register(&context, smelting_config.clone());
-        furnace_smelt_event::register(&context, smelting_config.clone());
+        brew_event::register(&context, Arc::clone(&state));
+        brewing_start_event::register(&context, Arc::clone(&state));
+        furnace_burn_event::register(&context, Arc::clone(&state));
+        furnace_smelt_event::register(&context, Arc::clone(&state));
         furnace_extract_event::register(&context);
-        player_exp_change_event::register(&context, smelting_config);
+        player_exp_change_event::register(&context, Arc::clone(&state));
         CooldownManager::schedule_cleanup();
         placed_block_tracker::schedule_cleanup();
         archery_shot_tracker::schedule_cleanup();
         crossbows_shot_tracker::schedule_cleanup();
         stand_tracker::schedule_cleanup();
         furnace_tracker::schedule_cleanup();
-        bossbar_scheduler::register(&context, &boss_bars);
+        bossbar_scheduler::register(&context, &state.boss_bars);
         rupture_manager::register();
         info!("rummo loaded");
         Ok(())

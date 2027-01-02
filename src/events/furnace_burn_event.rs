@@ -4,15 +4,15 @@ use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, FurnaceB
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::skill_manager::{ChildSkillType, SkillManager, to_pumpkin_uuid};
-use crate::skills::smelting::config::SmeltingConfig;
 use crate::skills::smelting::{FUEL_SLOT, FurnaceEntity, fuel_efficiency, furnace_tracker};
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: Arc<SmeltingConfig>) {
-    context.register_event_handler(FurnaceBurn { config }, EventPriority::Normal, true);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(FurnaceBurn { state }, EventPriority::Normal, true);
 }
 
 struct FurnaceBurn {
-    config: Arc<SmeltingConfig>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<FurnaceBurnEvent> for FurnaceBurn {
@@ -72,7 +72,7 @@ impl EventHandler<FurnaceBurnEvent> for FurnaceBurn {
             };
 
             let adjusted = fuel_efficiency::adjusted_burn_time(
-                &self.config.fuel_efficiency,
+                &self.state.smelting.fuel_efficiency,
                 level,
                 data.burn_time,
             );

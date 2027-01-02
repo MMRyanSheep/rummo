@@ -4,15 +4,15 @@ use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, FurnaceS
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::skill_manager::{ChildSkillType, SkillManager, to_pumpkin_uuid};
-use crate::skills::smelting::config::SmeltingConfig;
 use crate::skills::smelting::{FurnaceEntity, INPUT_SLOT, furnace_tracker, second_smelt};
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: Arc<SmeltingConfig>) {
-    context.register_event_handler(FurnaceSmelt { config }, EventPriority::Normal, false);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(FurnaceSmelt { state }, EventPriority::Normal, false);
 }
 
 struct FurnaceSmelt {
-    config: Arc<SmeltingConfig>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
@@ -69,7 +69,7 @@ impl EventHandler<FurnaceSmeltEvent> for FurnaceSmelt {
                     }
                 };
 
-            if second_smelt::roll(&self.config.second_smelt, level) {
+            if second_smelt::roll(&self.state.smelting.second_smelt, level) {
                 second_smelt::grant_bonus_output(
                     &world,
                     &container,

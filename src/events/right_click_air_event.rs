@@ -8,23 +8,20 @@ use pumpkin_plugin_api::events_wit::InteractAction;
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::abilities::ability_manager::AbilityId;
-use crate::abilities::ability_registry::AbilityRegistry;
 use crate::abilities::active_ability_manager;
 use crate::abilities::herbalism::green_terra::is_hoe;
 use crate::skills::axes::is_axe;
 use crate::skills::excavation::is_shovel;
 use crate::skills::mining::is_pickaxe;
+use crate::state::PluginState;
 use crate::vanilla_key;
 
-pub(crate) fn register(context: &Context, ability_registry: Arc<AbilityRegistry>) {
-    context.register_event_handler(
-        RightClickAir { ability_registry },
-        EventPriority::Normal,
-        false,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(RightClickAir { state }, EventPriority::Normal, false);
 }
+
 struct RightClickAir {
-    ability_registry: Arc<AbilityRegistry>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickAir {
@@ -54,7 +51,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickAir {
                 ability_id
             }
         };
-        active_ability_manager::activate(&self.ability_registry, ability_id, &data.player);
+        active_ability_manager::activate(&self.state.ability_registry, ability_id, &data.player);
     }
 }
 

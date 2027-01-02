@@ -15,9 +15,10 @@ use crate::settings::{SettingId, SettingValue, SettingValueKind, SettingsManager
 use crate::skills::skill_manager::{
     ChildSkillType, SkillInfo, SkillManager, SkillType, player_uuid,
 };
+use crate::state::PluginState;
 use crate::ui::bossbar_manager::BossBarManager;
 use crate::ui::settings_panel;
-use crate::ui::skill_panel::{self, SkillPanelContext};
+use crate::ui::skill_panel;
 
 use super::{AUTHORS, VERSION};
 
@@ -121,8 +122,7 @@ const BANNER: &str = r"
 pub(super) async fn register(
     context: &Context,
     max_level: u32,
-    panel_context: SkillPanelContext,
-    boss_bars: Arc<BossBarManager>,
+    state: Arc<PluginState>,
 ) -> Result<()> {
     let messages = i18n::server_default();
     let description = messages.text("command.description.rummo");
@@ -135,7 +135,7 @@ pub(super) async fn register(
     let mut rummo = Command::new(&["rummo".into()], description)
         .execute(ShowInfo)
         .then(CommandNode::literal("help").execute(ShowHelp(max_level)))
-        .then(settings_command_node(boss_bars));
+        .then(settings_command_node(Arc::clone(&state)));
 
     for command in admin_commands(max_level) {
         register_permission(
@@ -161,7 +161,7 @@ pub(super) async fn register(
         register_permission(context, permission, &description, PermissionDefault::Allow)?;
         let command = Command::new(&[skill.id().into()], &description).execute(ShowSkill {
             skill,
-            panel_context: panel_context.clone(),
+            state: Arc::clone(&state),
         });
         context
             .register_command(command, permission.to_owned())
@@ -172,7 +172,7 @@ pub(super) async fn register(
         register_permission(context, permission, &description, PermissionDefault::Allow)?;
         let command = Command::new(&[child.id().into()], &description).execute(ShowChildSkill {
             child,
-            panel_context: panel_context.clone(),
+            state: Arc::clone(&state),
         });
         context
             .register_command(command, permission.to_owned())
@@ -290,7 +290,7 @@ impl CommandHandler for EditSkill {
 
 struct ShowSkill {
     skill: SkillType,
-    panel_context: SkillPanelContext,
+    state: Arc<PluginState>,
 }
 
 impl CommandHandler for ShowSkill {
@@ -307,8 +307,12 @@ impl CommandHandler for ShowSkill {
         let messages = i18n::for_player(&player);
         let info = SkillManager::get_skill(&player, self.skill)
             .map_err(|error| skill_error(&messages, error))?;
-        let panel =
-            skill_panel::build_skill_panel(&messages, self.skill, info, &self.panel_context);
+        let panel = skill_panel::build_skill_panel(
+            &messages,
+            self.skill,
+            info,
+            &self.state.panel_context(),
+        );
         skill_panel::send_skill_panel(&sender, &panel);
         Ok(0)
     }
@@ -323,7 +327,7 @@ fn skill_description(messages: &Messages, skill: SkillType) -> String {
 
 struct ShowChildSkill {
     child: ChildSkillType,
-    panel_context: SkillPanelContext,
+    state: Arc<PluginState>,
 }
 
 impl CommandHandler for ShowChildSkill {
@@ -340,8 +344,12 @@ impl CommandHandler for ShowChildSkill {
         let messages = i18n::for_player(&player);
         let info = SkillManager::get_child_skill(&player, self.child)
             .map_err(|error| skill_error(&messages, error))?;
-        let panel =
-            skill_panel::build_child_skill_panel(&messages, self.child, &info, &self.panel_context);
+        let panel = skill_panel::build_child_skill_panel(
+            &messages,
+            self.child,
+            &info,
+            &self.state.panel_context(),
+        );
         skill_panel::send_skill_panel(&sender, &panel);
         Ok(0)
     }
@@ -397,14 +405,14 @@ fn settings_error(messages: &Messages, error: String) -> CommandError {
     command_failure(messages.text("command.error.settings_failed"))
 }
 
-fn settings_command_node(boss_bars: Arc<BossBarManager>) -> CommandNode {
+fn settings_command_node(state: Arc<PluginState>) -> CommandNode {
     let mut settings = CommandNode::literal("settings").execute(ListSettings);
     for setting in SettingId::ALL {
         let value_node = match setting.value_kind() {
             SettingValueKind::Bool => {
                 CommandNode::argument("value", &ArgumentType::Bool).execute(SetSetting {
                     setting,
-                    boss_bars: Arc::clone(&boss_bars),
+                    state: Arc::clone(&state),
                 })
             }
         };
@@ -472,7 +480,7 @@ impl CommandHandler for ShowSetting {
 
 struct SetSetting {
     setting: SettingId,
-    boss_bars: Arc<BossBarManager>,
+    state: Arc<PluginState>,
 }
 
 impl CommandHandler for SetSetting {
@@ -500,7 +508,7 @@ impl CommandHandler for SetSetting {
         let uuid = player_uuid(&player);
         SettingsManager::set_for_uuid(uuid, self.setting, value)
             .map_err(|error| settings_error(&messages, error))?;
-        apply_setting_effect(self.setting, value, uuid, &self.boss_bars).await;
+        apply_setting_effect(self.setting, value, uuid, &self.state.boss_bars).await;
         sender.send_message(TextComponent::text(&messages.format(
             "settings.updated",
             &[("setting", &self.setting.id()), ("value", &value.as_str())],

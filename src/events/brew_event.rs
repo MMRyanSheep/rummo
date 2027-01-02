@@ -1,24 +1,25 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use pumpkin_plugin_api::block_entity::BlockEntityType;
 use pumpkin_plugin_api::events::{BrewEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::alchemy::INGREDIENT_SLOT;
-use crate::skills::alchemy::config::AlchemyConfig;
 use crate::skills::alchemy::recipes::{self, PotionContainer};
 use crate::skills::alchemy::stand_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
+use crate::state::PluginState;
 use crate::vanilla_key;
 
 const BOTTLE_SLOTS: Range<u32> = 0..3;
 
-pub(crate) fn register(context: &Context, config: AlchemyConfig) {
-    context.register_event_handler(BrewComplete { config }, EventPriority::Normal, false);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(BrewComplete { state }, EventPriority::Normal, false);
 }
 
 struct BrewComplete {
-    config: AlchemyConfig,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<BrewEvent> for BrewComplete {
@@ -80,7 +81,7 @@ impl EventHandler<BrewEvent> for BrewComplete {
                 if let Some(stage) = recipes::brew_stage(potion_container, potion, ingredient_name)
                 {
                     brewed_bottles += 1;
-                    total_exp = total_exp.saturating_add(self.config.xp_for_stage(stage));
+                    total_exp = total_exp.saturating_add(self.state.alchemy.xp_for_stage(stage));
                 }
             }
 

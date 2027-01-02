@@ -8,49 +8,38 @@ use crate::skills::alchemy::{
     self, INGREDIENT_SLOT, brewing_stand_container, can_accept_ingredient, fuel_slot_absorbs,
     stand_tracker,
 };
-use crate::skills::forging::ForgingSessions;
 use crate::skills::forging::window::{
     ClickAction as ForgingClickAction, SessionClickState as ForgingClickState,
     classify_click as classify_forging_click,
 };
-use crate::skills::salvage::SalvageSessions;
 use crate::skills::salvage::window::{
     ClickAction as SalvageClickAction, SessionClickState as SalvageClickState,
     classify_click as classify_salvage_click,
 };
 use crate::skills::skill_manager::player_uuid;
 use crate::skills::smelting::{self, FUEL_SLOT, INPUT_SLOT, furnace_tracker};
+use crate::state::PluginState;
 use crate::vanilla_key;
 
 const PLAYER_INVENTORY_START_SLOT: i16 = 5;
 const OFFHAND_SWAP_BUTTON: i32 = 40;
 
-pub(crate) fn register(
-    context: &Context,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
-) {
-    context.register_event_handler(
-        MenuInventoryClick {
-            forging_sessions,
-            salvage_sessions,
-        },
-        EventPriority::Normal,
-        true,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(MenuInventoryClick { state }, EventPriority::Normal, true);
     context.register_event_handler(BrewingInventoryClick, EventPriority::Normal, false);
     context.register_event_handler(FurnaceInventoryClick, EventPriority::Normal, false);
 }
 
 struct MenuInventoryClick {
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_sessions: Arc<SalvageSessions>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
     async fn handle(&self, server: Server, event: EventRef<'_, InventoryClickEvent>) {
-        let has_forging = self.forging_sessions.has_active();
-        let has_salvage = self.salvage_sessions.has_active();
+        let forging_sessions = &self.state.forging_sessions;
+        let salvage_sessions = &self.state.salvage_sessions;
+        let has_forging = forging_sessions.has_active();
+        let has_salvage = salvage_sessions.has_active();
         if !has_forging && !has_salvage {
             return;
         }
@@ -62,7 +51,7 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
         }
         let uuid = player_uuid(&data.player);
         if has_forging {
-            match self.forging_sessions.click_state(uuid) {
+            match forging_sessions.click_state(uuid) {
                 ForgingClickState::None => {}
                 ForgingClickState::Busy => {
                     data.cancelled = true;
@@ -75,15 +64,14 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                     match classify_forging_click(data.raw_slot, data.click_type) {
                         ForgingClickAction::Allow => {}
                         ForgingClickAction::AllowAndRefresh => {
-                            self.forging_sessions.schedule_refresh(uuid);
+                            forging_sessions.schedule_refresh(uuid);
                         }
                         ForgingClickAction::ShiftFromPlayer => {
                             let Some(clicked) = data.clicked_item.as_ref() else {
                                 return;
                             };
                             let key = clicked.get_registry_key().await;
-                            if self.forging_sessions.click_state(uuid)
-                                != ForgingClickState::Interactive
+                            if forging_sessions.click_state(uuid) != ForgingClickState::Interactive
                             {
                                 data.cancelled = true;
                             } else {
@@ -98,17 +86,17 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                                             | "green_stained_glass_pane"
                                             | "red_stained_glass_pane"
                                     )
-                                ) || !self.forging_sessions.has_empty_input_slot(uuid)
+                                ) || !forging_sessions.has_empty_input_slot(uuid)
                                 {
                                     data.cancelled = true;
                                 } else {
-                                    self.forging_sessions.schedule_refresh(uuid);
+                                    forging_sessions.schedule_refresh(uuid);
                                 }
                             }
                         }
                         ForgingClickAction::TriggerForge => {
                             data.cancelled = true;
-                            self.forging_sessions
+                            forging_sessions
                                 .trigger_forge(&server, &data.player, uuid)
                                 .await;
                         }
@@ -120,10 +108,10 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                                 None => true,
                             };
                             if empty_cursor
-                                && self.forging_sessions.click_state(uuid)
+                                && forging_sessions.click_state(uuid)
                                     == ForgingClickState::Interactive
                             {
-                                self.forging_sessions.schedule_refresh(uuid);
+                                forging_sessions.schedule_refresh(uuid);
                             } else {
                                 data.cancelled = true;
                             }
@@ -140,7 +128,7 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
             }
         }
         if has_salvage {
-            match self.salvage_sessions.click_state(uuid) {
+            match salvage_sessions.click_state(uuid) {
                 SalvageClickState::None => {}
                 SalvageClickState::Busy => {
                     data.cancelled = true;
@@ -152,15 +140,14 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                     match classify_salvage_click(data.raw_slot, data.click_type) {
                         SalvageClickAction::Allow => {}
                         SalvageClickAction::AllowAndRefresh => {
-                            self.salvage_sessions.schedule_refresh(uuid);
+                            salvage_sessions.schedule_refresh(uuid);
                         }
                         SalvageClickAction::ShiftFromPlayer => {
                             let Some(clicked) = data.clicked_item.as_ref() else {
                                 return;
                             };
                             let key = clicked.get_registry_key().await;
-                            if self.salvage_sessions.click_state(uuid)
-                                != SalvageClickState::Interactive
+                            if salvage_sessions.click_state(uuid) != SalvageClickState::Interactive
                             {
                                 data.cancelled = true;
                             } else {
@@ -175,17 +162,17 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                                             | "green_stained_glass_pane"
                                             | "red_stained_glass_pane"
                                     )
-                                ) || !self.salvage_sessions.has_empty_input_slot(uuid)
+                                ) || !salvage_sessions.has_empty_input_slot(uuid)
                                 {
                                     data.cancelled = true;
                                 } else {
-                                    self.salvage_sessions.schedule_refresh(uuid);
+                                    salvage_sessions.schedule_refresh(uuid);
                                 }
                             }
                         }
                         SalvageClickAction::TriggerSalvage => {
                             data.cancelled = true;
-                            self.salvage_sessions
+                            salvage_sessions
                                 .trigger_salvage(&server, &data.player, uuid)
                                 .await;
                         }
@@ -197,10 +184,10 @@ impl EventHandler<InventoryClickEvent> for MenuInventoryClick {
                                 None => true,
                             };
                             if empty_cursor
-                                && self.salvage_sessions.click_state(uuid)
+                                && salvage_sessions.click_state(uuid)
                                     == SalvageClickState::Interactive
                             {
-                                self.salvage_sessions.schedule_refresh(uuid);
+                                salvage_sessions.schedule_refresh(uuid);
                             } else {
                                 data.cancelled = true;
                             }

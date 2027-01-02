@@ -1,19 +1,22 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::events::{
     EntityDamageByEntityEvent, EventHandler, EventPriority, EventRef,
 };
 use pumpkin_plugin_api::{Context, Server};
 
 use super::player_index;
-use crate::skills::combat::{
-    self, AttackCause, CombatConfig, Defender, MeleeHit, MeleeSkill, RangedHit,
-};
+use crate::skills::combat::{self, AttackCause, Defender, MeleeHit, MeleeSkill, RangedHit};
 use crate::skills::{archery, axes, crossbows, maces, spears, swords, taming, tridents, unarmed};
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: CombatConfig) {
-    context.register_event_handler(EntityDamageByEntity(config), EventPriority::Normal, true);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(EntityDamageByEntity { state }, EventPriority::Normal, true);
 }
 
-struct EntityDamageByEntity(CombatConfig);
+struct EntityDamageByEntity {
+    state: Arc<PluginState>,
+}
 
 // FIXME(pumpkin-upstream): Upstream Pumpkin exposes `EntityDamageByEntityEvent::cause` as a
 // `Debug`-formatted `DamageType { ... }` string instead of a typed `DamageType` enum, so we
@@ -64,7 +67,7 @@ impl EventHandler<EntityDamageByEntityEvent> for EntityDamageByEntity {
         if cause.is_melee_attack()
             && defender.is_player()
             && swords::counter::try_counter(
-                &self.0.swords.counter,
+                &self.state.combat.swords.counter,
                 &server,
                 &data.target_world,
                 &mut defender,
@@ -82,7 +85,7 @@ impl EventHandler<EntityDamageByEntityEvent> for EntityDamageByEntity {
 
         match cause {
             AttackCause::Mob => {
-                taming::on_mob_attack(&server, &data, &mut defender, &self.0.taming);
+                taming::on_mob_attack(&server, &data, &mut defender, &self.state.combat.taming);
             }
 
             AttackCause::Arrow | AttackCause::Trident => {
@@ -105,9 +108,12 @@ impl EventHandler<EntityDamageByEntityEvent> for EntityDamageByEntity {
                     damage: data.damage,
                 };
                 if cause == AttackCause::Trident {
-                    tridents::award_thrown_exp(&hit, &self.0.tridents.experience);
-                } else if !crossbows::try_award_arrow_exp(&hit, &self.0.crossbows.experience) {
-                    archery::award_arrow_exp(&hit, &self.0.archery.experience);
+                    tridents::award_thrown_exp(&hit, &self.state.combat.tridents.experience);
+                } else if !crossbows::try_award_arrow_exp(
+                    &hit,
+                    &self.state.combat.crossbows.experience,
+                ) {
+                    archery::award_arrow_exp(&hit, &self.state.combat.archery.experience);
                 }
             }
 
@@ -140,10 +146,14 @@ impl EventHandler<EntityDamageByEntityEvent> for EntityDamageByEntity {
                 let final_damage = match melee_skill {
                     MeleeSkill::Axes => axes::try_melee_hit(&hit).await,
                     MeleeSkill::Unarmed => unarmed::try_melee_hit(&hit).await,
-                    MeleeSkill::Swords => swords::try_melee_hit(&hit, &self.0.swords),
-                    MeleeSkill::Maces => maces::try_melee_hit(&hit, &self.0.maces).await,
-                    MeleeSkill::Spears => spears::try_melee_hit(&hit, &self.0.spears).await,
-                    MeleeSkill::Tridents => tridents::try_melee_hit(&hit, &self.0.tridents),
+                    MeleeSkill::Swords => swords::try_melee_hit(&hit, &self.state.combat.swords),
+                    MeleeSkill::Maces => maces::try_melee_hit(&hit, &self.state.combat.maces).await,
+                    MeleeSkill::Spears => {
+                        spears::try_melee_hit(&hit, &self.state.combat.spears).await
+                    }
+                    MeleeSkill::Tridents => {
+                        tridents::try_melee_hit(&hit, &self.state.combat.tridents)
+                    }
                 };
 
                 if final_damage != data.damage {

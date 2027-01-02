@@ -1,15 +1,17 @@
+use std::sync::Arc;
+
 use pumpkin_plugin_api::events::{EntityTameEvent, EventHandler, EventPriority, EventRef};
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::skills::skill_manager::{SkillManager, SkillType};
-use crate::skills::taming::config::TamingConfig;
+use crate::state::PluginState;
 
-pub(crate) fn register(context: &Context, config: TamingConfig) {
-    context.register_event_handler(EntityTame { config }, EventPriority::Normal, false);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(EntityTame { state }, EventPriority::Normal, false);
 }
 
 struct EntityTame {
-    config: TamingConfig,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<EntityTameEvent> for EntityTame {
@@ -25,7 +27,7 @@ impl EventHandler<EntityTameEvent> for EntityTame {
             .get_world()
             .get_entity_by_id(data.entity_id)
             .map(|entity| entity.get_type());
-        let experience = self.config.tame_xp_for_entity(entity_type);
+        let experience = self.state.combat.taming.tame_xp_for_entity(entity_type);
         if experience == 0 {
             return;
         }

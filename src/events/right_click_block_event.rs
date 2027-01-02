@@ -10,10 +10,9 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
-use crate::skills::forging::{ChestWindowTemplate, ForgingSessions};
-use crate::skills::herbalism::{self, config::HerbalismConfig};
-use crate::skills::salvage::{SalvageSessions, SalvageWindowTemplate};
+use crate::skills::herbalism;
 use crate::skills::skill_manager::player_uuid;
+use crate::state::PluginState;
 use crate::vanilla_key;
 
 // Played by name: Pumpkin's host traps on every `play_sound` enum value.
@@ -22,33 +21,12 @@ const CRACK_SOUND: &str = "minecraft:block.sniffer_egg.crack";
 const CRACK_VOLUME: f32 = 1.0;
 const CRACK_PITCH: f32 = 1.0;
 
-pub(crate) fn register(
-    context: &Context,
-    forging_window: Arc<ChestWindowTemplate>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_window: Arc<SalvageWindowTemplate>,
-    salvage_sessions: Arc<SalvageSessions>,
-    herbalism_config: Arc<HerbalismConfig>,
-) {
-    context.register_event_handler(
-        RightClickBlock {
-            forging_window,
-            forging_sessions,
-            salvage_window,
-            salvage_sessions,
-            herbalism_config,
-        },
-        EventPriority::Normal,
-        true,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(RightClickBlock { state }, EventPriority::Normal, true);
 }
 
 struct RightClickBlock {
-    forging_window: Arc<ChestWindowTemplate>,
-    forging_sessions: Arc<ForgingSessions>,
-    salvage_window: Arc<SalvageWindowTemplate>,
-    salvage_sessions: Arc<SalvageSessions>,
-    herbalism_config: Arc<HerbalismConfig>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
@@ -60,8 +38,9 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             return;
         }
         if vanilla_key(&data.block) == Some("iron_block") {
-            self.forging_window
-                .open(&server, &data.player, &self.forging_sessions)
+            self.state
+                .forging_window
+                .open(&server, &data.player, &self.state.forging_sessions)
                 .await;
             data.cancelled = true;
             if let Err(error) = event.set(data) {
@@ -70,8 +49,9 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             return;
         }
         if vanilla_key(&data.block) == Some("gold_block") {
-            self.salvage_window
-                .open(&server, &data.player, &self.salvage_sessions)
+            self.state
+                .salvage_window
+                .open(&server, &data.player, &self.state.salvage_sessions)
                 .await;
             data.cancelled = true;
             if let Err(error) = event.set(data) {
@@ -88,7 +68,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             data.hand,
             position,
             &data.block,
-            &self.herbalism_config.green_thumb,
+            &self.state.herbalism.green_thumb,
         )
         .await
         {
@@ -104,7 +84,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             data.hand,
             position,
             &data.block,
-            &self.herbalism_config.shroom_thumb,
+            &self.state.herbalism.shroom_thumb,
         )
         .await
         {

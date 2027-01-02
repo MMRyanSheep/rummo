@@ -5,21 +5,15 @@ use pumpkin_plugin_api::{Block, Context, Server};
 
 use super::block_drop_item_event::{is_container_item, multiply_stacks};
 use crate::skills::block_experience::BlockExperienceConfig;
-use crate::skills::herbalism::{self, config::HerbalismConfig};
+use crate::skills::herbalism;
 use crate::skills::mining::drop_multiplier_service::DropMultiplier;
 use crate::skills::skill_manager::{SkillManager, SkillType};
+use crate::state::PluginState;
 
-pub(crate) fn register(
-    context: &Context,
-    experience: Arc<BlockExperienceConfig>,
-    herbalism_config: Arc<HerbalismConfig>,
-) {
-    let harvest_exp = build_harvest_table(&experience);
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    let harvest_exp = build_harvest_table(&state.block_experience);
     context.register_event_handler(
-        PlayerHarvestBlock {
-            harvest_exp,
-            herbalism_config,
-        },
+        PlayerHarvestBlock { harvest_exp, state },
         EventPriority::Normal,
         true,
     );
@@ -54,7 +48,7 @@ fn build_harvest_table(experience: &BlockExperienceConfig) -> Box<[u32]> {
 
 struct PlayerHarvestBlock {
     harvest_exp: Box<[u32]>,
-    herbalism_config: Arc<HerbalismConfig>,
+    state: Arc<PluginState>,
 }
 
 impl EventHandler<PlayerHarvestBlockEvent> for PlayerHarvestBlock {
@@ -91,19 +85,17 @@ impl EventHandler<PlayerHarvestBlockEvent> for PlayerHarvestBlock {
                 return;
             }
         }
-        let multiplier = match herbalism::double_drops::roll(
-            &self.herbalism_config.double_drops,
-            &data.player,
-        ) {
-            Ok(multiplier) => multiplier,
-            Err(error) => {
-                tracing::error!(
-                    %error,
-                    "Failed to calculate herbalism harvest drop multiplier"
-                );
-                return;
-            }
-        };
+        let multiplier =
+            match herbalism::double_drops::roll(&self.state.herbalism.double_drops, &data.player) {
+                Ok(multiplier) => multiplier,
+                Err(error) => {
+                    tracing::error!(
+                        %error,
+                        "Failed to calculate herbalism harvest drop multiplier"
+                    );
+                    return;
+                }
+            };
         if multiplier == DropMultiplier::Normal {
             return;
         }

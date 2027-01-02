@@ -11,34 +11,23 @@ use crate::abilities::woodcutting::tree_feller;
 use crate::enchantments::auto_smelt;
 use crate::i18n;
 use crate::skills::axes::is_axe;
-use crate::skills::excavation::{self, treasures::ExcavationTreasureIndex};
-use crate::skills::herbalism::{self, config::HerbalismConfig};
+use crate::skills::excavation;
+use crate::skills::herbalism;
 use crate::skills::mining::{
     self,
     drop_multiplier_service::{self, DropMultiplier},
 };
 use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
+use crate::state::PluginState;
 use crate::vanilla_key;
 
-pub(crate) fn register(
-    context: &Context,
-    herbalism_config: Arc<HerbalismConfig>,
-    excavation_treasures: Arc<ExcavationTreasureIndex>,
-) {
-    context.register_event_handler(
-        BlockDropItems {
-            herbalism_config,
-            excavation_treasures,
-        },
-        EventPriority::Highest,
-        true,
-    );
+pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
+    context.register_event_handler(BlockDropItems { state }, EventPriority::Highest, true);
 }
 
 struct BlockDropItems {
-    herbalism_config: Arc<HerbalismConfig>,
-    excavation_treasures: Arc<ExcavationTreasureIndex>,
+    state: Arc<PluginState>,
 }
 
 // FIXME(pumpkin-upstream): Upstream Pumpkin's `BlockDropItemEvent` is not fully
@@ -133,7 +122,11 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         // FIXME(pumpkin-upstream): Excavation Archaeology / Treasure Hunt drops rely on
         // `BlockDropItemEvent`, which is unfinished upstream, so treasures do not drop
         // in-game yet.
-        if self.excavation_treasures.is_excavation_state_id(state_id) {
+        if self
+            .state
+            .excavation_treasures
+            .is_excavation_state_id(state_id)
+        {
             if placed_block_tracker::take_recent_placement(&data.target_world, data.block_pos) {
                 return;
             }
@@ -158,9 +151,11 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             };
             let giga_drill_breaker =
                 active_ability_manager::is_active(player_id, AbilityId::GigaDrillBreaker);
-            let rolled =
-                self.excavation_treasures
-                    .roll_for_state_id(state_id, level, giga_drill_breaker);
+            let rolled = self.state.excavation_treasures.roll_for_state_id(
+                state_id,
+                level,
+                giga_drill_breaker,
+            );
             if rolled.is_empty() {
                 return;
             }
@@ -223,7 +218,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         if can_multiply_herbalism {
             let green_terra = active_ability_manager::is_active(player_id, AbilityId::GreenTerra);
             let multiplier = herbalism::double_drops::roll_with_level(
-                &self.herbalism_config.double_drops,
+                &self.state.herbalism.double_drops,
                 level,
                 green_terra,
             );
@@ -239,7 +234,7 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
         let mut replant_after_drops = None;
         let mut replant_from_inventory = None;
         if let Some(entry) = replant
-            && herbalism::green_thumb::roll_crop(&self.herbalism_config.green_thumb, level)
+            && herbalism::green_thumb::roll_crop(&self.state.herbalism.green_thumb, level)
         {
             let seed_item = entry.crop.seed_item();
             if herbalism::green_thumb::consume_seed_from_drops(&mut data.items, seed_item).await {
