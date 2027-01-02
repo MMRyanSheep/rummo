@@ -31,7 +31,7 @@ struct RightClickBlock {
 
 impl EventHandler<PlayerInteractEvent> for RightClickBlock {
     async fn handle(&self, server: Server, event: EventRef<'_, PlayerInteractEvent>) {
-        let Ok(mut data) = event.get() else {
+        let Ok(data) = event.get() else {
             return;
         };
         if data.cancelled || data.action != InteractAction::RightClickBlock {
@@ -42,10 +42,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
                 .forging_window
                 .open(&server, &data.player, &self.state.forging_sessions)
                 .await;
-            data.cancelled = true;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to cancel iron block interaction");
-            }
+            cancel_block_interaction(&event, data, "iron");
             return;
         }
         if vanilla_key(&data.block) == Some("gold_block") {
@@ -53,10 +50,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
                 .salvage_window
                 .open(&server, &data.player, &self.state.salvage_sessions)
                 .await;
-            data.cancelled = true;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to cancel gold block interaction");
-            }
+            cancel_block_interaction(&event, data, "gold");
             return;
         }
         let Some(position) = data.clicked_pos else {
@@ -72,10 +66,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
         )
         .await
         {
-            data.cancelled = true;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to cancel Green Thumb block interaction");
-            }
+            cancel_block_interaction(&event, data, "Green Thumb");
             return;
         }
         if herbalism::shroom_thumb::try_convert_mycelium(
@@ -88,10 +79,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
         )
         .await
         {
-            data.cancelled = true;
-            if let Err(error) = event.set(data) {
-                tracing::error!(%error, "Failed to cancel Shroom Thumb block interaction");
-            }
+            cancel_block_interaction(&event, data, "Shroom Thumb");
             return;
         }
         let Some(cracked) = block_cracker::cracked_variant(&data.block) else {
@@ -133,5 +121,16 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             CRACK_VOLUME,
             CRACK_PITCH,
         );
+    }
+}
+
+fn cancel_block_interaction(
+    event: &EventRef<'_, PlayerInteractEvent>,
+    mut data: PlayerInteractEvent,
+    context: &str,
+) {
+    data.cancelled = true;
+    if let Err(error) = event.set(data) {
+        tracing::error!(%error, "Failed to cancel {context} block interaction");
     }
 }
