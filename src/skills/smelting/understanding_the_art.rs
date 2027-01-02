@@ -14,8 +14,8 @@ pub(crate) fn exp_multiplier(config: &UnderstandingTheArtConfig, level: u32) -> 
 }
 
 /// Scales positive vanilla furnace XP by the player's Understanding the Art multiplier.
-pub(crate) fn boosted_exp(config: &UnderstandingTheArtConfig, level: u32, base_exp: i32) -> i32 {
-    if base_exp <= 0 {
+pub(crate) fn boosted_exp(config: &UnderstandingTheArtConfig, level: u32, base_exp: f32) -> f32 {
+    if !base_exp.is_finite() || base_exp <= 0.0 {
         return base_exp;
     }
     let multiplier = exp_multiplier(config, level);
@@ -23,12 +23,19 @@ pub(crate) fn boosted_exp(config: &UnderstandingTheArtConfig, level: u32, base_e
         return base_exp;
     }
     let base = f64::from(base_exp);
-    (base * multiplier).round().clamp(base, f64::from(i32::MAX)) as i32
+    (base * multiplier).clamp(base, f64::from(f32::MAX)) as f32
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_approx(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "expected {expected}, got {actual}"
+        );
+    }
 
     #[test]
     fn scales_multiplier_linearly_and_caps_at_max_level() {
@@ -39,10 +46,10 @@ mod tests {
         assert!((exp_multiplier(&config, 100) - 4.0).abs() < 1e-9);
         assert!((exp_multiplier(&config, 200) - 4.0).abs() < 1e-9);
 
-        assert_eq!(boosted_exp(&config, 1, 10), 10);
-        assert_eq!(boosted_exp(&config, 50, 10), 25);
-        assert_eq!(boosted_exp(&config, 100, 10), 40);
-        assert_eq!(boosted_exp(&config, 100, 1), 4);
+        assert_approx(boosted_exp(&config, 1, 10.0), 10.3);
+        assert_approx(boosted_exp(&config, 50, 10.0), 25.0);
+        assert_approx(boosted_exp(&config, 100, 10.0), 40.0);
+        assert_approx(boosted_exp(&config, 100, 0.7), 2.8);
     }
 
     #[test]
@@ -54,12 +61,14 @@ mod tests {
             max_multiplier: 4.0,
         };
         assert_eq!(exp_multiplier(&gated, 9), 1.0);
-        assert_eq!(boosted_exp(&gated, 9, 20), 20);
+        assert_approx(boosted_exp(&gated, 9, 20.0), 20.0);
         assert!((exp_multiplier(&gated, 10) - 1.3).abs() < 1e-9);
-        assert_eq!(boosted_exp(&gated, 10, 20), 26);
+        assert_approx(boosted_exp(&gated, 10, 20.0), 26.0);
 
-        assert_eq!(boosted_exp(&gated, 100, 0), 0);
-        assert_eq!(boosted_exp(&gated, 100, -5), -5);
-        assert_eq!(boosted_exp(&gated, 100, i32::MAX), i32::MAX);
+        assert_eq!(boosted_exp(&gated, 100, 0.0), 0.0);
+        assert_eq!(boosted_exp(&gated, 100, -5.0), -5.0);
+        assert!(boosted_exp(&gated, 100, f32::NAN).is_nan());
+        assert_eq!(boosted_exp(&gated, 100, f32::INFINITY), f32::INFINITY);
+        assert_eq!(boosted_exp(&gated, 100, f32::MAX), f32::MAX);
     }
 }

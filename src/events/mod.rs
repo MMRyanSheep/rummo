@@ -14,7 +14,6 @@ mod inventory_click_event;
 mod inventory_close_event;
 mod inventory_drag_event;
 mod inventory_open_event;
-mod player_exp_change_event;
 mod player_harvest_block_event;
 pub(crate) mod player_index;
 mod player_join_event;
@@ -54,8 +53,10 @@ pub(crate) fn register_all(context: &Context, state: &Arc<PluginState>) {
     brewing_start_event::register(context, Arc::clone(state));
     furnace_burn_event::register(context, Arc::clone(state));
     furnace_smelt_event::register(context, Arc::clone(state));
-    furnace_extract_event::register(context);
-    player_exp_change_event::register(context, Arc::clone(state));
+    // FIXME(pumpkin-upstream): Upstream `FurnaceExtractEvent` currently passes
+    // `exp_gained = 0.0` and ignores `event.set()`, so Understanding the Art
+    // does not take effect in-game yet.
+    furnace_extract_event::register(context, Arc::clone(state));
 }
 
 #[cfg(test)]

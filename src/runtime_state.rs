@@ -59,10 +59,7 @@ const TRACKERS: &[TrackerLifecycle] = &[
     },
     TrackerLifecycle {
         schedule_cleanup: Some(furnace_tracker::schedule_cleanup),
-        on_player_leave: Some(|_, _, uuid| {
-            furnace_tracker::clear_open_uuid(uuid);
-            furnace_tracker::clear_pending_extract_uuid(uuid);
-        }),
+        on_player_leave: Some(|_, _, uuid| furnace_tracker::clear_open_uuid(uuid)),
         on_unload: furnace_tracker::clear,
     },
     TrackerLifecycle {

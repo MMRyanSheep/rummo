@@ -159,7 +159,7 @@ mod tests {
             let xp = understanding_the_art::boosted_exp(
                 &config.understanding_the_art,
                 smelting_lv,
-                ((i % 50) + 1) as i32,
+                ((i % 50) + 1) as f32,
             );
             acc = acc.wrapping_add(u64::from(burn) + u64::from(bonus) + xp as u64);
         }
