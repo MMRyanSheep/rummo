@@ -38,13 +38,17 @@ jobs:
           head_sha=$(git rev-parse HEAD)
           prev_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           changes=""
+          commits_file=$(mktemp)
+          trap 'rm -f "$commits_file"' EXIT
 
           if [ -n "$prev_tag" ]; then
             if compare_json=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${prev_tag}...${head_sha}?per_page=1" 2>/dev/null); then
               total_commits=$(printf '%s' "$compare_json" | jq -r '.total_commits // 0')
               if [ "$total_commits" -gt 0 ] && [ "$total_commits" -le 250 ]; then
-                changes=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/compare/${prev_tag}...${head_sha}?per_page=100" \
-                  --jq '.commits[] | select((.parents | length) <= 1) | "* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url')
+                gh api --paginate "repos/${GITHUB_REPOSITORY}/compare/${prev_tag}...${head_sha}?per_page=100" \
+                  --jq '.commits[] | select((.parents | length) <= 1) | {line: ("* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url), login: (.author.login // ""), type: (.author.type // ""), url: .html_url}' \
+                  | jq -c . > "$commits_file"
+                changes=$(jq -r '.line' "$commits_file")
               elif [ "$total_commits" -gt 250 ]; then
                 changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "${prev_tag}..${head_sha}")
               fi
@@ -52,18 +56,102 @@ jobs:
               changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "${prev_tag}..${head_sha}")
             fi
           else
-            if api_changes=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits?sha=${head_sha}&per_page=100" \
-              --jq '.[] | select((.parents | length) <= 1) | "* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url' 2>/dev/null); then
-              changes=$(printf '%s\n' "$api_changes" | tac)
+            if gh api --paginate "repos/${GITHUB_REPOSITORY}/commits?sha=${head_sha}&per_page=100" \
+              --jq '.[] | select((.parents | length) <= 1) | {line: ("* " + (.commit.message | split("\n")[0] | rtrimstr("\r")) + " by " + (if .author.login then "@" + .author.login else .commit.author.name end) + " in " + .html_url), login: (.author.login // ""), type: (.author.type // ""), url: .html_url}' 2>/dev/null \
+              | jq -c . | tac > "$commits_file"; then
+              changes=$(jq -r '.line' "$commits_file")
             else
+              : > "$commits_file"
               changes=$(git log --no-merges --reverse --pretty=format:"* %s by %an in https://github.com/${GITHUB_REPOSITORY}/commit/%H" "$head_sha")
             fi
           fi
+
+          new_contributors=""
+          seen_logins=$'\n'
+
+          notes_args=(-X POST -f "tag_name=${GITHUB_REF_NAME}" -f "target_commitish=${head_sha}")
+          if [ -n "$prev_tag" ]; then
+            notes_args+=(-f "previous_tag_name=${prev_tag}")
+          fi
+          if notes_body=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${notes_args[@]}" --jq '.body // ""' 2>/dev/null); then
+            pr_contributors=$(printf '%s\n' "$notes_body" | tr -d '\r' | awk '
+              /^## New Contributors[[:space:]]*$/ { in_section = 1; next }
+              in_section && (/^## / || /^\*\*Full Changelog\*\*:/) { in_section = 0 }
+              in_section && /^[*-] / { print }
+            ')
+            if [ -n "$pr_contributors" ]; then
+              while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                login=$(printf '%s\n' "$line" | sed -nE 's/^[*-] @([^[:space:]]+) .*/\1/p')
+                if [ -n "$login" ]; then
+                  login_lc=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')
+                  case "$seen_logins" in
+                    *$'\n'"${login_lc}"$'\n'*) continue ;;
+                  esac
+                  seen_logins="${seen_logins}${login_lc}"$'\n'
+                  if [ -n "$prev_tag" ]; then
+                    prev_count=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/commits" \
+                      -f "sha=${prev_tag}" \
+                      -f "author=${login}" \
+                      -f "per_page=1" \
+                      --jq 'length' 2>/dev/null || echo 0)
+                    if [ "$prev_count" != "0" ]; then
+                      continue
+                    fi
+                  fi
+                fi
+                if [ -n "$new_contributors" ]; then
+                  new_contributors="${new_contributors}"$'\n'"${line}"
+                else
+                  new_contributors="$line"
+                fi
+              done <<< "$pr_contributors"
+            fi
+          fi
+
+          while IFS=$'\t' read -r login url; do
+            [ -n "$login" ] || continue
+            login_lc=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')
+            case "$seen_logins" in
+              *$'\n'"${login_lc}"$'\n'*) continue ;;
+            esac
+            seen_logins="${seen_logins}${login_lc}"$'\n'
+
+            is_new=0
+            if [ -z "$prev_tag" ]; then
+              is_new=1
+            else
+              prev_count=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/commits" \
+                -f "sha=${prev_tag}" \
+                -f "author=${login}" \
+                -f "per_page=1" \
+                --jq 'length' 2>/dev/null || echo 1)
+              if [ "$prev_count" = "0" ]; then
+                is_new=1
+              fi
+            fi
+
+            if [ "$is_new" = "1" ]; then
+              entry="* @${login} made their first contribution in ${url}"
+              if [ -n "$new_contributors" ]; then
+                new_contributors="${new_contributors}"$'\n'"${entry}"
+              else
+                new_contributors="$entry"
+              fi
+            fi
+          done < <(jq -r 'select(.login != "" and .type != "Bot" and (.login | endswith("[bot]") | not)) | "\(.login)\t\(.url)"' "$commits_file")
 
           {
             if [ -n "$changes" ]; then
               printf "## What's Changed\n"
               printf '%s\n' "$changes"
+            fi
+            if [ -n "$new_contributors" ]; then
+              if [ -n "$changes" ]; then
+                printf '\n'
+              fi
+              printf "## New Contributors\n"
+              printf '%s\n' "$new_contributors"
             fi
             if [ -n "$prev_tag" ]; then
               printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
