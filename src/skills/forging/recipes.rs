@@ -2,18 +2,18 @@ use pumpkin_plugin_api::item_stack::EnchantmentValue;
 use pumpkin_plugin_api::{Enchantment, ItemStack};
 
 use crate::enchantments::auto_smelt as auto_smelt_enchant;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 pub(crate) const COAL_COST: u8 = 32;
 
 /// Returns whether `key` is an eligible target item for the v1 hidden Auto-Smelt recipe.
-pub(crate) fn is_auto_smelt_target_item(key: &str) -> bool {
-    vanilla_key(key) == Some("iron_pickaxe")
+pub(crate) fn is_auto_smelt_target_item<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("iron_pickaxe")
 }
 
 /// Returns whether `key` is the catalyst item for the v1 hidden Auto-Smelt recipe.
-pub(crate) fn is_auto_smelt_catalyst(key: &str) -> bool {
-    vanilla_key(key) == Some("coal")
+pub(crate) fn is_auto_smelt_catalyst<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("coal")
 }
 
 /// Returns whether the vanilla enchantment list contains Silk Touch.

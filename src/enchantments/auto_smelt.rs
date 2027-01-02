@@ -2,7 +2,7 @@ use pumpkin_plugin_api::ItemStack;
 use pumpkin_plugin_api::enchantment::AttributeModifierSlot;
 
 use super::CustomEnchantmentSpec;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 pub(crate) const ID: &str = "rummo:auto_smelt";
 
@@ -32,8 +32,8 @@ pub(crate) async fn apply(stack: &ItemStack) {
 }
 
 /// Maps smeltable ore drop items to their 1:1 smelted output registry key.
-pub(crate) fn smelted_ore_drop(key: &str) -> Option<&'static str> {
-    match vanilla_key(key)? {
+pub(crate) fn smelted_ore_drop<'a>(key: impl Into<RegistryKey<'a>>) -> Option<&'static str> {
+    match key.into().vanilla()? {
         "raw_iron" => Some("minecraft:iron_ingot"),
         "raw_gold" => Some("minecraft:gold_ingot"),
         "raw_copper" => Some("minecraft:copper_ingot"),

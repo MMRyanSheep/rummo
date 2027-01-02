@@ -16,7 +16,7 @@ use super::swords::{self, config::SwordsConfig};
 use super::taming::config::TamingConfig;
 use super::tridents::{self, config::TridentsConfig};
 use crate::events::player_index;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 /// Aggregated configuration for all combat-related skills.
 pub(crate) struct CombatConfig {
@@ -302,14 +302,21 @@ fn resolve_attack_skill(
         return maces::is_mace(key).then_some(MeleeSkill::Maces);
     }
     // Custom items yield `None` here and train nothing.
-    match vanilla_key(key) {
-        Some("air") => Some(MeleeSkill::Unarmed),
-        Some(id) if axes::is_axe(id) => Some(MeleeSkill::Axes),
-        Some(id) if swords::is_sword(id) => Some(MeleeSkill::Swords),
-        Some(id) if maces::is_mace(id) => Some(MeleeSkill::Maces),
-        Some(id) if spears::is_spear(id) => Some(MeleeSkill::Spears),
-        Some(id) if tridents::is_trident(id) => Some(MeleeSkill::Tridents),
-        _ => None,
+    let key = RegistryKey::new(key);
+    if key.is_air() {
+        Some(MeleeSkill::Unarmed)
+    } else if axes::is_axe(key) {
+        Some(MeleeSkill::Axes)
+    } else if swords::is_sword(key) {
+        Some(MeleeSkill::Swords)
+    } else if maces::is_mace(key) {
+        Some(MeleeSkill::Maces)
+    } else if spears::is_spear(key) {
+        Some(MeleeSkill::Spears)
+    } else if tridents::is_trident(key) {
+        Some(MeleeSkill::Tridents)
+    } else {
+        None
     }
 }
 

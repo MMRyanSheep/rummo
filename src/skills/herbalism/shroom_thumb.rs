@@ -7,8 +7,8 @@ use pumpkin_plugin_api::{Player, Server};
 
 use super::config::ShroomThumbConfig;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
-use crate::vanilla_key;
 
 const MYCELIUM_BLOCK: &str = "minecraft:mycelium";
 const PLACE_SOUND: &str = "minecraft:block.grass.place";
@@ -16,9 +16,9 @@ const SOUND_VOLUME: f32 = 1.0;
 const SOUND_PITCH: f32 = 1.0;
 
 /// Reports whether `block` can be turned into Mycelium by Shroom Thumb.
-pub(crate) fn is_convertible_block(block: &str) -> bool {
+pub(crate) fn is_convertible_block<'a>(block: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(block),
+        block.into().vanilla(),
         Some("dirt" | "grass_block" | "coarse_dirt" | "rooted_dirt")
     )
 }
@@ -35,10 +35,10 @@ pub(crate) fn chance(config: &ShroomThumbConfig, level: u32) -> f64 {
 const MAX_PAIR_ATTEMPTS: usize = 2;
 
 /// Returns `(held_id, complementary_id)` if `item_key` is a red or brown mushroom.
-fn mushroom_pair(
-    item_key: &str,
+fn mushroom_pair<'a>(
+    item_key: impl Into<RegistryKey<'a>>,
 ) -> Option<(super::VanillaItemId<'static>, super::VanillaItemId<'static>)> {
-    match vanilla_key(item_key)? {
+    match item_key.into().vanilla()? {
         "red_mushroom" => Some((
             super::VanillaItemId::parse("red_mushroom")?,
             super::VanillaItemId::parse("brown_mushroom")?,

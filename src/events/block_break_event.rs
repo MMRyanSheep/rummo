@@ -9,6 +9,7 @@ use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::axes;
 use crate::skills::block_owner_tracker::{BREWING_STANDS, FURNACES};
 use crate::skills::excavation;
@@ -36,17 +37,17 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         if data.cancelled {
             return;
         }
-        let id = placed_block_tracker::block_id(&data.block);
-        if id == "brewing_stand" && BREWING_STANDS.has_owners() {
+        let block = RegistryKey::new(&data.block);
+        if block.vanilla() == Some("brewing_stand") && BREWING_STANDS.has_owners() {
             BREWING_STANDS.clear_owner(&data.target_world.get_id(), data.block_pos);
         }
-        if smelting::is_furnace_block_id(id) && FURNACES.has_owners() {
+        if smelting::is_furnace_block_id(block) && FURNACES.has_owners() {
             FURNACES.clear_owner(&data.target_world.get_id(), data.block_pos);
         }
         let Some(player) = data.player.as_ref() else {
             return;
         };
-        if let Some((skill, exp)) = self.state.block_experience.get(id) {
+        if let Some((skill, exp)) = self.state.block_experience.get(block) {
             match skill {
                 SkillType::Woodcutting => {
                     if let Some(hand) = player.get_item_in_hand(Hand::Right)
@@ -63,7 +64,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 SkillType::Mining => {
-                    let was_placed = mining::is_tracked_ore(id)
+                    let was_placed = mining::is_tracked_ore(block)
                         && if data.should_drop {
                             placed_block_tracker::is_recently_placed(
                                 &data.target_world,
@@ -89,13 +90,13 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                     }
                 }
                 SkillType::Herbalism => {
-                    let harvestable = if herbalism::minimum_harvest_age(id).is_some() {
+                    let harvestable = if herbalism::minimum_harvest_age(block).is_some() {
                         let state_id = data.target_world.get_block_state_id(data.block_pos);
                         match herbalism::is_mature_crop_state_id(state_id) {
                             Some(mature) => mature,
                             None => {
                                 let state = data.target_world.get_block_state(data.block_pos);
-                                herbalism::is_harvestable(id, &state.properties)
+                                herbalism::is_harvestable(block, &state.properties)
                             }
                         }
                     } else {
@@ -151,7 +152,10 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
             }
         }
         if data.should_drop
-            && herbalism::hylian_luck::matches_enabled_block(&self.state.herbalism.hylian_luck, id)
+            && herbalism::hylian_luck::matches_enabled_block(
+                &self.state.herbalism.hylian_luck,
+                block,
+            )
         {
             match SkillManager::get_level_by_uuid(player_uuid(player), SkillType::Herbalism) {
                 Ok(level) if level >= self.state.herbalism.hylian_luck.unlock_level => {
@@ -159,7 +163,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
                         && swords::is_sword(&hand.get_registry_key().await)
                         && let Some(drop_key) = herbalism::hylian_luck::roll_bonus_drop(
                             &self.state.herbalism.hylian_luck,
-                            id,
+                            block,
                             level,
                         )
                     {
@@ -185,7 +189,7 @@ impl EventHandler<BlockBreakEvent> for BlockBreak {
         // Feller currently only takes effect when drops are disabled (e.g., Creative mode).
         // When drops are enabled, fell the tree inside the corresponding drop event.
         if !data.should_drop
-            && let Some(kind) = tree_feller::wood_kind_from_block_id(id)
+            && let Some(kind) = tree_feller::wood_kind_from_block_id(block)
         {
             tree_feller::try_fell_tree(player, &data.target_world, kind, data.block_pos, |_| {})
                 .await;

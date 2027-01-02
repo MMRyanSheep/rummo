@@ -7,14 +7,14 @@ use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::world::BlockFlags;
-use pumpkin_plugin_api::{Block, ItemStack, Player, Result, Server, World};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result, Server, World};
 
 use super::config::GreenThumbConfig;
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
-use crate::vanilla_key;
 
 const MOSS_PLACE_SOUND: &str = "minecraft:block.moss.place";
 const GRASS_PLACE_SOUND: &str = "minecraft:block.grass.place";
@@ -132,8 +132,7 @@ impl ReplantTable {
 
         for &crop in REPLANT_CROPS {
             let block_id = crop.block_id();
-            let key = format!("minecraft:{block_id}");
-            let Some(block) = Block::from_name(&key) else {
+            let Some(block) = Block::of(block_id) else {
                 continue;
             };
             let states: Vec<(u16, Vec<(String, String)>)> = block
@@ -207,10 +206,10 @@ impl BlockConvertTable {
         let mut targets = vec![None; state_count];
 
         for &(source_id, target_id) in BLOCK_CONVERSIONS {
-            let Some(source) = Block::from_name(&format!("minecraft:{source_id}")) else {
+            let Some(source) = Block::of(source_id) else {
                 continue;
             };
-            let Some(target) = Block::from_name(&format!("minecraft:{target_id}")) else {
+            let Some(target) = Block::of(target_id) else {
                 continue;
             };
 
@@ -314,12 +313,15 @@ pub(crate) fn roll_crop(config: &GreenThumbConfig, level: u32) -> bool {
 }
 
 /// Attempts to consume 1 matching seed/crop item directly from `items`.
-pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_item: &str) -> bool {
-    let Some(expected) = vanilla_key(seed_item) else {
+pub(crate) async fn consume_seed_from_drops<'a>(
+    items: &mut Vec<ItemStack>,
+    seed_item: impl Into<RegistryKey<'a>>,
+) -> bool {
+    let Some(expected) = seed_item.into().vanilla() else {
         return false;
     };
     for (index, stack) in items.iter().enumerate() {
-        if vanilla_key(&stack.get_registry_key().await) == Some(expected) {
+        if RegistryKey::new(&stack.get_registry_key().await).vanilla() == Some(expected) {
             let count = stack.get_count().await;
             if count > 1 {
                 stack.set_count(count - 1).await;
@@ -399,24 +401,28 @@ fn has_valid_support(world: &World, pos: BlockPos, entry: ReplantEntry) -> bool 
     }
 }
 
-fn is_valid_support_block(crop: ReplantCrop, support_block_name: &str) -> bool {
+fn is_valid_support_block<'a>(
+    crop: ReplantCrop,
+    support_block_name: impl Into<RegistryKey<'a>>,
+) -> bool {
+    let support = support_block_name.into().vanilla();
     match crop {
         ReplantCrop::Wheat
         | ReplantCrop::Carrots
         | ReplantCrop::Potatoes
-        | ReplantCrop::Beetroots => vanilla_key(support_block_name) == Some("farmland"),
-        ReplantCrop::NetherWart => vanilla_key(support_block_name) == Some("soul_sand"),
+        | ReplantCrop::Beetroots => support == Some("farmland"),
+        ReplantCrop::NetherWart => support == Some("soul_sand"),
         ReplantCrop::Cocoa => matches!(
-            vanilla_key(support_block_name),
+            support,
             Some("jungle_log" | "stripped_jungle_log" | "jungle_wood" | "stripped_jungle_wood")
         ),
     }
 }
 
 /// Reports whether `block` can be converted by Green Thumb with wheat seeds.
-pub(crate) fn is_convertible_block(block: &str) -> bool {
+pub(crate) fn is_convertible_block<'a>(block: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(block),
+        block.into().vanilla(),
         Some("dirt" | "cobblestone" | "stone_bricks" | "cobblestone_wall" | "stone_brick_wall")
     )
 }
@@ -441,7 +447,7 @@ pub(crate) async fn try_convert_block(
     let Some(stack) = player.get_item_in_hand(hand) else {
         return false;
     };
-    if vanilla_key(&stack.get_registry_key().await) != Some("wheat_seeds") {
+    if RegistryKey::new(&stack.get_registry_key().await).vanilla() != Some("wheat_seeds") {
         return false;
     }
     if !super::same_online_session(server, player) {
@@ -489,7 +495,7 @@ pub(crate) async fn try_convert_block(
             f64::from(pos.y) + 0.5,
             f64::from(pos.z) + 0.5,
         );
-        let sound = if vanilla_key(block) == Some("dirt") {
+        let sound = if RegistryKey::new(block).vanilla() == Some("dirt") {
             GRASS_PLACE_SOUND
         } else {
             MOSS_PLACE_SOUND

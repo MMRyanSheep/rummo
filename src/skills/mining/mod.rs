@@ -5,8 +5,7 @@ use std::sync::OnceLock;
 
 use pumpkin_plugin_api::{Block, BlockTypeExt, Result as PluginResult};
 
-use crate::skills::placed_block_tracker;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 pub(crate) use effects::MiningEffects;
 
@@ -57,9 +56,8 @@ impl OreStateTable {
         let state_count = Block::total_state_count() as usize;
         let mut state_ids = Vec::new();
         for &ore in TRACKED_ORES {
-            let key = format!("minecraft:{ore}");
-            let block =
-                Block::of(&key).ok_or_else(|| format!("Missing vanilla block definition {key}"))?;
+            let block = Block::of(ore)
+                .ok_or_else(|| format!("Missing vanilla block definition minecraft:{ore}"))?;
             state_ids.extend(block.state_ids);
         }
         Ok(Self::from_state_ids(state_count, state_ids))
@@ -87,9 +85,9 @@ pub(crate) fn initialize() -> PluginResult<()> {
 }
 
 /// Returns whether `key` is a vanilla Minecraft pickaxe (rejecting custom namespaces).
-pub(crate) fn is_pickaxe(key: &str) -> bool {
+pub(crate) fn is_pickaxe<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_pickaxe"
                 | "stone_pickaxe"
@@ -104,29 +102,31 @@ pub(crate) fn is_pickaxe(key: &str) -> bool {
 
 /// Returns whether a block belongs to the tracked `# Ores` list.
 #[inline]
-pub(crate) fn is_tracked_ore(block: &str) -> bool {
+pub(crate) fn is_tracked_ore<'a>(block: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        placed_block_tracker::block_id(block),
-        "ancient_debris"
-            | "deepslate_diamond_ore"
-            | "diamond_ore"
-            | "deepslate_copper_ore"
-            | "deepslate_gold_ore"
-            | "deepslate_emerald_ore"
-            | "copper_ore"
-            | "deepslate_lapis_ore"
-            | "deepslate_iron_ore"
-            | "gold_ore"
-            | "nether_gold_ore"
-            | "emerald_ore"
-            | "iron_ore"
-            | "deepslate_redstone_ore"
-            | "lapis_ore"
-            | "deepslate_coal_ore"
-            | "redstone_ore"
-            | "coal_ore"
-            | "nether_quartz_ore"
-            | "gilded_blackstone"
+        block.into().vanilla(),
+        Some(
+            "ancient_debris"
+                | "deepslate_diamond_ore"
+                | "diamond_ore"
+                | "deepslate_copper_ore"
+                | "deepslate_gold_ore"
+                | "deepslate_emerald_ore"
+                | "copper_ore"
+                | "deepslate_lapis_ore"
+                | "deepslate_iron_ore"
+                | "gold_ore"
+                | "nether_gold_ore"
+                | "emerald_ore"
+                | "iron_ore"
+                | "deepslate_redstone_ore"
+                | "lapis_ore"
+                | "deepslate_coal_ore"
+                | "redstone_ore"
+                | "coal_ore"
+                | "nether_quartz_ore"
+                | "gilded_blackstone"
+        )
     )
 }
 
@@ -206,6 +206,7 @@ mod tests {
             "amethyst_block",
             "stone_bricks",
             "dirt",
+            "custom:diamond_ore",
         ] {
             assert!(!is_tracked_ore(non_ore), "{non_ore} should not be tracked");
         }

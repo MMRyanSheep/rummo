@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pumpkin_plugin_api::Block;
+use pumpkin_plugin_api::{Block, BlockTypeExt};
 
 use super::config::{ExcavationConfig, TreasureEntry};
 use crate::fast_hash::FxHashMap;
@@ -174,8 +174,7 @@ pub(crate) fn effective_chance(
 }
 
 fn states_for_vanilla_block(id: &str) -> Vec<u16> {
-    let key = format!("minecraft:{id}");
-    Block::from_name(&key)
+    Block::of(id)
         .map(|block| block.state_ids)
         .unwrap_or_default()
 }

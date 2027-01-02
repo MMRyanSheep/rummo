@@ -1,8 +1,8 @@
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 /// The block registry key that cracking turns `block` into, if it can be cracked.
-pub(crate) fn cracked_variant(block: &str) -> Option<&'static str> {
-    match vanilla_key(block)? {
+pub(crate) fn cracked_variant<'a>(block: impl Into<RegistryKey<'a>>) -> Option<&'static str> {
+    match block.into().vanilla()? {
         "stone_bricks" => Some("minecraft:cracked_stone_bricks"),
         "infested_stone_bricks" => Some("minecraft:infested_cracked_stone_bricks"),
         "deepslate_bricks" => Some("minecraft:cracked_deepslate_bricks"),

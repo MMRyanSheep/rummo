@@ -1,6 +1,6 @@
 use pumpkin_plugin_api::common::{NbtEntry, NbtTag, NbtTree};
 
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 /// Container item types that participate in vanilla potion brewing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -11,8 +11,8 @@ pub(crate) enum PotionContainer {
 }
 
 impl PotionContainer {
-    pub(crate) fn from_item_key(item_key: &str) -> Option<Self> {
-        match vanilla_key(item_key)? {
+    pub(crate) fn from_item_key<'a>(item_key: impl Into<RegistryKey<'a>>) -> Option<Self> {
+        match item_key.into().vanilla()? {
             "potion" => Some(Self::Potion),
             "splash_potion" => Some(Self::SplashPotion),
             "lingering_potion" => Some(Self::LingeringPotion),
@@ -146,8 +146,8 @@ impl PotionKind {
         }
     }
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
-        match vanilla_key(name)? {
+    pub(crate) fn from_name<'a>(name: impl Into<RegistryKey<'a>>) -> Option<Self> {
+        match name.into().vanilla()? {
             "water" => Some(Self::Water),
             "mundane" => Some(Self::Mundane),
             "thick" => Some(Self::Thick),
@@ -253,8 +253,10 @@ impl PotionKind {
 }
 
 /// Returns the static canonical vanilla ingredient name if `item_id` is a valid brewing ingredient.
-pub(crate) fn canonical_vanilla_ingredient(item_id: &str) -> Option<&'static str> {
-    match item_id {
+pub(crate) fn canonical_vanilla_ingredient<'a>(
+    item_id: impl Into<RegistryKey<'a>>,
+) -> Option<&'static str> {
+    match item_id.into().vanilla()? {
         "blaze_powder" => Some("blaze_powder"),
         "breeze_rod" => Some("breeze_rod"),
         "cobweb" => Some("cobweb"),
@@ -281,17 +283,13 @@ pub(crate) fn canonical_vanilla_ingredient(item_id: &str) -> Option<&'static str
     }
 }
 
-/// Reports whether `item_id` (unnamespaced vanilla key) is a valid vanilla brewing ingredient.
-pub(crate) fn is_vanilla_ingredient(item_id: &str) -> bool {
-    canonical_vanilla_ingredient(item_id).is_some()
-}
-
 /// Returns the Alchemy experience stage if `(container, potion, ingredient_id)` matches a vanilla recipe.
-pub(crate) fn brew_stage(
+pub(crate) fn brew_stage<'a>(
     container: PotionContainer,
     potion: PotionKind,
-    ingredient_id: &str,
+    ingredient_id: impl Into<RegistryKey<'a>>,
 ) -> Option<PotionStage> {
+    let ingredient_id = ingredient_id.into().vanilla()?;
     if !is_vanilla_brew(container, potion, ingredient_id) {
         return None;
     }
@@ -452,7 +450,7 @@ mod tests {
             for id in 0..=47 {
                 let potion = PotionKind::from_id(id).unwrap();
                 for ingredient in ALL_INGREDIENTS {
-                    assert!(is_vanilla_ingredient(ingredient));
+                    assert!(canonical_vanilla_ingredient(ingredient).is_some());
                     if brew_stage(container, potion, ingredient).is_some() {
                         count += 1;
                     }
@@ -631,7 +629,12 @@ mod tests {
             brew_stage(PotionContainer::Potion, PotionKind::Luck, "gunpowder"),
             None
         );
-        assert!(!is_vanilla_ingredient("diamond"));
+        assert_eq!(canonical_vanilla_ingredient("diamond"), None);
+        assert_eq!(
+            canonical_vanilla_ingredient("minecraft:nether_wart"),
+            Some("nether_wart")
+        );
+        assert_eq!(canonical_vanilla_ingredient("custom:nether_wart"), None);
         assert_eq!(
             PotionContainer::from_item_key("minecraft:glass_bottle"),
             None

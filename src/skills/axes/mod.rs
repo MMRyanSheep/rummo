@@ -1,10 +1,10 @@
 pub(crate) mod effects;
 
+use crate::keys::RegistryKey;
 use crate::skills::combat::{self, MeleeHit};
 use crate::skills::experience_for_damage;
 use crate::skills::limit_break::{self, LimitBreakConfig};
 use crate::skills::skill_manager::SkillType;
-use crate::vanilla_key;
 
 /// Limit Break (Armor Impact) configuration used by Axes melee hits.
 pub(crate) const ARMOR_IMPACT: LimitBreakConfig = LimitBreakConfig {
@@ -30,9 +30,9 @@ pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>) -> f32 {
     damage
 }
 
-pub(crate) fn is_axe(key: &str) -> bool {
+pub(crate) fn is_axe<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_axe"
                 | "stone_axe"

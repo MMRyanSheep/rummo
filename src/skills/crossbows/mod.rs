@@ -1,16 +1,16 @@
 pub(crate) mod config;
 pub(crate) mod shot_tracker;
 
+use crate::keys::RegistryKey;
 use crate::skills::combat::RangedHit;
 use crate::skills::skill_manager::{SkillManager, SkillType, from_pumpkin_uuid};
-use crate::vanilla_key;
 
 use self::config::CrossbowsExperienceConfig;
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
-pub(crate) fn is_crossbow(key: &str) -> bool {
-    vanilla_key(key) == Some("crossbow")
+pub(crate) fn is_crossbow<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("crossbow")
 }
 
 /// Returns the 3D Euclidean distance between `origin` and `target`, or `None` if any coordinate

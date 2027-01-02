@@ -8,10 +8,10 @@ use std::sync::OnceLock;
 
 use pumpkin_plugin_api::common::Hand;
 use pumpkin_plugin_api::inventory::{Inventory, PlayerInventory, SlotEditBatch, TransactionError};
-use pumpkin_plugin_api::{Block, ItemStack, Player, Result, Server};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result, Server};
 
+use crate::keys::RegistryKey;
 use crate::skills::block_experience::BlockExperienceConfig;
-use crate::vanilla_key;
 
 const STORAGE_SLOT_COUNT: u32 = 36;
 const MAX_CONSUME_ATTEMPTS: usize = 2;
@@ -50,8 +50,7 @@ impl MatureCropTable {
         let state_count = Block::total_state_count() as usize;
         let mut mature = Vec::new();
         for &crop in AGEABLE_CROPS {
-            let key = format!("minecraft:{crop}");
-            let Some(block) = Block::from_name(&key) else {
+            let Some(block) = Block::of(crop) else {
                 continue;
             };
             for state in block.get_states() {
@@ -95,8 +94,8 @@ pub(crate) fn is_mature_crop_state_id(state_id: u16) -> Option<bool> {
 }
 
 /// Minimum `age` block-state property required before a crop awards Herbalism experience.
-pub(crate) fn minimum_harvest_age(block_id: &str) -> Option<u8> {
-    match block_id {
+pub(crate) fn minimum_harvest_age<'a>(block_id: impl Into<RegistryKey<'a>>) -> Option<u8> {
+    match block_id.into().vanilla()? {
         "wheat" | "carrots" | "potatoes" => Some(7),
         "beetroots" | "nether_wart" => Some(3),
         "cocoa" | "sweet_berry_bush" => Some(2),
@@ -105,7 +104,10 @@ pub(crate) fn minimum_harvest_age(block_id: &str) -> Option<u8> {
 }
 
 /// Reports whether a block with the given state properties is mature enough to award Herbalism XP.
-pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) -> bool {
+pub(crate) fn is_harvestable<'a>(
+    block_id: impl Into<RegistryKey<'a>>,
+    properties: &[(String, String)],
+) -> bool {
     let Some(min_age) = minimum_harvest_age(block_id) else {
         return true;
     };
@@ -119,8 +121,8 @@ pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) ->
 struct VanillaItemId<'a>(&'a str);
 
 impl<'a> VanillaItemId<'a> {
-    fn parse(key: &'a str) -> Option<Self> {
-        vanilla_key(key).map(Self)
+    fn parse(key: impl Into<RegistryKey<'a>>) -> Option<Self> {
+        key.into().vanilla().map(Self)
     }
 
     fn as_str(self) -> &'a str {
@@ -150,7 +152,7 @@ async fn decrement_replacement(stack: &ItemStack, count: u8) -> Option<ItemStack
 }
 
 async fn match_stack(stack: ItemStack, expected: VanillaItemId<'_>) -> Option<(ItemStack, u8)> {
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected.as_str()) {
+    if RegistryKey::new(&stack.get_registry_key().await).vanilla() != Some(expected.as_str()) {
         return None;
     }
     let count = stack.get_count().await;
@@ -341,11 +343,16 @@ mod tests {
             "horn_coral",
             "bee_nest",
             "kelp",
+            "custom:wheat",
         ] {
             assert_eq!(minimum_harvest_age(block), None, "{block}");
             assert!(is_harvestable(block, &[]), "{block}");
             assert!(is_harvestable(block, &age_props("0")), "{block}");
         }
+
+        assert_eq!(minimum_harvest_age("minecraft:wheat"), Some(7));
+        assert!(!is_harvestable("minecraft:wheat", &age_props("6")));
+        assert!(is_harvestable("minecraft:wheat", &age_props("7")));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use pumpkin_plugin_api::Result;
 
 use crate::config;
 use crate::fast_hash::FxHashMap;
-use crate::skills::placed_block_tracker;
+use crate::keys::RegistryKey;
 use crate::skills::skill_manager::SkillType;
 
 const DEFAULT_MINING_EXPERIENCE: &str = include_str!("../../config/mining_experience.toml");
@@ -94,8 +94,8 @@ impl BlockExperienceConfig {
         }
     }
 
-    pub(crate) fn get(&self, block_id: &str) -> Option<(SkillType, u32)> {
-        self.entries.get(block_id).copied()
+    pub(crate) fn get<'a>(&self, block_id: impl Into<RegistryKey<'a>>) -> Option<(SkillType, u32)> {
+        self.entries.get(block_id.into().normalized()).copied()
     }
 
     pub(crate) fn iter_herbalism(&self) -> impl Iterator<Item = (&str, u32)> {
@@ -139,7 +139,7 @@ fn validate_experience_entries(
     let mut entries = HashMap::with_capacity(rewards.len());
     let mut seen = HashSet::with_capacity(rewards.len());
     for (block, exp) in rewards {
-        let id = placed_block_tracker::block_id(&block);
+        let id = RegistryKey::new(&block).normalized();
         if !seen.insert(id.to_owned()) {
             return Err(format!("Duplicate {} experience for {id}", skill.id()));
         }
@@ -251,6 +251,11 @@ mod tests {
                 config.get(block),
                 Some((SkillType::Woodcutting, exp)),
                 "{block}"
+            );
+            assert_eq!(
+                config.get(&format!("minecraft:{block}")),
+                Some((SkillType::Woodcutting, exp)),
+                "minecraft:{block}"
             );
         }
 

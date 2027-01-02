@@ -5,7 +5,7 @@ use pumpkin_plugin_api::Result;
 use serde::Deserialize;
 
 use crate::config;
-use crate::skills::placed_block_tracker;
+use crate::keys::RegistryKey;
 
 const DEFAULT_CONFIG: &str = include_str!("../../../config/excavation_treasures.toml");
 const MAX_STACK_AMOUNT: u8 = 64;
@@ -109,7 +109,7 @@ impl ExcavationConfig {
             let mut seen = HashSet::with_capacity(entry.blocks.len());
             let mut normalized_blocks = Vec::with_capacity(entry.blocks.len());
             for block in &entry.blocks {
-                let id = placed_block_tracker::block_id(block.trim()).to_owned();
+                let id = RegistryKey::new(block.trim()).normalized().to_owned();
                 if seen.insert(id.clone()) {
                     normalized_blocks.push(id);
                 }

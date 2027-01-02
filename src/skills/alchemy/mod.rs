@@ -6,7 +6,7 @@ use pumpkin_plugin_api::block_entity::{BlockEntityType, ContainerBlockEntity};
 use pumpkin_plugin_api::common::BlockPos;
 use pumpkin_plugin_api::{ItemStack, Server};
 
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 pub(crate) const INGREDIENT_SLOT: u32 = 3;
 const FUEL_SLOT: u32 = 4;
@@ -25,16 +25,21 @@ pub(crate) fn brewing_stand_container(
 
 pub(crate) async fn ingredient_id(stack: &ItemStack) -> Option<&'static str> {
     let key = stack.get_registry_key().await;
-    let id = vanilla_key(&key)?;
-    recipes::canonical_vanilla_ingredient(id)
+    recipes::canonical_vanilla_ingredient(&key)
 }
 
-pub(crate) async fn can_accept_ingredient(container: &ContainerBlockEntity, item_id: &str) -> bool {
+pub(crate) async fn can_accept_ingredient<'a>(
+    container: &ContainerBlockEntity,
+    item_id: impl Into<RegistryKey<'a>>,
+) -> bool {
+    let Some(expected) = item_id.into().vanilla() else {
+        return false;
+    };
     let Some(existing) = container.get_stack(INGREDIENT_SLOT) else {
         return true;
     };
     let key = existing.get_registry_key().await;
-    vanilla_key(&key) == Some(item_id)
+    RegistryKey::new(&key).vanilla() == Some(expected)
         && existing.get_count().await < existing.get_max_count().await
 }
 
@@ -43,7 +48,7 @@ pub(crate) async fn fuel_slot_absorbs(container: &ContainerBlockEntity, clicked_
         return true;
     };
     let key = fuel.get_registry_key().await;
-    if vanilla_key(&key) != Some("blaze_powder") {
+    if RegistryKey::new(&key).vanilla() != Some("blaze_powder") {
         return false;
     }
     let count = fuel.get_count().await;

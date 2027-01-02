@@ -10,6 +10,7 @@ use crate::abilities::active_ability_manager;
 use crate::async_batch::run_concurrent_batch;
 use crate::fast_hash::FxHashSet;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::axes::is_axe;
 use crate::skills::skill_manager::player_uuid;
 
@@ -369,8 +370,8 @@ pub(crate) fn wood_kind_from_state_id(state_id: u16) -> Option<WoodKind> {
 }
 
 /// Matches unstripped natural tree trunk, wood, root, and nether stem block IDs.
-pub(crate) fn wood_kind_from_block_id(id: &str) -> Option<WoodKind> {
-    match id {
+pub(crate) fn wood_kind_from_block_id<'a>(id: impl Into<RegistryKey<'a>>) -> Option<WoodKind> {
+    match id.into().vanilla()? {
         "oak_log" => Some(WoodKind::OakLog),
         "oak_wood" => Some(WoodKind::OakWood),
         "spruce_log" => Some(WoodKind::SpruceLog),
@@ -973,6 +974,7 @@ mod tests {
     fn recognizes_only_unstripped_natural_wood_blocks() {
         for (id, expected) in [
             ("oak_log", WoodKind::OakLog),
+            ("minecraft:oak_log", WoodKind::OakLog),
             ("oak_wood", WoodKind::OakWood),
             ("spruce_log", WoodKind::SpruceLog),
             ("birch_log", WoodKind::BirchLog),
@@ -1002,6 +1004,7 @@ mod tests {
             "mushroom_stem",
             "shroomlight",
             "stone",
+            "custom:oak_log",
         ] {
             assert_eq!(wood_kind_from_block_id(rejected), None, "{rejected}");
         }

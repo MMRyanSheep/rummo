@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::config;
 use crate::fast_hash::FxHashMap;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 const DEFAULT_CONFIG: &str = include_str!("../../../config/salvage.toml");
 const MAX_STACK_QUANTITY: u8 = 64;
@@ -102,9 +102,11 @@ impl SalvageConfig {
     }
 
     /// Looks up a salvage entry for a vanilla (`minecraft:` or bare) or custom registry key.
-    pub(crate) fn item(&self, registry_key: &str) -> Option<&SalvageItemEntry> {
-        let normalized = normalize_item_key(registry_key);
-        self.items.get(normalized)
+    pub(crate) fn item<'a>(
+        &self,
+        registry_key: impl Into<RegistryKey<'a>>,
+    ) -> Option<&SalvageItemEntry> {
+        self.items.get(registry_key.into().normalized())
     }
 
     fn from_raw(raw: RawSalvageConfig) -> Result<Self> {
@@ -118,7 +120,7 @@ impl SalvageConfig {
             if trimmed.is_empty() {
                 return Err("items entry key must not be empty".into());
             }
-            let normalized = normalize_item_key(trimmed).to_owned();
+            let normalized = RegistryKey::new(trimmed).normalized().to_owned();
             if items.insert(normalized.clone(), entry).is_some() {
                 return Err(format!("duplicate salvage item entry `{normalized}`"));
             }
@@ -218,10 +220,6 @@ fn default_items() -> Result<HashMap<String, SalvageItemEntry>> {
     let raw: RawSalvageConfig = toml::from_str(DEFAULT_CONFIG)
         .map_err(|error| format!("Cannot parse bundled salvage defaults: {error}"))?;
     Ok(raw.items.unwrap_or_default())
-}
-
-fn normalize_item_key(key: &str) -> &str {
-    vanilla_key(key).unwrap_or(key)
 }
 
 #[cfg(test)]

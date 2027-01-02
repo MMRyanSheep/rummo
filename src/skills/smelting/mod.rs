@@ -9,7 +9,7 @@ use pumpkin_plugin_api::block_entity::{
 use pumpkin_plugin_api::common::BlockPos;
 use pumpkin_plugin_api::{ItemStack, Screen, Server, World};
 
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 pub(crate) const INPUT_SLOT: u32 = 0;
 pub(crate) const FUEL_SLOT: u32 = 1;
@@ -64,12 +64,11 @@ pub(crate) const fn is_furnace_screen(window_type: Option<Screen>) -> bool {
     )
 }
 
-pub(crate) fn is_furnace_block_id(id: &str) -> bool {
-    matches!(id, "furnace" | "blast_furnace" | "smoker")
-}
-
-pub(crate) fn normalize_item_key(key: &str) -> &str {
-    vanilla_key(key).unwrap_or(key)
+pub(crate) fn is_furnace_block_id<'a>(id: impl Into<RegistryKey<'a>>) -> bool {
+    matches!(
+        id.into().vanilla(),
+        Some("furnace" | "blast_furnace" | "smoker")
+    )
 }
 
 pub(crate) fn furnace_container(
@@ -83,33 +82,34 @@ pub(crate) fn furnace_container(
 
 pub(crate) async fn is_non_air(stack: &ItemStack) -> bool {
     let key = stack.get_registry_key().await;
-    vanilla_key(&key) != Some("air") && stack.get_count().await > 0
+    !RegistryKey::new(&key).is_air() && stack.get_count().await > 0
 }
 
-pub(crate) async fn can_accept_in_slot(
+pub(crate) async fn can_accept_in_slot<'a>(
     container: &ContainerBlockEntity,
     slot: u32,
-    item_key: &str,
+    item_key: impl Into<RegistryKey<'a>>,
 ) -> bool {
     let Some(existing) = container.get_stack(slot) else {
         return true;
     };
     let existing_key = existing.get_registry_key().await;
-    let normalized_existing = normalize_item_key(&existing_key);
-    if normalized_existing == "air" {
+    let existing_key = RegistryKey::new(&existing_key);
+    if existing_key.is_air() {
         return true;
     }
     let count = existing.get_count().await;
     if count == 0 {
         return true;
     }
-    normalized_existing == normalize_item_key(item_key) && count < existing.get_max_count().await
+    existing_key == item_key.into() && count < existing.get_max_count().await
 }
 
-pub(crate) async fn can_accept_input_or_fuel(
+pub(crate) async fn can_accept_input_or_fuel<'a>(
     container: &ContainerBlockEntity,
-    item_key: &str,
+    item_key: impl Into<RegistryKey<'a>>,
 ) -> bool {
+    let item_key = item_key.into();
     can_accept_in_slot(container, INPUT_SLOT, item_key).await
         || can_accept_in_slot(container, FUEL_SLOT, item_key).await
 }
@@ -127,11 +127,19 @@ mod tests {
         assert!(!is_furnace_screen(Some(Screen::Generic9x3)));
         assert!(!is_furnace_screen(None));
 
-        for id in ["furnace", "blast_furnace", "smoker"] {
-            assert!(is_furnace_block_id(id));
+        for id in [
+            "furnace",
+            "minecraft:furnace",
+            "blast_furnace",
+            "minecraft:blast_furnace",
+            "smoker",
+            "minecraft:smoker",
+        ] {
+            assert!(is_furnace_block_id(id), "{id}");
         }
         assert!(!is_furnace_block_id("brewing_stand"));
         assert!(!is_furnace_block_id("campfire"));
+        assert!(!is_furnace_block_id("custom:furnace"));
     }
 
     #[test]

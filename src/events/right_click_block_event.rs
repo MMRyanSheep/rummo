@@ -10,10 +10,10 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::unarmed::block_cracker;
+use crate::keys::RegistryKey;
 use crate::skills::herbalism;
 use crate::skills::skill_manager::player_uuid;
 use crate::state::PluginState;
-use crate::vanilla_key;
 
 // Played by name: Pumpkin's host traps on every `play_sound` enum value.
 const CRACK_SOUND: &str = "minecraft:block.sniffer_egg.crack";
@@ -42,12 +42,13 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
         if data.cancelled || data.action != InteractAction::RightClickBlock {
             return;
         }
-        if vanilla_key(&data.block) == Some("iron_block") {
+        let block = RegistryKey::new(&data.block);
+        if block.vanilla() == Some("iron_block") {
             self.state.forging_window.open(&data.player).await;
             cancel_block_interaction(&event, data, "iron");
             return;
         }
-        if vanilla_key(&data.block) == Some("gold_block") {
+        if block.vanilla() == Some("gold_block") {
             self.state.salvage_window.open(&data.player).await;
             cancel_block_interaction(&event, data, "gold");
             return;
@@ -95,7 +96,7 @@ impl EventHandler<PlayerInteractEvent> for RightClickBlock {
             return;
         }
         if let Some(stack) = player.get_item_in_hand(Hand::Right)
-            && vanilla_key(&stack.get_registry_key().await) != Some("air")
+            && !RegistryKey::new(&stack.get_registry_key().await).is_air()
         {
             return;
         }

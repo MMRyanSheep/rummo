@@ -1,11 +1,11 @@
 use pumpkin_plugin_api::{Player, text::TextComponent};
 
 use crate::i18n;
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
-pub(crate) fn is_hoe(key: &str) -> bool {
+pub(crate) fn is_hoe<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_hoe"
                 | "stone_hoe"
