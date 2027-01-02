@@ -35,10 +35,18 @@ pub(crate) fn chance(config: &ShroomThumbConfig, level: u32) -> f64 {
 const MAX_PAIR_ATTEMPTS: usize = 2;
 
 /// Returns `(held_id, complementary_id)` if `item_key` is a red or brown mushroom.
-fn mushroom_pair(item_key: &str) -> Option<(&'static str, &'static str)> {
+fn mushroom_pair(
+    item_key: &str,
+) -> Option<(super::VanillaItemId<'static>, super::VanillaItemId<'static>)> {
     match vanilla_key(item_key)? {
-        "red_mushroom" => Some(("red_mushroom", "brown_mushroom")),
-        "brown_mushroom" => Some(("brown_mushroom", "red_mushroom")),
+        "red_mushroom" => Some((
+            super::VanillaItemId::parse("red_mushroom")?,
+            super::VanillaItemId::parse("brown_mushroom")?,
+        )),
+        "brown_mushroom" => Some((
+            super::VanillaItemId::parse("brown_mushroom")?,
+            super::VanillaItemId::parse("red_mushroom")?,
+        )),
         _ => None,
     }
 }
@@ -127,7 +135,12 @@ pub(crate) async fn try_convert_mycelium(
     true
 }
 
-async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other_id: &str) -> bool {
+async fn consume_mushroom_pair(
+    player: &Player,
+    hand: Hand,
+    held_id: super::VanillaItemId<'_>,
+    other_id: super::VanillaItemId<'_>,
+) -> bool {
     let inventory = player.get_inventory();
     match hand {
         Hand::Right => {
@@ -171,8 +184,12 @@ async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other
             if !super::has_off_hand_item(&inventory, other_id).await {
                 return false;
             }
-            let Some(refund_held) =
-                super::consume_main_hand_checked_with_refund(&inventory, held_id).await
+            let Some(refund_held) = super::consume_checked_with_refund(
+                &inventory,
+                super::ConsumeSource::MainHand,
+                held_id,
+            )
+            .await
             else {
                 return false;
             };
@@ -187,8 +204,12 @@ async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other
             if !super::has_off_hand_item(&inventory, held_id).await {
                 return false;
             }
-            let Some(refund_other) =
-                super::consume_storage_item_checked_with_refund(&inventory, other_id).await
+            let Some(refund_other) = super::consume_checked_with_refund(
+                &inventory,
+                super::ConsumeSource::Storage,
+                other_id,
+            )
+            .await
             else {
                 return false;
             };
@@ -244,11 +265,11 @@ mod tests {
         }
 
         assert_eq!(
-            mushroom_pair("minecraft:red_mushroom"),
+            mushroom_pair("minecraft:red_mushroom").map(|(a, b)| (a.as_str(), b.as_str())),
             Some(("red_mushroom", "brown_mushroom"))
         );
         assert_eq!(
-            mushroom_pair("brown_mushroom"),
+            mushroom_pair("brown_mushroom").map(|(a, b)| (a.as_str(), b.as_str())),
             Some(("brown_mushroom", "red_mushroom"))
         );
         assert_eq!(mushroom_pair("minecraft:crimson_fungus"), None);

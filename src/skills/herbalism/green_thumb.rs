@@ -332,14 +332,14 @@ pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_ite
 
 /// Fallback: attempts to consume 1 matching seed/crop item from the player's inventory or off-hand.
 pub(crate) async fn consume_seed_from_inventory(player: &Player, seed_item: &str) -> bool {
-    let Some(expected_id) = vanilla_key(seed_item) else {
+    let Some(expected) = super::VanillaItemId::parse(seed_item) else {
         return false;
     };
     let inventory = player.get_inventory();
-    match super::consume_storage_item_checked(&inventory, expected_id).await {
+    match super::consume_checked(&inventory, super::ConsumeSource::Storage, expected).await {
         super::CheckedConsume::Consumed => true,
         super::CheckedConsume::Aborted => false,
-        super::CheckedConsume::NotFound => super::consume_off_hand(&inventory, expected_id).await,
+        super::CheckedConsume::NotFound => super::consume_off_hand(&inventory, expected).await,
     }
 }
 
@@ -516,10 +516,16 @@ pub(crate) async fn try_convert_block(
 }
 
 async fn consume_hand_item(player: &Player, hand: Hand, expected_id: &str) -> bool {
+    let Some(expected) = super::VanillaItemId::parse(expected_id) else {
+        return false;
+    };
     let inventory = player.get_inventory();
     match hand {
-        Hand::Right => super::consume_main_hand_checked(&inventory, expected_id).await,
-        Hand::Left => super::consume_off_hand(&inventory, expected_id).await,
+        Hand::Right => {
+            super::consume_checked(&inventory, super::ConsumeSource::MainHand, expected).await
+                == super::CheckedConsume::Consumed
+        }
+        Hand::Left => super::consume_off_hand(&inventory, expected).await,
     }
 }
 

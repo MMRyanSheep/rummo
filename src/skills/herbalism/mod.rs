@@ -114,14 +114,34 @@ pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) ->
         .any(|(key, value)| key == "age" && value.parse::<u8>().is_ok_and(|age| age >= min_age))
 }
 
+/// Normalized vanilla item ID without the `minecraft:` namespace prefix.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedConsume {
+struct VanillaItemId<'a>(&'a str);
+
+impl<'a> VanillaItemId<'a> {
+    fn parse(key: &'a str) -> Option<Self> {
+        vanilla_key(key).map(Self)
+    }
+
+    fn as_str(self) -> &'a str {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ConsumeSource {
+    MainHand,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CheckedConsume {
     Consumed,
     NotFound,
     Aborted,
 }
 
-pub(crate) async fn decrement_replacement(stack: &ItemStack, count: u8) -> Option<ItemStack> {
+async fn decrement_replacement(stack: &ItemStack, count: u8) -> Option<ItemStack> {
     if count > 1 {
         Some(stack.with_count(count - 1).await)
     } else {
@@ -129,166 +149,124 @@ pub(crate) async fn decrement_replacement(stack: &ItemStack, count: u8) -> Optio
     }
 }
 
-pub(super) async fn read_matching_slot(
-    storage: &Inventory,
-    slot: u32,
-    expected_id: &str,
-) -> Option<(ItemStack, u8)> {
-    let stack = storage.get_item(slot)?;
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
+async fn match_stack(stack: ItemStack, expected: VanillaItemId<'_>) -> Option<(ItemStack, u8)> {
+    if vanilla_key(&stack.get_registry_key().await) != Some(expected.as_str()) {
         return None;
     }
     let count = stack.get_count().await;
     (count > 0).then_some((stack, count))
 }
 
-pub(super) async fn find_matching_storage_slot(
+/// Reads `slot` if it holds a non-empty stack matching `expected`.
+async fn read_matching_slot(
     storage: &Inventory,
-    expected_id: &str,
+    slot: u32,
+    expected: VanillaItemId<'_>,
+) -> Option<(ItemStack, u8)> {
+    match_stack(storage.get_item(slot)?, expected).await
+}
+
+/// Finds the first matching non-empty stack in main storage (`0..36`) via host-side slot lookup.
+async fn find_matching_storage_slot(
+    storage: &Inventory,
+    expected: VanillaItemId<'_>,
     exclude_slot: Option<u32>,
 ) -> Option<(u32, ItemStack, u8)> {
-    let expected_id = vanilla_key(expected_id)?;
-    for slot in storage.all_slots_by_id(expected_id) {
+    for slot in storage.all_slots_by_id(expected.as_str()) {
         if slot >= STORAGE_SLOT_COUNT || exclude_slot == Some(slot) {
             continue;
         }
-        if let Some((stack, count)) = read_matching_slot(storage, slot, expected_id).await {
+        if let Some((stack, count)) = read_matching_slot(storage, slot, expected).await {
             return Some((slot, stack, count));
         }
     }
     None
 }
 
-/// Atomically consumes 1 matching item from the player's selected hotbar slot using `apply_checked`.
-pub(super) async fn consume_main_hand_checked(
+async fn consume_checked_inner(
     inventory: &PlayerInventory,
-    expected_id: &str,
-) -> bool {
-    let Some(expected_id) = vanilla_key(expected_id) else {
-        return false;
-    };
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
+    capture_refund: bool,
+) -> (CheckedConsume, Option<ItemStack>) {
     let storage = inventory.as_inventory();
     for _ in 0..MAX_CONSUME_ATTEMPTS {
-        let slot = u32::from(inventory.get_selected_slot());
-        let Some((expected, count)) = read_matching_slot(&storage, slot, expected_id).await else {
-            return false;
+        let located = match source {
+            ConsumeSource::MainHand => {
+                let slot = u32::from(inventory.get_selected_slot());
+                read_matching_slot(&storage, slot, expected)
+                    .await
+                    .map(|(stack, count)| (slot, stack, count))
+            }
+            ConsumeSource::Storage => find_matching_storage_slot(&storage, expected, None).await,
         };
-        let replacement = decrement_replacement(&expected, count).await;
+        let Some((slot, expected_stack, count)) = located else {
+            return (CheckedConsume::NotFound, None);
+        };
+        let refund = if capture_refund {
+            Some(expected_stack.with_count(1).await)
+        } else {
+            None
+        };
+        let replacement = decrement_replacement(&expected_stack, count).await;
         match SlotEditBatch::new()
-            .replace(slot, Some(expected), replacement)
+            .replace(slot, Some(expected_stack), replacement)
             .commit(&storage)
             .await
         {
-            Ok(()) => return true,
+            Ok(()) => return (CheckedConsume::Consumed, refund),
             Err(TransactionError::Mismatch) => continue,
-            Err(_) => return false,
+            Err(_) => return (CheckedConsume::Aborted, None),
         }
     }
-    false
+    (CheckedConsume::Aborted, None)
 }
 
-/// Atomically consumes 1 matching item from the player's selected hotbar slot and returns a
-/// 1-item snapshot suitable for refunding if a follow-up off-hand operation fails.
-pub(super) async fn consume_main_hand_checked_with_refund(
+/// Atomically consumes 1 matching item from `source` (`0..36`) using `apply_checked`.
+async fn consume_checked(
     inventory: &PlayerInventory,
-    expected_id: &str,
-) -> Option<ItemStack> {
-    let expected_id = vanilla_key(expected_id)?;
-    let storage = inventory.as_inventory();
-    for _ in 0..MAX_CONSUME_ATTEMPTS {
-        let slot = u32::from(inventory.get_selected_slot());
-        let (expected, count) = read_matching_slot(&storage, slot, expected_id).await?;
-        let refund = expected.with_count(1).await;
-        let replacement = decrement_replacement(&expected, count).await;
-        match SlotEditBatch::new()
-            .replace(slot, Some(expected), replacement)
-            .commit(&storage)
-            .await
-        {
-            Ok(()) => return Some(refund),
-            Err(TransactionError::Mismatch) => continue,
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
-/// Atomically consumes 1 matching item from the player's 36-slot main storage using `apply_checked`.
-pub(crate) async fn consume_storage_item_checked(
-    inventory: &PlayerInventory,
-    expected_id: &str,
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
 ) -> CheckedConsume {
-    let storage = inventory.as_inventory();
-    for _ in 0..MAX_CONSUME_ATTEMPTS {
-        let Some((slot, expected, count)) =
-            find_matching_storage_slot(&storage, expected_id, None).await
-        else {
-            return CheckedConsume::NotFound;
-        };
-        let replacement = decrement_replacement(&expected, count).await;
-        match SlotEditBatch::new()
-            .replace(slot, Some(expected), replacement)
-            .commit(&storage)
-            .await
-        {
-            Ok(()) => return CheckedConsume::Consumed,
-            Err(TransactionError::Mismatch) => continue,
-            Err(_) => return CheckedConsume::Aborted,
-        }
-    }
-    CheckedConsume::Aborted
+    consume_checked_inner(inventory, source, expected, false)
+        .await
+        .0
 }
 
-/// Atomically consumes 1 matching item from main storage (0..36) and returns a 1-item snapshot
-/// preserving components for refunding if a paired off-hand consumption fails.
-pub(crate) async fn consume_storage_item_checked_with_refund(
+/// Atomically consumes 1 matching item from `source` (`0..36`) and returns a 1-item snapshot
+/// preserving components for refunding if a follow-up off-hand operation fails.
+async fn consume_checked_with_refund(
     inventory: &PlayerInventory,
-    expected_id: &str,
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
 ) -> Option<ItemStack> {
-    let storage = inventory.as_inventory();
-    for _ in 0..MAX_CONSUME_ATTEMPTS {
-        let (slot, expected, count) =
-            find_matching_storage_slot(&storage, expected_id, None).await?;
-        let refund = expected.with_count(1).await;
-        let replacement = decrement_replacement(&expected, count).await;
-        match SlotEditBatch::new()
-            .replace(slot, Some(expected), replacement)
-            .commit(&storage)
-            .await
-        {
-            Ok(()) => return Some(refund),
-            Err(TransactionError::Mismatch) => continue,
-            Err(_) => return None,
-        }
-    }
-    None
+    consume_checked_inner(inventory, source, expected, true)
+        .await
+        .1
 }
 
 /// Consumes 1 matching item from the player's off-hand slot.
 ///
 /// Pumpkin 0.3's `Inventory::apply_checked` only addresses the 36 main storage slots (`0..36`),
 /// not the off-hand equipment slot (`40`), so off-hand updates remain on `PlayerInventory`.
-pub(crate) async fn consume_off_hand(inventory: &PlayerInventory, expected_id: &str) -> bool {
+async fn consume_off_hand(inventory: &PlayerInventory, expected: VanillaItemId<'_>) -> bool {
     let Some(stack) = inventory.get_off_hand() else {
         return false;
     };
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
+    let Some((stack, count)) = match_stack(stack, expected).await else {
         return false;
-    }
-    let count = stack.get_count().await;
-    if count == 0 {
-        return false;
-    }
+    };
     let replacement = decrement_replacement(&stack, count).await;
     inventory.set_item_in_hand(Hand::Left, replacement).await;
     true
 }
 
-pub(crate) async fn has_off_hand_item(inventory: &PlayerInventory, expected_id: &str) -> bool {
+/// Reports whether the player's off-hand holds a non-empty stack matching `expected`.
+async fn has_off_hand_item(inventory: &PlayerInventory, expected: VanillaItemId<'_>) -> bool {
     let Some(stack) = inventory.get_off_hand() else {
         return false;
     };
-    vanilla_key(&stack.get_registry_key().await) == Some(expected_id) && stack.get_count().await > 0
+    match_stack(stack, expected).await.is_some()
 }
 
 #[cfg(test)]
@@ -297,6 +275,19 @@ mod tests {
 
     fn age_props(age: &str) -> Vec<(String, String)> {
         vec![("age".to_owned(), age.to_owned())]
+    }
+
+    #[test]
+    fn parses_vanilla_item_ids_and_rejects_custom_namespaces() {
+        assert_eq!(
+            VanillaItemId::parse("wheat_seeds").map(VanillaItemId::as_str),
+            Some("wheat_seeds")
+        );
+        assert_eq!(
+            VanillaItemId::parse("minecraft:wheat_seeds").map(VanillaItemId::as_str),
+            Some("wheat_seeds")
+        );
+        assert_eq!(VanillaItemId::parse("custom:wheat_seeds"), None);
     }
 
     #[test]
