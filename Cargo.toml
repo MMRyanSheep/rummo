@@ -1,6 +1,6 @@
 [package]
 name = "rummo"
-version = "0.1.0-01b"
+version = "0.0.1-01d"
 edition = "2024"
 authors = ["RyanSheep"]
 description = "Giving minecraft a mmo experience."
