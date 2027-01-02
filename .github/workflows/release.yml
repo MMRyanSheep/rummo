@@ -142,8 +142,9 @@ jobs:
           done < <(jq -r 'select(.login != "" and .type != "Bot" and (.login | endswith("[bot]") | not)) | "\(.login)\t\(.url)"' "$commits_file")
 
           {
+            printf 'Requires a Pumpkin server supporting plugin WIT `pumpkin:plugin@0.3.0` (built against `feat/v0.3-plugin-api` @ `a9c9933`).\n'
             if [ -n "$changes" ]; then
-              printf "## What's Changed\n"
+              printf "\n## What's Changed\n"
               printf '%s\n' "$changes"
             fi
             if [ -n "$new_contributors" ]; then

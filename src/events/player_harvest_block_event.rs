@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerHarvestBlockEvent};
-use pumpkin_plugin_api::{Block, Context, Server};
+use pumpkin_plugin_api::{Block, BlockTypeExt, Context, Server};
 
 use super::block_drop_item_event::{is_container_item, multiply_stacks};
 use crate::skills::block_experience::BlockExperienceConfig;
@@ -14,7 +14,8 @@ pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
     let harvest_exp = build_harvest_table(&state.block_experience);
     context.register_event_handler(
         PlayerHarvestBlock { harvest_exp, state },
-        EventPriority::Normal,
+        // Match BlockDropItemEvent: run after protection plugins cancel harvesting.
+        EventPriority::Highest,
         true,
     );
 }
@@ -23,8 +24,7 @@ fn build_harvest_table(experience: &BlockExperienceConfig) -> Box<[u32]> {
     let state_count = Block::total_state_count() as usize;
     let mut table = vec![0u32; state_count];
     for (id, exp) in experience.iter_herbalism() {
-        let key = format!("minecraft:{id}");
-        let Some(block) = Block::from_name(&key) else {
+        let Some(block) = Block::of(id) else {
             continue;
         };
         if herbalism::minimum_harvest_age(id).is_some() {

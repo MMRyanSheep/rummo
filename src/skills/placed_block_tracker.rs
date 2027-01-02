@@ -8,6 +8,7 @@ use pumpkin_plugin_api::scheduler::{cancel_task, schedule_repeating_task};
 use pumpkin_plugin_api::{Player, World};
 
 use crate::fast_hash::{FxHashMap, FxHashSet};
+use crate::keys::RegistryKey;
 
 pub(crate) const PLACED_BLOCK_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 const CLEANUP_INTERVAL_TICKS: u64 = 20 * 15;
@@ -133,25 +134,21 @@ impl PlacedBlockTracker {
     }
 }
 
-pub(crate) fn block_id(block: &str) -> &str {
-    block.strip_prefix("minecraft:").unwrap_or(block)
-}
-
-/// Replaces the set of unnamespaced block IDs recorded on player placement.
+/// Replaces the set of normalized block IDs recorded on player placement.
 pub(crate) fn initialize(tracked_blocks: impl IntoIterator<Item = String>) {
     let mut set = TRACKED_BLOCKS.lock().expect("tracked blocks lock");
     set.clear();
     for block in tracked_blocks {
-        set.insert(block_id(&block).to_owned());
+        set.insert(RegistryKey::new(&block).normalized().to_owned());
     }
 }
 
 /// Reports whether `block` is currently tracked on player placement.
-pub(crate) fn is_tracked_block(block: &str) -> bool {
+pub(crate) fn is_tracked_block<'a>(block: impl Into<RegistryKey<'a>>) -> bool {
     TRACKED_BLOCKS
         .lock()
         .expect("tracked blocks lock")
-        .contains(block_id(block))
+        .contains(block.into().normalized())
 }
 
 #[inline]
@@ -390,7 +387,7 @@ mod tests {
         for i in 0i32..100_000 {
             let b = blocks[(i as usize) % blocks.len()];
             let world = worlds[(i as usize) % worlds.len()];
-            if tracked_set.contains(block_id(b))
+            if tracked_set.contains(RegistryKey::new(b).normalized())
                 && tracker.is_recently_placed_at(world, pos(i % 20_000, 64, (i % 20_000) * 2), now)
             {
                 hits += 1;

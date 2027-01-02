@@ -4,10 +4,10 @@ pub(crate) mod effects;
 pub(crate) mod rupture_manager;
 
 use self::config::SwordsConfig;
+use crate::keys::RegistryKey;
 use crate::skills::combat::{self, CombatTarget, MeleeHit};
 use crate::skills::experience_for_damage;
 use crate::skills::skill_manager::SkillType;
-use crate::vanilla_key;
 
 /// Awards Swords melee experience and applies Swords hit effects, returning the updated damage.
 pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &SwordsConfig) -> f32 {
@@ -22,9 +22,9 @@ pub(crate) fn try_melee_hit(hit: &MeleeHit<'_>, config: &SwordsConfig) -> f32 {
     damage
 }
 
-pub(crate) fn is_sword(key: &str) -> bool {
+pub(crate) fn is_sword<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_sword"
                 | "stone_sword"

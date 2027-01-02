@@ -114,10 +114,12 @@ pub(crate) fn initialize(context: &Context, state: &Arc<PluginState>) -> Result<
             if skill == SkillType::Mining {
                 state.mining_effects.apply_speed_for_level(player, level);
             }
-            if state.salvage_sessions.has_active()
+            if state.salvage_window.has_active()
                 && ChildSkillType::Salvage.parents().contains(&skill)
             {
-                state.salvage_sessions.schedule_refresh(player_uuid(player));
+                state
+                    .salvage_window
+                    .schedule_refresh_player(player_uuid(player));
             }
         }))?;
     }
@@ -145,14 +147,10 @@ pub(crate) async fn on_player_leave(state: &PluginState, player: &Player) {
             on_leave(player, entity_id, uuid);
         }
     }
-    state
-        .forging_sessions
-        .on_player_leave_uuid(player, uuid)
-        .await;
-    state
-        .salvage_sessions
-        .on_player_leave_uuid(player, uuid)
-        .await;
+    // Pumpkin closes the active screen and returns `SlotPolicy::ReturnSlot` items
+    // before saving player data on disconnect; this only clears any leftover tracking.
+    state.forging_window.on_player_leave(uuid);
+    state.salvage_window.on_player_leave(uuid);
     state.boss_bars.remove_player_uuid(uuid).await;
     SettingsManager::on_player_leave_uuid(uuid);
     SkillManager::on_player_leave_uuid(uuid);

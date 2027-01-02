@@ -1,10 +1,11 @@
 use std::sync::OnceLock;
 
-use pumpkin_plugin_api::{Block, Player, Result};
+use pumpkin_plugin_api::{Block, BlockTypeExt, Player, Result};
 
 use super::config::DoubleDropsConfig;
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
+use crate::keys::RegistryKey;
 use crate::skills::block_experience::BlockExperienceConfig;
 use crate::skills::mining::drop_multiplier_service::DropMultiplier;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
@@ -33,11 +34,10 @@ impl HerbalismDropTable {
         let state_count = Block::total_state_count() as usize;
         let mut eligible = Vec::new();
         for (id, _) in experience.iter_herbalism() {
-            if id == "bee_nest" {
+            if RegistryKey::new(id).vanilla() == Some("bee_nest") {
                 continue;
             }
-            let key = format!("minecraft:{id}");
-            let Some(block) = Block::from_name(&key) else {
+            let Some(block) = Block::of(id) else {
                 continue;
             };
             if super::minimum_harvest_age(id).is_some() {

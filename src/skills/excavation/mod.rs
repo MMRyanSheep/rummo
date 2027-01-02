@@ -1,12 +1,12 @@
 pub(crate) mod config;
 pub(crate) mod treasures;
 
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 /// Returns whether `key` is a vanilla Minecraft shovel (rejecting custom namespaces).
-pub(crate) fn is_shovel(key: &str) -> bool {
+pub(crate) fn is_shovel<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_shovel"
                 | "stone_shovel"

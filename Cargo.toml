@@ -1,6 +1,6 @@
 [package]
 name = "rummo"
-version = "0.1.0-01b"
+version = "0.0.1-01d"
 edition = "2024"
 authors = ["RyanSheep"]
 description = "Giving minecraft a mmo experience."
@@ -15,7 +15,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 fastrand = "2"
-pumpkin-plugin-api = "0.3.0"
+# Pinned to an unreleased feat/v0.3-plugin-api rev (WIT 0.3.0) until upstream releases it on crates.io.
+pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", rev = "a9c9933ea5eccaca0c4aa6a481848c4fc3d43cad" }
 redb = "4.3"
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }

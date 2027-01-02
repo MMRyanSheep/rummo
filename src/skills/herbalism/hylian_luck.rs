@@ -1,4 +1,5 @@
 use super::config::{HylianLuckConfig, HylianLuckGroupConfig};
+use crate::keys::RegistryKey;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HylianLuckGroup {
@@ -7,8 +8,9 @@ pub(crate) enum HylianLuckGroup {
     Pots,
 }
 
-/// Returns which Hylian Luck group an unnamespaced vanilla block ID belongs to, if any.
-pub(crate) fn block_group(block_id: &str) -> Option<HylianLuckGroup> {
+/// Returns which Hylian Luck group a vanilla block key belongs to, if any.
+pub(crate) fn block_group<'a>(block_id: impl Into<RegistryKey<'a>>) -> Option<HylianLuckGroup> {
+    let block_id = block_id.into().vanilla()?;
     if block_id == "flower_pot" || block_id.starts_with("potted_") {
         return Some(HylianLuckGroup::Pots);
     }
@@ -29,9 +31,9 @@ pub(crate) fn block_group(block_id: &str) -> Option<HylianLuckGroup> {
 }
 
 /// Returns the configured group settings for `block_id` if that group is currently enabled.
-pub(crate) fn enabled_group<'a>(
+pub(crate) fn enabled_group<'a, 'b>(
     config: &'a HylianLuckConfig,
-    block_id: &str,
+    block_id: impl Into<RegistryKey<'b>>,
 ) -> Option<&'a HylianLuckGroupConfig> {
     let group = match block_group(block_id)? {
         HylianLuckGroup::Bushes => &config.bushes,
@@ -43,7 +45,10 @@ pub(crate) fn enabled_group<'a>(
 
 /// Reports whether `block_id` belongs to a currently enabled Hylian Luck group.
 #[inline]
-pub(crate) fn matches_enabled_block(config: &HylianLuckConfig, block_id: &str) -> bool {
+pub(crate) fn matches_enabled_block<'a>(
+    config: &HylianLuckConfig,
+    block_id: impl Into<RegistryKey<'a>>,
+) -> bool {
     enabled_group(config, block_id).is_some()
 }
 
@@ -57,9 +62,9 @@ pub(crate) fn chance(config: &HylianLuckConfig, level: u32) -> f64 {
 }
 
 /// Rolls a bonus item key for breaking `block_id` with a sword at the given Herbalism `level`.
-pub(crate) fn roll_bonus_drop<'a>(
+pub(crate) fn roll_bonus_drop<'a, 'b>(
     config: &'a HylianLuckConfig,
-    block_id: &str,
+    block_id: impl Into<RegistryKey<'b>>,
     level: u32,
 ) -> Option<&'a str> {
     roll_bonus_drop_with(
@@ -71,9 +76,9 @@ pub(crate) fn roll_bonus_drop<'a>(
     )
 }
 
-fn roll_bonus_drop_with<'a>(
+fn roll_bonus_drop_with<'a, 'b>(
     config: &'a HylianLuckConfig,
-    block_id: &str,
+    block_id: impl Into<RegistryKey<'b>>,
     level: u32,
     chance_draw: f64,
     item_draw: usize,
@@ -96,6 +101,7 @@ mod tests {
     fn classifies_bushes_flowers_and_pots() {
         for block in [
             "short_grass",
+            "minecraft:short_grass",
             "tall_grass",
             "fern",
             "large_fern",
@@ -134,7 +140,15 @@ mod tests {
             assert_eq!(block_group(block), Some(HylianLuckGroup::Pots), "{block}");
         }
 
-        for block in ["wheat", "dirt", "stone", "sugar_cane", "bee_nest"] {
+        for block in [
+            "wheat",
+            "dirt",
+            "stone",
+            "sugar_cane",
+            "bee_nest",
+            "custom:short_grass",
+            "custom:potted_poppy",
+        ] {
             assert_eq!(block_group(block), None, "{block}");
         }
     }

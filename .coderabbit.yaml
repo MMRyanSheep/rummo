@@ -7,10 +7,10 @@ reviews:
   path_instructions:
     - path: "src/**/*.rs"
       instructions: |
-        Targets Rust 1.100+ (Edition 2024; `if let ... && ...` let-chains are valid) on single-threaded `wasm32-wasip3` (`pumpkin-plugin-api` 0.3.x, WIT `pumpkin:plugin@0.2.0`). Follow `AGENTS.md` and `docs/pumpkin-api.md` as the source of truth for host boundaries and deliberate workarounds.
+        Targets Rust 1.100+ (Edition 2024; `if let ... && ...` let-chains are valid) on single-threaded `wasm32-wasip3` (`pumpkin-plugin-api` from `feat/v0.3-plugin-api`, WIT `pumpkin:plugin@0.3.0`). Follow `AGENTS.md`, and treat `FIXME(pumpkin-upstream)` comments as deliberate workarounds for upstream gaps.
         Review discipline:
         - Never suggest unverified Pumpkin host methods, WIT fields, crate features, Tokio/Rayon/threads, new dependencies, `redb` schema changes, or speculative abstractions.
-        - Only report concrete, actionable bugs introduced or worsened by the diff. Do not raise theoretical host-side concurrent-mutation races or mid-host-call crashes where WIT `0.2.0` provides no atomic CAS or transaction primitive.
+        - Only report concrete, actionable bugs introduced or worsened by the diff. Do not raise theoretical host-side concurrent-mutation races or mid-host-call crashes where WIT `0.3.0` provides no atomic CAS or transaction primitive.
         - For late drops, same-position reordering, or interrupted GUI replacement, require a reachable sequence; an `.await` point alone proves neither callback cancellation nor event reordering.
         - `Mutex::lock().expect("<name> lock")` is the project convention for mutex poisoning (enforced by unit tests), not a forbidden `expect`.
     - path: "config/**/*.toml"
@@ -24,4 +24,3 @@ knowledge_base:
     enabled: true
     filePatterns:
       - "AGENTS.md"
-      - "docs/pumpkin-api.md"

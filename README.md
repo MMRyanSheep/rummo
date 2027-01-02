@@ -16,7 +16,7 @@
 > [!IMPORTANT]
 > Rummo is currently under active development.
 >
-> Targets Pumpkin's WebAssembly plugin runtime (`pumpkin-plugin-api` `0.3.0+26.4-26.70`).
+> Targets Pumpkin's WebAssembly plugin runtime (WIT `pumpkin:plugin@0.3.0`, currently pinned to `feat/v0.3-plugin-api` @ `a9c9933`; requires a Pumpkin server that supports plugin WIT `0.3.0`).
 
 ## Quick Start
 
@@ -69,7 +69,7 @@ Core systems (TOML configuration, embedded `redb` persistence, Boss Bar UI, `en_
 - Utility & Child Skills
   - [ ] **Alchemy**: Brewing XP, Catalysis level-scaled brewing speedup, and Concoctions custom potion recipes with tiered unlocks
   - [ ] **Salvage**: Scrap Collector (durability-scaled material recovery) and Arcane Salvage (enchantment extraction into enchanted books with interactive UI)
-  - [ ] **Smelting**: Understanding the Art (XP bonus), Fuel Efficiency, and Second Smelt (double furnace output)
+  - [ ] **Smelting**: Fuel Efficiency and Second Smelt (double furnace output)
   - [ ] **Child Skill Derivation**: Dynamic level calculation for derived skills — Salvage (`Forging + Fishing`) and Smelting (`Mining + Forging`)
   - [ ] **New Skill Commands, Permissions & Configs**: `/<skill>` panels, permission nodes, and TOML configs (drop, loot, recipe, and salvage tables) across all 12 planned skills
 

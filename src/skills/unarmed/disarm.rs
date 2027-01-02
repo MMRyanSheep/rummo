@@ -1,9 +1,11 @@
 use pumpkin_plugin_api::Player;
+use pumpkin_plugin_api::inventory::{InventoryTransfer, TransactionError};
 
 pub(crate) const MIN_LEVEL: u32 = 100;
 const DISARM_CHANCE: f64 = 0.33;
 /// Inventory slots outside the hotbar.
 const STORAGE_SLOTS: std::ops::Range<u32> = 9..36;
+const MAX_TRANSFER_ATTEMPTS: usize = 3;
 
 pub(crate) fn disarm_chance(level: u32) -> f64 {
     if level >= MIN_LEVEL {
@@ -19,35 +21,45 @@ pub(crate) async fn try_disarm(target: &Player, level: u32) {
         return;
     }
     let inventory = target.get_inventory();
-    let hand_slot = u32::from(inventory.get_selected_slot());
     let storage = inventory.as_inventory();
-    if storage.get_item(hand_slot).is_none() {
-        return;
-    }
-    let Some(candidate_slot) = STORAGE_SLOTS
-        .into_iter()
-        .find(|&slot| storage.get_item(slot).is_none())
-    else {
-        return;
-    };
-    // Remove from the pinned hotbar slot first so concurrent hotbar changes cannot duplicate the item
-    // or clear a replacement stack, then place into a currently empty storage slot with rollback.
-    let Some(stack) = storage.remove_item(hand_slot).await else {
-        return;
-    };
-    let target_slot = if storage.get_item(candidate_slot).is_none() {
-        Some(candidate_slot)
-    } else {
-        STORAGE_SLOTS
+    for _ in 0..MAX_TRANSFER_ATTEMPTS {
+        let hand_slot = u32::from(inventory.get_selected_slot());
+        let Some(expected_source) = storage.get_item(hand_slot) else {
+            return;
+        };
+        let amount = expected_source.get_count().await;
+        if amount == 0 {
+            return;
+        }
+        let Some(destination_slot) = STORAGE_SLOTS
             .into_iter()
-            .find(|&slot| slot != candidate_slot && storage.get_item(slot).is_none())
-    };
-    if let Some(slot) = target_slot {
-        storage.set_item(slot, Some(stack)).await;
-    } else if storage.get_item(hand_slot).is_none() {
-        storage.set_item(hand_slot, Some(stack)).await;
-    } else {
-        inventory.give_item(stack, true).await;
+            .find(|&slot| storage.get_item(slot).is_none())
+        else {
+            return;
+        };
+        match storage
+            .transfer_to(
+                &storage,
+                InventoryTransfer {
+                    source_slot: hand_slot,
+                    expected_source,
+                    destination_slot,
+                    expected_destination: None,
+                    amount,
+                },
+            )
+            .await
+        {
+            Ok(()) => return,
+            Err(TransactionError::Mismatch) => continue,
+            Err(
+                TransactionError::Busy | TransactionError::Disconnected | TransactionError::NoSpace,
+            ) => return,
+            Err(error) => {
+                tracing::warn!(?error, "Disarm inventory transfer failed");
+                return;
+            }
+        }
     }
 }
 

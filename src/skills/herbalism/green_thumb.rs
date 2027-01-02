@@ -7,14 +7,14 @@ use pumpkin_plugin_api::scheduler::schedule_delayed_task;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::sounds::SoundCategory;
 use pumpkin_plugin_api::world::BlockFlags;
-use pumpkin_plugin_api::{Block, ItemStack, Player, Result, Server, World};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result, Server, World};
 
 use super::config::GreenThumbConfig;
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
-use crate::vanilla_key;
 
 const MOSS_PLACE_SOUND: &str = "minecraft:block.moss.place";
 const GRASS_PLACE_SOUND: &str = "minecraft:block.grass.place";
@@ -132,8 +132,7 @@ impl ReplantTable {
 
         for &crop in REPLANT_CROPS {
             let block_id = crop.block_id();
-            let key = format!("minecraft:{block_id}");
-            let Some(block) = Block::from_name(&key) else {
+            let Some(block) = Block::of(block_id) else {
                 continue;
             };
             let states: Vec<(u16, Vec<(String, String)>)> = block
@@ -207,10 +206,10 @@ impl BlockConvertTable {
         let mut targets = vec![None; state_count];
 
         for &(source_id, target_id) in BLOCK_CONVERSIONS {
-            let Some(source) = Block::from_name(&format!("minecraft:{source_id}")) else {
+            let Some(source) = Block::of(source_id) else {
                 continue;
             };
-            let Some(target) = Block::from_name(&format!("minecraft:{target_id}")) else {
+            let Some(target) = Block::of(target_id) else {
                 continue;
             };
 
@@ -314,10 +313,15 @@ pub(crate) fn roll_crop(config: &GreenThumbConfig, level: u32) -> bool {
 }
 
 /// Attempts to consume 1 matching seed/crop item directly from `items`.
-pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_item: &str) -> bool {
-    let expected = vanilla_key(seed_item);
+pub(crate) async fn consume_seed_from_drops<'a>(
+    items: &mut Vec<ItemStack>,
+    seed_item: impl Into<RegistryKey<'a>>,
+) -> bool {
+    let Some(expected) = seed_item.into().vanilla() else {
+        return false;
+    };
     for (index, stack) in items.iter().enumerate() {
-        if vanilla_key(&stack.get_registry_key().await) == expected {
+        if RegistryKey::new(&stack.get_registry_key().await).vanilla() == Some(expected) {
             let count = stack.get_count().await;
             if count > 1 {
                 stack.set_count(count - 1).await;
@@ -332,30 +336,15 @@ pub(crate) async fn consume_seed_from_drops(items: &mut Vec<ItemStack>, seed_ite
 
 /// Fallback: attempts to consume 1 matching seed/crop item from the player's inventory or off-hand.
 pub(crate) async fn consume_seed_from_inventory(player: &Player, seed_item: &str) -> bool {
+    let Some(expected) = super::VanillaItemId::parse(seed_item) else {
+        return false;
+    };
     let inventory = player.get_inventory();
-    if inventory
-        .as_inventory()
-        .remove_by_id(seed_item.to_owned(), 1)
-        .await
-        == 0
-    {
-        inventory.sync();
-        return true;
+    match super::consume_checked(&inventory, super::ConsumeSource::Storage, expected).await {
+        super::CheckedConsume::Consumed => true,
+        super::CheckedConsume::Aborted => false,
+        super::CheckedConsume::NotFound => super::consume_off_hand(&inventory, expected).await,
     }
-    if let Some(off_hand) = inventory.get_off_hand()
-        && vanilla_key(&off_hand.get_registry_key().await) == vanilla_key(seed_item)
-    {
-        let count = off_hand.get_count().await;
-        if count > 1 {
-            off_hand.set_count(count - 1).await;
-            inventory.set_off_hand(Some(off_hand)).await;
-        } else {
-            inventory.set_off_hand(None).await;
-        }
-        inventory.sync();
-        return true;
-    }
-    false
 }
 
 // FIXME(pumpkin-upstream): Only called from `BlockDropItemEvent`, which is unfinished
@@ -388,15 +377,8 @@ fn has_valid_support(world: &World, pos: BlockPos, entry: ReplantEntry) -> bool 
         ReplantCrop::Wheat
         | ReplantCrop::Carrots
         | ReplantCrop::Potatoes
-        | ReplantCrop::Beetroots => {
-            let below = BlockPos {
-                x: pos.x,
-                y: pos.y - 1,
-                z: pos.z,
-            };
-            is_valid_support_block(entry.crop, &world.get_block(below).name)
-        }
-        ReplantCrop::NetherWart => {
+        | ReplantCrop::Beetroots
+        | ReplantCrop::NetherWart => {
             let below = BlockPos {
                 x: pos.x,
                 y: pos.y - 1,
@@ -419,24 +401,28 @@ fn has_valid_support(world: &World, pos: BlockPos, entry: ReplantEntry) -> bool 
     }
 }
 
-fn is_valid_support_block(crop: ReplantCrop, support_block_name: &str) -> bool {
+fn is_valid_support_block<'a>(
+    crop: ReplantCrop,
+    support_block_name: impl Into<RegistryKey<'a>>,
+) -> bool {
+    let support = support_block_name.into().vanilla();
     match crop {
         ReplantCrop::Wheat
         | ReplantCrop::Carrots
         | ReplantCrop::Potatoes
-        | ReplantCrop::Beetroots => vanilla_key(support_block_name) == Some("farmland"),
-        ReplantCrop::NetherWart => vanilla_key(support_block_name) == Some("soul_sand"),
+        | ReplantCrop::Beetroots => support == Some("farmland"),
+        ReplantCrop::NetherWart => support == Some("soul_sand"),
         ReplantCrop::Cocoa => matches!(
-            vanilla_key(support_block_name),
+            support,
             Some("jungle_log" | "stripped_jungle_log" | "jungle_wood" | "stripped_jungle_wood")
         ),
     }
 }
 
 /// Reports whether `block` can be converted by Green Thumb with wheat seeds.
-pub(crate) fn is_convertible_block(block: &str) -> bool {
+pub(crate) fn is_convertible_block<'a>(block: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(block),
+        block.into().vanilla(),
         Some("dirt" | "cobblestone" | "stone_bricks" | "cobblestone_wall" | "stone_brick_wall")
     )
 }
@@ -461,10 +447,10 @@ pub(crate) async fn try_convert_block(
     let Some(stack) = player.get_item_in_hand(hand) else {
         return false;
     };
-    if vanilla_key(&stack.get_registry_key().await) != Some("wheat_seeds") {
+    if RegistryKey::new(&stack.get_registry_key().await).vanilla() != Some("wheat_seeds") {
         return false;
     }
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -494,7 +480,7 @@ pub(crate) async fn try_convert_block(
     if gamemode != GameMode::Creative && !consume_hand_item(player, hand, "wheat_seeds").await {
         return false;
     }
-    if !same_online_session(server, player) {
+    if !super::same_online_session(server, player) {
         return false;
     }
 
@@ -509,7 +495,7 @@ pub(crate) async fn try_convert_block(
             f64::from(pos.y) + 0.5,
             f64::from(pos.z) + 0.5,
         );
-        let sound = if vanilla_key(block) == Some("dirt") {
+        let sound = if RegistryKey::new(block).vanilla() == Some("dirt") {
             GRASS_PLACE_SOUND
         } else {
             MOSS_PLACE_SOUND
@@ -531,31 +517,17 @@ pub(crate) async fn try_convert_block(
 }
 
 async fn consume_hand_item(player: &Player, hand: Hand, expected_id: &str) -> bool {
-    let inventory = player.get_inventory();
-    let Some(stack) = inventory.get_item_in_hand(hand) else {
+    let Some(expected) = super::VanillaItemId::parse(expected_id) else {
         return false;
     };
-    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
-        return false;
+    let inventory = player.get_inventory();
+    match hand {
+        Hand::Right => {
+            super::consume_checked(&inventory, super::ConsumeSource::MainHand, expected).await
+                == super::CheckedConsume::Consumed
+        }
+        Hand::Left => super::consume_off_hand(&inventory, expected).await,
     }
-    let count = stack.get_count().await;
-    if count == 0 {
-        return false;
-    }
-    if count > 1 {
-        stack.set_count(count - 1).await;
-        inventory.set_item_in_hand(hand, Some(stack)).await;
-    } else {
-        inventory.set_item_in_hand(hand, None).await;
-    }
-    inventory.sync();
-    true
-}
-
-fn same_online_session(server: &Server, player: &Player) -> bool {
-    server
-        .get_player_by_uuid(player.get_id())
-        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
 }
 
 #[cfg(test)]

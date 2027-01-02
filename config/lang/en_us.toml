@@ -187,10 +187,6 @@ description = "Unlocks salvaging damaged gear, returning materials scaled by rem
 name = "Arcane Salvage"
 description = "Chance per enchantment to extract enchantments onto an Enchanted Book when salvaging."
 
-[skill_panel.sub_skill.understanding_the_art]
-name = "Understanding the Art"
-description = "Increases vanilla experience gained when extracting smelted items from a furnace."
-
 [skill_panel.sub_skill.fuel_efficiency]
 name = "Fuel Efficiency"
 description = "Increases fuel burn duration in furnaces you supply."
@@ -241,7 +237,6 @@ salvage_damaged_unlocked = "Unlocked"
 salvage_damaged_locked = "Unlocks at Lv.{level}"
 arcane_salvage_full = "Arcane Salvage (Full)"
 arcane_salvage_partial = "Arcane Salvage (Partial)"
-smelting_xp_multiplier = "Furnace XP Multiplier"
 fuel_efficiency_multiplier = "Fuel Efficiency"
 second_smelt_chance = "Second Smelt Chance"
 green_thumb_crop_chance = "Green Thumb Replant Chance"

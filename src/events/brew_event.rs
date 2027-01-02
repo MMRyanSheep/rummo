@@ -10,7 +10,6 @@ use crate::skills::alchemy::recipes::{self, PotionContainer};
 use crate::skills::block_owner_tracker::BREWING_STANDS;
 use crate::skills::skill_manager::{SkillManager, SkillType, to_pumpkin_uuid};
 use crate::state::PluginState;
-use crate::vanilla_key;
 
 const BOTTLE_SLOTS: Range<u32> = 0..3;
 
@@ -54,12 +53,10 @@ impl EventHandler<BrewEvent> for BrewComplete {
                 continue;
             };
             let ingredient_key = ingredient_stack.get_registry_key().await;
-            let Some(ingredient_name) = vanilla_key(&ingredient_key) else {
+            let Some(ingredient_name) = recipes::canonical_vanilla_ingredient(&ingredient_key)
+            else {
                 continue;
             };
-            if !recipes::is_vanilla_ingredient(ingredient_name) {
-                continue;
-            }
             let ingredient_count = ingredient_stack.get_count().await;
 
             let mut brewed_bottles = 0u8;

@@ -10,6 +10,7 @@ use crate::abilities::active_ability_manager;
 use crate::async_batch::run_concurrent_batch;
 use crate::fast_hash::FxHashSet;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::axes::is_axe;
 use crate::skills::skill_manager::player_uuid;
 
@@ -369,8 +370,8 @@ pub(crate) fn wood_kind_from_state_id(state_id: u16) -> Option<WoodKind> {
 }
 
 /// Matches unstripped natural tree trunk, wood, root, and nether stem block IDs.
-pub(crate) fn wood_kind_from_block_id(id: &str) -> Option<WoodKind> {
-    match id {
+pub(crate) fn wood_kind_from_block_id<'a>(id: impl Into<RegistryKey<'a>>) -> Option<WoodKind> {
+    match id.into().vanilla()? {
         "oak_log" => Some(WoodKind::OakLog),
         "oak_wood" => Some(WoodKind::OakWood),
         "spruce_log" => Some(WoodKind::SpruceLog),
@@ -415,22 +416,26 @@ pub(crate) async fn try_fell_tree(
     if !is_axe(&stack.get_registry_key().await) {
         return;
     }
-    fell_tree_verified(world, origin_kind, origin, publish).await;
+    let _ = fell_tree_verified(world, origin_kind, origin, publish).await;
 }
 
 // FIXME(pumpkin-upstream): Survival-mode Tree Feller invokes this from
 // `BlockDropItemEvent`, which is unfinished upstream, so survival-mode felling does not
 // take effect in-game yet (only the `!should_drop` path in `block_break_event.rs` runs).
 /// Fells a tree after the caller has already verified Tree Feller is active and an axe is held.
+///
+/// Returns completed extra-block removals on normal completion so the caller can merge them
+/// asynchronously into existing drops. `publish` is only invoked from `Drop` if felling is
+/// interrupted before completion.
 pub(crate) async fn fell_tree_verified(
     world: &World,
     origin_kind: WoodKind,
     origin: BlockPos,
     publish: impl FnMut(&[(WoodKind, u16)]),
-) {
+) -> Vec<(WoodKind, u16)> {
     let Some(table) = BLOCK_TABLE.get() else {
         tracing::error!("Tree Feller block table is not initialized");
-        return;
+        return Vec::new();
     };
 
     let min_y = world.get_min_y();
@@ -443,7 +448,7 @@ pub(crate) async fn fell_tree_verified(
                 (state_id, table.classify(state_id))
             })
     }) else {
-        return;
+        return Vec::new();
     };
     drop(chunks);
 
@@ -477,10 +482,44 @@ pub(crate) async fn fell_tree_verified(
         run_concurrent_batch(futures, |kind| pending_drops.record_removed(kind)).await;
         batch_claims.release();
     }
+    pending_drops.finish()
 }
 
 // FIXME(pumpkin-upstream): Only used by `BlockDropItemEvent` to attach felled log drops;
 // cannot take effect until upstream finishes `BlockDropItemEvent`.
+/// Merges felled log drops into matching existing stacks, appending overflow stacks.
+pub(crate) async fn merge_drops(items: &mut Vec<ItemStack>, drops: &[(WoodKind, u16)]) {
+    let existing_len = items.len();
+    for &(kind, total) in drops {
+        let mut remaining = total;
+        if remaining == 0 {
+            continue;
+        }
+        let key = kind.item_key();
+        for stack in &items[..existing_len] {
+            if remaining == 0 {
+                break;
+            }
+            if !stack.is_similar(ItemStack::new(key, 1)).await {
+                continue;
+            }
+            let count = stack.get_count().await;
+            if count == 0 {
+                continue;
+            }
+            let max_count = stack.get_max_count().await;
+            if let Some(new_count) = merge_into_stack_count(count, max_count, &mut remaining) {
+                stack.set_count(new_count).await;
+            }
+        }
+        for stack_count in split_stack_counts(remaining, LOG_MAX_STACK_SIZE) {
+            items.push(ItemStack::new(key, stack_count));
+        }
+    }
+}
+
+// FIXME(pumpkin-upstream): Only used by `BlockDropItemEvent` as a synchronous fallback
+// when Tree Feller is interrupted mid-felling.
 /// Appends merged stacked log items to a block drop list.
 pub(crate) fn append_drops(items: &mut Vec<ItemStack>, drops: &[(WoodKind, u16)]) {
     for &(kind, total) in drops {
@@ -489,6 +528,21 @@ pub(crate) fn append_drops(items: &mut Vec<ItemStack>, drops: &[(WoodKind, u16)]
             items.push(ItemStack::new(key, stack_count));
         }
     }
+}
+
+fn merge_into_stack_count(existing_count: u8, max_count: u8, remaining: &mut u16) -> Option<u8> {
+    if existing_count == 0 || *remaining == 0 {
+        return None;
+    }
+    let limit = u16::from(max_count.max(1));
+    let current = u16::from(existing_count);
+    let space = limit.saturating_sub(current);
+    if space == 0 {
+        return None;
+    }
+    let added = (*remaining).min(space);
+    *remaining -= added;
+    Some((current + added) as u8)
 }
 
 fn split_stack_counts(mut total: u16, max_stack: u16) -> impl Iterator<Item = u8> {
@@ -889,6 +943,12 @@ impl<F: FnMut(&[(WoodKind, u16)])> PendingDropGuard<F> {
     fn record_removed(&mut self, kind: WoodKind) {
         self.removed_counts[kind as usize] += 1;
     }
+
+    fn finish(mut self) -> Vec<(WoodKind, u16)> {
+        let drops = counts_to_drops(&self.removed_counts);
+        self.removed_counts = [0; WOOD_KIND_COUNT];
+        drops
+    }
 }
 
 impl<F: FnMut(&[(WoodKind, u16)])> Drop for PendingDropGuard<F> {
@@ -914,6 +974,7 @@ mod tests {
     fn recognizes_only_unstripped_natural_wood_blocks() {
         for (id, expected) in [
             ("oak_log", WoodKind::OakLog),
+            ("minecraft:oak_log", WoodKind::OakLog),
             ("oak_wood", WoodKind::OakWood),
             ("spruce_log", WoodKind::SpruceLog),
             ("birch_log", WoodKind::BirchLog),
@@ -943,6 +1004,7 @@ mod tests {
             "mushroom_stem",
             "shroomlight",
             "stone",
+            "custom:oak_log",
         ] {
             assert_eq!(wood_kind_from_block_id(rejected), None, "{rejected}");
         }
@@ -1206,6 +1268,36 @@ mod tests {
     }
 
     #[test]
+    fn merges_drops_into_existing_stack_up_to_limit() {
+        let mut remaining = 5;
+        assert_eq!(merge_into_stack_count(1, 64, &mut remaining), Some(6));
+        assert_eq!(remaining, 0);
+
+        let mut remaining = 79;
+        assert_eq!(merge_into_stack_count(1, 64, &mut remaining), Some(64));
+        assert_eq!(remaining, 16);
+        assert_eq!(
+            split_stack_counts(remaining, LOG_MAX_STACK_SIZE).collect::<Vec<_>>(),
+            vec![16]
+        );
+
+        let mut remaining = 5;
+        assert_eq!(merge_into_stack_count(64, 64, &mut remaining), None);
+        assert_eq!(remaining, 5);
+
+        let mut remaining = 5;
+        assert_eq!(merge_into_stack_count(0, 64, &mut remaining), None);
+        assert_eq!(remaining, 5);
+
+        let mut remaining = 20;
+        assert_eq!(merge_into_stack_count(1, 16, &mut remaining), Some(16));
+        assert_eq!(remaining, 5);
+
+        let mut remaining = 0;
+        assert_eq!(merge_into_stack_count(1, 64, &mut remaining), None);
+    }
+
+    #[test]
     fn block_claim_guard_rejects_duplicates_until_released() {
         let claims = Mutex::new(FxHashSet::default());
         let world: Arc<str> = Arc::from("overworld");
@@ -1238,6 +1330,16 @@ mod tests {
             first.record_removed(WoodKind::OakWood);
         }
         assert_eq!(first_drops, [(WoodKind::OakLog, 2), (WoodKind::OakWood, 1)]);
+
+        let mut fallback_called = false;
+        let finished = {
+            let mut guard = PendingDropGuard::new(|_| fallback_called = true);
+            guard.record_removed(WoodKind::SpruceLog);
+            guard.record_removed(WoodKind::SpruceLog);
+            guard.finish()
+        };
+        assert!(!fallback_called);
+        assert_eq!(finished, [(WoodKind::SpruceLog, 2)]);
     }
 
     #[test]

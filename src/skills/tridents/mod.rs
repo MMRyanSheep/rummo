@@ -1,14 +1,14 @@
 pub(crate) mod config;
 
 use self::config::{TridentsConfig, TridentsExperienceConfig};
+use crate::keys::RegistryKey;
 use crate::skills::combat::{MeleeHit, RangedHit};
 use crate::skills::skill_manager::{SkillManager, SkillType};
-use crate::vanilla_key;
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
-pub(crate) fn is_trident(key: &str) -> bool {
-    vanilla_key(key) == Some("trident")
+pub(crate) fn is_trident<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("trident")
 }
 
 /// Tridents experience awarded for one melee or thrown trident hit, scaled by damage and PvP/PvE.

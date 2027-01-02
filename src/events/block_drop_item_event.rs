@@ -10,6 +10,7 @@ use crate::abilities::active_ability_manager;
 use crate::abilities::woodcutting::tree_feller;
 use crate::enchantments::auto_smelt;
 use crate::i18n;
+use crate::keys::RegistryKey;
 use crate::skills::axes::is_axe;
 use crate::skills::excavation;
 use crate::skills::herbalism;
@@ -20,7 +21,6 @@ use crate::skills::mining::{
 use crate::skills::placed_block_tracker;
 use crate::skills::skill_manager::{SkillManager, SkillType, player_uuid};
 use crate::state::PluginState;
-use crate::vanilla_key;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
     context.register_event_handler(BlockDropItems { state }, EventPriority::Highest, true);
@@ -61,17 +61,19 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
             if !is_axe(&hand.get_registry_key().await) {
                 return;
             }
-            let expected = vanilla_key(kind.item_key());
+            let Some(expected) = RegistryKey::new(kind.item_key()).vanilla() else {
+                return;
+            };
             let mut drops_origin = false;
             for stack in &data.items {
                 let key = stack.get_registry_key().await;
                 if is_container_item(&key) {
                     return;
                 }
-                drops_origin |= vanilla_key(&key) == expected;
+                drops_origin |= RegistryKey::new(&key).vanilla() == Some(expected);
             }
             if drops_origin {
-                tree_feller::fell_tree_verified(
+                let drops = tree_feller::fell_tree_verified(
                     &data.target_world,
                     kind,
                     data.block_pos,
@@ -80,6 +82,10 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
                     },
                 )
                 .await;
+                drop(data);
+                if !drops.is_empty() {
+                    apply_tree_drops_async(&event, &drops).await;
+                }
             }
             return;
         }
@@ -268,6 +274,32 @@ impl EventHandler<BlockDropItemEvent> for BlockDropItems {
     }
 }
 
+async fn apply_tree_drops_async(
+    event: &EventRef<'_, BlockDropItemEvent>,
+    drops: &[(tree_feller::WoodKind, u16)],
+) {
+    // A failed set consumes the record. Retry only against the same live event.
+    let mut last_error = None;
+    for _ in 0..2 {
+        match event.get() {
+            Ok(mut current) => {
+                if current.cancelled {
+                    return;
+                }
+                tree_feller::merge_drops(&mut current.items, drops).await;
+                match event.set(current) {
+                    Ok(()) => return,
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if let Some(error) = last_error {
+        tracing::error!(%error, "Failed to apply tree feller block drops");
+    }
+}
+
 fn apply_tree_drops(
     event: &EventRef<'_, BlockDropItemEvent>,
     drops: &[(tree_feller::WoodKind, u16)],
@@ -326,9 +358,9 @@ pub(crate) async fn multiply_stacks(items: &mut Vec<ItemStack>, multiplier: Drop
     items.extend(overflow);
 }
 
-pub(crate) fn is_container_item(key: &str) -> bool {
+pub(crate) fn is_container_item<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "chest"
                 | "trapped_chest"

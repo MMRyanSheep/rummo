@@ -3,9 +3,9 @@ pub(crate) mod cripple;
 pub(crate) mod crush;
 
 use self::config::MacesConfig;
+use crate::keys::RegistryKey;
 use crate::skills::combat::{self, CombatTarget, MeleeHit};
 use crate::skills::skill_manager::SkillType;
-use crate::vanilla_key;
 
 /// Awards Maces melee experience and applies Maces hit effects, returning the updated damage.
 pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &MacesConfig) -> f32 {
@@ -43,8 +43,8 @@ pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &MacesConfig) -> f
 /// Maximum per-hit damage counted toward Maces experience.
 const MAX_EXPERIENCE_DAMAGE: f32 = 100.0;
 
-pub(crate) fn is_mace(key: &str) -> bool {
-    vanilla_key(key) == Some("mace")
+pub(crate) fn is_mace<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("mace")
 }
 
 /// Maces combat experience for one hit, capped at 100 damage before PvE scaling.

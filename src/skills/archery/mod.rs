@@ -1,16 +1,16 @@
 pub(crate) mod config;
 pub(crate) mod shot_tracker;
 
+use crate::keys::RegistryKey;
 use crate::skills::combat::RangedHit;
 use crate::skills::skill_manager::{SkillManager, SkillType};
-use crate::vanilla_key;
 
 use self::config::ArcheryExperienceConfig;
 
 const PVE_EXPERIENCE_MULTIPLIER: f64 = 0.5;
 
-pub(crate) fn is_bow(key: &str) -> bool {
-    vanilla_key(key) == Some("bow")
+pub(crate) fn is_bow<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
+    key.into().vanilla() == Some("bow")
 }
 
 /// Converts a recorded bow draw `force` into the Archery experience multiplier in `[0.0, 1.0]`.

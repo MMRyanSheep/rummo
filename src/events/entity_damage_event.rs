@@ -6,7 +6,8 @@ use crate::skills::acrobatics;
 use crate::skills::skill_manager::{SkillManager, SkillType};
 
 pub(crate) fn register(context: &Context) {
-    context.register_event_handler(EntityDamage, EventPriority::Normal, true);
+    // Run after protection/god-mode plugins cancel damage so fall XP and dodge never fire on cancelled hits.
+    context.register_event_handler(EntityDamage, EventPriority::Highest, true);
 }
 
 struct EntityDamage;

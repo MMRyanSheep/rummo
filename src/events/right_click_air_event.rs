@@ -10,11 +10,11 @@ use pumpkin_plugin_api::{Context, Server};
 use crate::abilities::ability_manager::AbilityId;
 use crate::abilities::active_ability_manager;
 use crate::abilities::herbalism::green_terra::is_hoe;
+use crate::keys::RegistryKey;
 use crate::skills::axes::is_axe;
 use crate::skills::excavation::is_shovel;
 use crate::skills::mining::is_pickaxe;
 use crate::state::PluginState;
-use crate::vanilla_key;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
     context.register_event_handler(RightClickAir { state }, EventPriority::Normal, false);
@@ -55,14 +55,20 @@ impl EventHandler<PlayerInteractEvent> for RightClickAir {
     }
 }
 
-fn category_for_registry_key(key: &str) -> HeldItemCategory {
-    match vanilla_key(key) {
-        Some("air") => HeldItemCategory::Unarmed,
-        Some(id) if is_axe(id) => HeldItemCategory::Axes,
-        Some(id) if is_hoe(id) => HeldItemCategory::Herbalism,
-        Some(id) if is_shovel(id) => HeldItemCategory::Excavation,
-        Some(id) if is_pickaxe(id) => HeldItemCategory::Mining,
-        _ => HeldItemCategory::Other,
+fn category_for_registry_key<'a>(key: impl Into<RegistryKey<'a>>) -> HeldItemCategory {
+    let key = key.into();
+    if key.is_air() {
+        HeldItemCategory::Unarmed
+    } else if is_axe(key) {
+        HeldItemCategory::Axes
+    } else if is_hoe(key) {
+        HeldItemCategory::Herbalism
+    } else if is_shovel(key) {
+        HeldItemCategory::Excavation
+    } else if is_pickaxe(key) {
+        HeldItemCategory::Mining
+    } else {
+        HeldItemCategory::Other
     }
 }
 

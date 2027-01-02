@@ -6,6 +6,7 @@ mod enchantments;
 mod events;
 mod fast_hash;
 mod i18n;
+mod keys;
 mod runtime_state;
 mod settings;
 pub mod skills;
@@ -77,16 +78,6 @@ fn init_trackers(context: &Context, state: &Arc<PluginState>) -> Result<()> {
 
 fn schedule_cleanups(context: &Context, state: &PluginState) {
     runtime_state::schedule_cleanup(context, state);
-}
-
-/// Returns the unnamespaced path for vanilla `minecraft:` keys and bare keys,
-/// rejecting custom namespaces (e.g. `custom:iron_axe`).
-pub(crate) fn vanilla_key(key: &str) -> Option<&str> {
-    match key.split_once(':') {
-        Some(("minecraft", path)) => Some(path),
-        Some(_) => None,
-        None => Some(key),
-    }
 }
 
 pumpkin_plugin_api::register_plugin!(Rummo);

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rummo is a Rust WebAssembly (`wasm32-wasip3`) plugin for the Pumpkin Minecraft server (`pumpkin-plugin-api` 0.3.x, WIT `pumpkin:plugin@0.2.0`).
+Rummo is a Rust WebAssembly (`wasm32-wasip3`) plugin for the Pumpkin Minecraft server (`pumpkin-plugin-api` from `feat/v0.3-plugin-api`, WIT `pumpkin:plugin@0.3.0`).
 
 If the maintainer overrides this file, follow them — **except** agents never open pull requests, even when asked.
 

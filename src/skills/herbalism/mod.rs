@@ -6,9 +6,15 @@ pub(crate) mod shroom_thumb;
 
 use std::sync::OnceLock;
 
-use pumpkin_plugin_api::{Block, Result};
+use pumpkin_plugin_api::common::Hand;
+use pumpkin_plugin_api::inventory::{Inventory, PlayerInventory, SlotEditBatch, TransactionError};
+use pumpkin_plugin_api::{Block, BlockTypeExt, ItemStack, Player, Result, Server};
 
+use crate::keys::RegistryKey;
 use crate::skills::block_experience::BlockExperienceConfig;
+
+const STORAGE_SLOT_COUNT: u32 = 36;
+const MAX_CONSUME_ATTEMPTS: usize = 2;
 
 const AGEABLE_CROPS: &[&str] = &[
     "wheat",
@@ -44,8 +50,7 @@ impl MatureCropTable {
         let state_count = Block::total_state_count() as usize;
         let mut mature = Vec::new();
         for &crop in AGEABLE_CROPS {
-            let key = format!("minecraft:{crop}");
-            let Some(block) = Block::from_name(&key) else {
+            let Some(block) = Block::of(crop) else {
                 continue;
             };
             for state in block.get_states() {
@@ -89,8 +94,8 @@ pub(crate) fn is_mature_crop_state_id(state_id: u16) -> Option<bool> {
 }
 
 /// Minimum `age` block-state property required before a crop awards Herbalism experience.
-pub(crate) fn minimum_harvest_age(block_id: &str) -> Option<u8> {
-    match block_id {
+pub(crate) fn minimum_harvest_age<'a>(block_id: impl Into<RegistryKey<'a>>) -> Option<u8> {
+    match block_id.into().vanilla()? {
         "wheat" | "carrots" | "potatoes" => Some(7),
         "beetroots" | "nether_wart" => Some(3),
         "cocoa" | "sweet_berry_bush" => Some(2),
@@ -99,7 +104,10 @@ pub(crate) fn minimum_harvest_age(block_id: &str) -> Option<u8> {
 }
 
 /// Reports whether a block with the given state properties is mature enough to award Herbalism XP.
-pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) -> bool {
+pub(crate) fn is_harvestable<'a>(
+    block_id: impl Into<RegistryKey<'a>>,
+    properties: &[(String, String)],
+) -> bool {
     let Some(min_age) = minimum_harvest_age(block_id) else {
         return true;
     };
@@ -108,12 +116,187 @@ pub(crate) fn is_harvestable(block_id: &str, properties: &[(String, String)]) ->
         .any(|(key, value)| key == "age" && value.parse::<u8>().is_ok_and(|age| age >= min_age))
 }
 
+/// Normalized vanilla item ID without the `minecraft:` namespace prefix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct VanillaItemId<'a>(&'a str);
+
+impl<'a> VanillaItemId<'a> {
+    fn parse(key: impl Into<RegistryKey<'a>>) -> Option<Self> {
+        key.into().vanilla().map(Self)
+    }
+
+    fn as_str(self) -> &'a str {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ConsumeSource {
+    MainHand,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CheckedConsume {
+    Consumed,
+    NotFound,
+    Aborted,
+}
+
+async fn decrement_replacement(stack: &ItemStack, count: u8) -> Option<ItemStack> {
+    if count > 1 {
+        Some(stack.with_count(count - 1).await)
+    } else {
+        None
+    }
+}
+
+async fn match_stack(stack: ItemStack, expected: VanillaItemId<'_>) -> Option<(ItemStack, u8)> {
+    if RegistryKey::new(&stack.get_registry_key().await).vanilla() != Some(expected.as_str()) {
+        return None;
+    }
+    let count = stack.get_count().await;
+    (count > 0).then_some((stack, count))
+}
+
+/// Reads `slot` if it holds a non-empty stack matching `expected`.
+async fn read_matching_slot(
+    storage: &Inventory,
+    slot: u32,
+    expected: VanillaItemId<'_>,
+) -> Option<(ItemStack, u8)> {
+    match_stack(storage.get_item(slot)?, expected).await
+}
+
+/// Finds the first matching non-empty stack in main storage (`0..36`) via host-side slot lookup.
+async fn find_matching_storage_slot(
+    storage: &Inventory,
+    expected: VanillaItemId<'_>,
+    exclude_slot: Option<u32>,
+) -> Option<(u32, ItemStack, u8)> {
+    for slot in storage.all_slots_by_id(expected.as_str()) {
+        if slot >= STORAGE_SLOT_COUNT || exclude_slot == Some(slot) {
+            continue;
+        }
+        if let Some((stack, count)) = read_matching_slot(storage, slot, expected).await {
+            return Some((slot, stack, count));
+        }
+    }
+    None
+}
+
+async fn consume_checked_inner(
+    inventory: &PlayerInventory,
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
+    capture_refund: bool,
+) -> (CheckedConsume, Option<ItemStack>) {
+    let storage = inventory.as_inventory();
+    for _ in 0..MAX_CONSUME_ATTEMPTS {
+        let located = match source {
+            ConsumeSource::MainHand => {
+                let slot = u32::from(inventory.get_selected_slot());
+                read_matching_slot(&storage, slot, expected)
+                    .await
+                    .map(|(stack, count)| (slot, stack, count))
+            }
+            ConsumeSource::Storage => find_matching_storage_slot(&storage, expected, None).await,
+        };
+        let Some((slot, expected_stack, count)) = located else {
+            return (CheckedConsume::NotFound, None);
+        };
+        let refund = if capture_refund {
+            Some(expected_stack.with_count(1).await)
+        } else {
+            None
+        };
+        let replacement = decrement_replacement(&expected_stack, count).await;
+        match SlotEditBatch::new()
+            .replace(slot, Some(expected_stack), replacement)
+            .commit(&storage)
+            .await
+        {
+            Ok(()) => return (CheckedConsume::Consumed, refund),
+            Err(TransactionError::Mismatch) => continue,
+            Err(_) => return (CheckedConsume::Aborted, None),
+        }
+    }
+    (CheckedConsume::Aborted, None)
+}
+
+/// Atomically consumes 1 matching item from `source` (`0..36`) using `apply_checked`.
+async fn consume_checked(
+    inventory: &PlayerInventory,
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
+) -> CheckedConsume {
+    consume_checked_inner(inventory, source, expected, false)
+        .await
+        .0
+}
+
+/// Atomically consumes 1 matching item from `source` (`0..36`) and returns a 1-item snapshot
+/// preserving components for refunding if a follow-up off-hand operation fails.
+async fn consume_checked_with_refund(
+    inventory: &PlayerInventory,
+    source: ConsumeSource,
+    expected: VanillaItemId<'_>,
+) -> Option<ItemStack> {
+    consume_checked_inner(inventory, source, expected, true)
+        .await
+        .1
+}
+
+/// Consumes 1 matching item from the player's off-hand slot.
+///
+/// Pumpkin 0.3's `Inventory::apply_checked` only addresses the 36 main storage slots (`0..36`),
+/// not the off-hand equipment slot (`40`), so off-hand updates remain on `PlayerInventory`.
+async fn consume_off_hand(inventory: &PlayerInventory, expected: VanillaItemId<'_>) -> bool {
+    let Some(stack) = inventory.get_off_hand() else {
+        return false;
+    };
+    let Some((stack, count)) = match_stack(stack, expected).await else {
+        return false;
+    };
+    let replacement = decrement_replacement(&stack, count).await;
+    inventory.set_item_in_hand(Hand::Left, replacement).await;
+    true
+}
+
+/// Reports whether the player's off-hand holds a non-empty stack matching `expected`.
+async fn has_off_hand_item(inventory: &PlayerInventory, expected: VanillaItemId<'_>) -> bool {
+    let Some(stack) = inventory.get_off_hand() else {
+        return false;
+    };
+    match_stack(stack, expected).await.is_some()
+}
+
+/// Reports whether `player` still matches the currently online entity for that UUID.
+fn same_online_session(server: &Server, player: &Player) -> bool {
+    server
+        .get_player_by_uuid(player.get_id())
+        .is_some_and(|online| online.as_entity().get_id() == player.as_entity().get_id())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn age_props(age: &str) -> Vec<(String, String)> {
         vec![("age".to_owned(), age.to_owned())]
+    }
+
+    #[test]
+    fn parses_vanilla_item_ids_and_rejects_custom_namespaces() {
+        assert_eq!(
+            VanillaItemId::parse("wheat_seeds").map(VanillaItemId::as_str),
+            Some("wheat_seeds")
+        );
+        assert_eq!(
+            VanillaItemId::parse("minecraft:wheat_seeds").map(VanillaItemId::as_str),
+            Some("wheat_seeds")
+        );
+        assert_eq!(VanillaItemId::parse("custom:wheat_seeds"), None);
     }
 
     #[test]
@@ -160,11 +343,16 @@ mod tests {
             "horn_coral",
             "bee_nest",
             "kelp",
+            "custom:wheat",
         ] {
             assert_eq!(minimum_harvest_age(block), None, "{block}");
             assert!(is_harvestable(block, &[]), "{block}");
             assert!(is_harvestable(block, &age_props("0")), "{block}");
         }
+
+        assert_eq!(minimum_harvest_age("minecraft:wheat"), Some(7));
+        assert!(!is_harvestable("minecraft:wheat", &age_props("6")));
+        assert!(is_harvestable("minecraft:wheat", &age_props("7")));
     }
 
     #[test]

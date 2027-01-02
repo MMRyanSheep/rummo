@@ -3,9 +3,9 @@ pub(crate) mod mastery;
 pub(crate) mod momentum;
 
 use self::config::SpearsConfig;
+use crate::keys::RegistryKey;
 use crate::skills::combat::{self, MeleeHit};
 use crate::skills::skill_manager::SkillType;
-use crate::vanilla_key;
 
 /// Awards Spears melee experience and applies Spears hit effects, returning the updated damage.
 pub(crate) async fn try_melee_hit(hit: &MeleeHit<'_>, config: &SpearsConfig) -> f32 {
@@ -32,9 +32,9 @@ pub(crate) const FULL_ATTACK_STRENGTH: f64 = 1.0;
 const MAX_EXPERIENCE_DAMAGE: f32 = 100.0;
 const SPEAR_EXPERIENCE_MULTIPLIER: u32 = 5;
 
-pub(crate) fn is_spear(key: &str) -> bool {
+pub(crate) fn is_spear<'a>(key: impl Into<RegistryKey<'a>>) -> bool {
     matches!(
-        vanilla_key(key),
+        key.into().vanilla(),
         Some(
             "wooden_spear"
                 | "stone_spear"

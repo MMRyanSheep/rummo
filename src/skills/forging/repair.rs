@@ -2,7 +2,7 @@ use pumpkin_plugin_api::item_stack::EnchantmentValue;
 use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
 use pumpkin_plugin_api::{Enchantment, ItemStack};
 
-use crate::vanilla_key;
+use crate::keys::RegistryKey;
 
 const REPAIR_DIVISOR: i32 = 4;
 const MAX_BONUS_LEVEL: u32 = 100;
@@ -39,8 +39,8 @@ impl RepairMaterial {
         }
     }
 
-    pub(crate) fn matches(self, key: &str) -> bool {
-        let Some(id) = vanilla_key(key) else {
+    pub(crate) fn matches<'a>(self, key: impl Into<RegistryKey<'a>>) -> bool {
+        let Some(id) = key.into().vanilla() else {
             return false;
         };
         match self {
@@ -85,8 +85,8 @@ pub(crate) struct RepairPlan {
 }
 
 /// Vanilla max durability and repair material for all pickaxes, axes, and swords.
-pub(crate) fn tool_spec(key: &str) -> Option<ToolSpec> {
-    let (max_damage, material) = match vanilla_key(key)? {
+pub(crate) fn tool_spec<'a>(key: impl Into<RegistryKey<'a>>) -> Option<ToolSpec> {
+    let (max_damage, material) = match key.into().vanilla()? {
         "wooden_pickaxe" | "wooden_axe" | "wooden_sword" => (59, RepairMaterial::Planks),
         "stone_pickaxe" | "stone_axe" | "stone_sword" => (131, RepairMaterial::Stone),
         "copper_pickaxe" | "copper_axe" | "copper_sword" => (190, RepairMaterial::CopperIngot),

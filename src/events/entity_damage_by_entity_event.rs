@@ -11,7 +11,8 @@ use crate::skills::{archery, axes, crossbows, maces, spears, swords, taming, tri
 use crate::state::PluginState;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
-    context.register_event_handler(EntityDamageByEntity { state }, EventPriority::Normal, true);
+    // Run after PvP/region protection plugins cancel combat so XP and combat side effects only apply to live hits.
+    context.register_event_handler(EntityDamageByEntity { state }, EventPriority::Highest, true);
 }
 
 struct EntityDamageByEntity {
