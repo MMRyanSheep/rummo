@@ -137,16 +137,6 @@ async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other
             let mut found_in_storage = false;
             for _ in 0..MAX_PAIR_ATTEMPTS {
                 let held_slot = u32::from(inventory.get_selected_slot());
-                let Some(held_stack) = storage.get_item(held_slot) else {
-                    return false;
-                };
-                if vanilla_key(&held_stack.get_registry_key().await) != Some(held_id) {
-                    return false;
-                }
-                let held_count = held_stack.get_count().await;
-                if held_count == 0 {
-                    return false;
-                }
                 let Some((other_slot, other_stack, other_count)) =
                     super::find_matching_storage_slot(&storage, other_id, Some(held_slot)).await
                 else {
@@ -154,6 +144,11 @@ async fn consume_mushroom_pair(player: &Player, hand: Hand, held_id: &str, other
                     break;
                 };
                 found_in_storage = true;
+                let Some((held_stack, held_count)) =
+                    super::read_matching_slot(&storage, held_slot, held_id).await
+                else {
+                    return false;
+                };
                 let held_replacement = super::decrement_replacement(&held_stack, held_count).await;
                 let other_replacement =
                     super::decrement_replacement(&other_stack, other_count).await;

@@ -129,24 +129,30 @@ pub(crate) async fn decrement_replacement(stack: &ItemStack, count: u8) -> Optio
     }
 }
 
-pub(crate) async fn find_matching_storage_slot(
+pub(super) async fn read_matching_slot(
+    storage: &Inventory,
+    slot: u32,
+    expected_id: &str,
+) -> Option<(ItemStack, u8)> {
+    let stack = storage.get_item(slot)?;
+    if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
+        return None;
+    }
+    let count = stack.get_count().await;
+    (count > 0).then_some((stack, count))
+}
+
+pub(super) async fn find_matching_storage_slot(
     storage: &Inventory,
     expected_id: &str,
     exclude_slot: Option<u32>,
 ) -> Option<(u32, ItemStack, u8)> {
-    let size = storage.get_size().min(STORAGE_SLOT_COUNT);
-    for slot in 0..size {
-        if exclude_slot == Some(slot) {
+    let expected_id = vanilla_key(expected_id)?;
+    for slot in storage.all_slots_by_id(expected_id) {
+        if slot >= STORAGE_SLOT_COUNT || exclude_slot == Some(slot) {
             continue;
         }
-        let Some(stack) = storage.get_item(slot) else {
-            continue;
-        };
-        if vanilla_key(&stack.get_registry_key().await) != Some(expected_id) {
-            continue;
-        }
-        let count = stack.get_count().await;
-        if count > 0 {
+        if let Some((stack, count)) = read_matching_slot(storage, slot, expected_id).await {
             return Some((slot, stack, count));
         }
     }
@@ -154,23 +160,19 @@ pub(crate) async fn find_matching_storage_slot(
 }
 
 /// Atomically consumes 1 matching item from the player's selected hotbar slot using `apply_checked`.
-pub(crate) async fn consume_main_hand_checked(
+pub(super) async fn consume_main_hand_checked(
     inventory: &PlayerInventory,
     expected_id: &str,
 ) -> bool {
+    let Some(expected_id) = vanilla_key(expected_id) else {
+        return false;
+    };
     let storage = inventory.as_inventory();
     for _ in 0..MAX_CONSUME_ATTEMPTS {
         let slot = u32::from(inventory.get_selected_slot());
-        let Some(expected) = storage.get_item(slot) else {
+        let Some((expected, count)) = read_matching_slot(&storage, slot, expected_id).await else {
             return false;
         };
-        if vanilla_key(&expected.get_registry_key().await) != Some(expected_id) {
-            return false;
-        }
-        let count = expected.get_count().await;
-        if count == 0 {
-            return false;
-        }
         let replacement = decrement_replacement(&expected, count).await;
         match SlotEditBatch::new()
             .replace(slot, Some(expected), replacement)
@@ -187,21 +189,15 @@ pub(crate) async fn consume_main_hand_checked(
 
 /// Atomically consumes 1 matching item from the player's selected hotbar slot and returns a
 /// 1-item snapshot suitable for refunding if a follow-up off-hand operation fails.
-pub(crate) async fn consume_main_hand_checked_with_refund(
+pub(super) async fn consume_main_hand_checked_with_refund(
     inventory: &PlayerInventory,
     expected_id: &str,
 ) -> Option<ItemStack> {
+    let expected_id = vanilla_key(expected_id)?;
     let storage = inventory.as_inventory();
     for _ in 0..MAX_CONSUME_ATTEMPTS {
         let slot = u32::from(inventory.get_selected_slot());
-        let expected = storage.get_item(slot)?;
-        if vanilla_key(&expected.get_registry_key().await) != Some(expected_id) {
-            return None;
-        }
-        let count = expected.get_count().await;
-        if count == 0 {
-            return None;
-        }
+        let (expected, count) = read_matching_slot(&storage, slot, expected_id).await?;
         let refund = expected.with_count(1).await;
         let replacement = decrement_replacement(&expected, count).await;
         match SlotEditBatch::new()
