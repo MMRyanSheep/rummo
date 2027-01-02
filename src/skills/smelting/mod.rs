@@ -1,7 +1,6 @@
 pub(crate) mod config;
 pub(crate) mod fuel_efficiency;
 pub(crate) mod second_smelt;
-pub(crate) mod understanding_the_art;
 
 use pumpkin_plugin_api::block_entity::{
     BlastingFurnaceBlockEntity, BlockEntityType, ContainerBlockEntity, FurnaceBlockEntity,
@@ -155,12 +154,7 @@ mod tests {
                 burn_times[(i as usize) % burn_times.len()],
             );
             let bonus = u32::from(second_smelt::roll(&config.second_smelt, smelting_lv));
-            let xp = understanding_the_art::boosted_exp(
-                &config.understanding_the_art,
-                smelting_lv,
-                ((i % 50) + 1) as f32,
-            );
-            acc = acc.wrapping_add(u64::from(burn) + u64::from(bonus) + xp as u64);
+            acc = acc.wrapping_add(u64::from(burn) + u64::from(bonus));
         }
         black_box(acc);
         println!(

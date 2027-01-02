@@ -8,7 +8,6 @@ mod entity_damage_event;
 mod entity_shoot_bow_event;
 mod entity_tame_event;
 mod furnace_burn_event;
-mod furnace_extract_event;
 mod furnace_smelt_event;
 mod inventory_click_event;
 mod inventory_close_event;
@@ -55,10 +54,6 @@ pub(crate) fn register_all(context: &Context, state: &Arc<PluginState>) {
     brewing_start_event::register(context, Arc::clone(state));
     furnace_burn_event::register(context, Arc::clone(state));
     furnace_smelt_event::register(context, Arc::clone(state));
-    // FIXME(pumpkin-upstream): Upstream `FurnaceExtractEvent` currently passes
-    // `exp_gained = 0.0` and ignores `event.set()`, so Understanding the Art
-    // does not take effect in-game yet.
-    furnace_extract_event::register(context, Arc::clone(state));
 }
 
 #[cfg(test)]

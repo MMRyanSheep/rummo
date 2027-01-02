@@ -62,9 +62,7 @@
 
 | 场景 | 操作 | 当前结果 |
 | --- | --- | --- |
-| 熔炉经验 | 有 Smelting 等级时取出烧好的物品，分别用左键和 Shift 点击 | |
-| 熔炉经验不串用 | 取出物品后立刻通过杀怪或附魔之瓶获得经验，确认没有额外加成 | |
-| 熔炉归属 | 放入原料和燃料后等待烧炼完成，确认 Smelting 经验归属正确 | |
+| 熔炉归属 | 放入原料和燃料后等待烧炼完成，确认 Smelting 归属（燃料增效、二次冶炼）生效 | |
 | 酿造归属 | 分别用点击、Shift 点击、数字键和拖拽放入材料，确认 Alchemy 经验归属正确 | |
 | 锻造窗口 | 修复一件装备并取出；关闭窗口时输入物品归还 | |
 | 分解窗口 | 分解一件装备并取出；关闭窗口时输入物品归还 | |
@@ -72,11 +70,13 @@
 | 战斗经验 | 剑、斧、重锤、长矛和空手各攻击一次，确认对应技能获得经验 | |
 | 插件重载 | 重启服务器，确认技能数据保留 | |
 
-## 阶段 1：SDK 0.3.1（WIT 0.2.1）
+## 阶段 1：SDK 0.3.1（WIT 0.2.1）— 已跳过
 
-- [ ] 升级依赖与 `Cargo.lock`，预计不改源码。
-- [ ] 更新 `README.md`、`AGENTS.md`、`.coderabbit.yaml` 中的版本号。
-- [ ] 确认熔炉绕过方案仍正常（此版本的事件顺序未变）。
+> 当前分支已直接切换到 WIT `0.3.0`（`feat/v0.3-plugin-api` @ `a9c9933`），按路线图约定跳过本阶段。
+
+- [-] ~~升级依赖与 `Cargo.lock`，预计不改源码。~~（跳过）
+- [-] ~~更新 `README.md`、`AGENTS.md`、`.coderabbit.yaml` 中的版本号。~~（跳过，已在阶段 2 直接更新为 WIT 0.3.0）
+- [-] ~~确认熔炉绕过方案仍正常（此版本的事件顺序未变）。~~（跳过）
 
 若 0.3 先发布，可跳过本阶段。
 
@@ -84,16 +84,12 @@
 
 ## 阶段 2：切换到 WIT 0.3.0
 
-- [ ] 依赖改为固定 `rev` 的 git 依赖；上游发版后换回 crates.io 精确版本。
-- [ ] **修复熔炉经验加成（必做）**，涉及 `furnace_extract_event.rs`、`player_exp_change_event.rs`、`furnace_tracker.rs`：
-  - 改在阻塞的 `InventoryClickEvent` 中，点击熔炉输出槽时写入标记；
-  - 在 `PlayerExpChangeEvent` 中消费；
-  - 在随后的 `FurnaceExtractEvent`、下一次点击和关闭窗口时清除；
-  - 补测试：先经验后取出的顺序、点击被取消、其他来源的经验不受影响。
-- [ ] 复查事件优先级。`BlockDropItem`、`EntityShootBow`、`ProjectileLaunch` 使用 `Highest`，会最后执行，符合预期；其余为 `Normal` 的阻塞处理器，要确认能否接受在其他插件取消事件之前运行。
-- [ ] 更新所有文档中的 WIT 版本，并在发布说明写明所需的最低服务器版本。
+- [x] 依赖改为固定 `rev` 的 git 依赖（`a9c9933ea5eccaca0c4aa6a481848c4fc3d43cad`）；上游发版后换回 crates.io 精确版本。
+- [x] **移除熔炉经验加成（Understanding the Art）及绕过方案**：上游 `FurnaceExtractEvent` 仍写死 `exp_gained = 0.0` 且事件顺序改为发经验后再触发提取事件，经维护者决定直接移除 `Understanding the Art` 子技能以及 `furnace_extract_event.rs`、`player_exp_change_event.rs`、`pending_extract` 追踪状态，不再维护点击串联经验的绕过逻辑。
+- [x] 复查事件优先级。`BlockDropItem`、`EntityShootBow`、`ProjectileLaunch` 使用 `Highest`，会最后执行，符合预期；将带持久化/世界副作用的阻塞处理器（`EntityDamage`、`EntityDamageByEntity`、`PlayerHarvestBlock`、`RightClickBlock`）提升至 `Highest`，避免在其他插件取消事件前误发经验或改写方块；其余无副作用的数值修正处理器（`BrewingStart`、`FurnaceBurn`）与自定义菜单点击处理器（`MenuInventoryClick`）保留 `Normal`。
+- [x] 更新所有文档中的 WIT 版本（`README.md`、`AGENTS.md`、`.coderabbit.yaml`），并在发布工作流（`release.yml`、`nightly.yml`、`canary.yml`）的发布说明写明所需的最低服务器版本（支持 WIT `pumpkin:plugin@0.3.0`）。
 
-**完成标准**：四条命令通过；插件能在 0.3 服务器加载；阶段 0 的基线逐项复测一致。
+**完成标准**：四条命令通过；插件能在 0.3 服务器加载；阶段 0 的基线逐项复测一致（游戏内验证待维护者执行）。
 
 ## 阶段 3：重构锻造与分解窗口
 
@@ -108,12 +104,12 @@
 | 改写共享库存刷新按钮 | `InventoryView::patch_display` |
 | 用窗口类型 `Generic9x3` 识别自家窗口 | 点击、关闭详情中的 `gui_id` / `view_id` |
 
-- [ ] 先迁移锻造，验证后再迁移分解，并提取共用部分。
-- [ ] 槽位策略必须在打开窗口前设置，归还槽必须为空，且窗口只能有一个查看者。
-- [ ] 处理 `TransactionError::Busy`：放弃本次操作并刷新，不能消耗材料。
-- [ ] 确认归还由服务器接管后，再删除 `pending_returns`。
+- [x] 先迁移锻造，验证后再迁移分解，并提取共用部分（`src/ui/chest_window.rs`，见 `d0b8e00` / `7128203`）。
+- [x] 槽位策略必须在打开窗口前设置，归还槽必须为空，且窗口只能有一个查看者。
+- [x] 处理 `TransactionError::Busy`：放弃本次操作并刷新，不能消耗材料。
+- [x] 确认归还由服务器接管后，再删除 `pending_returns`。
 
-**重点测试（防止丢失或复制物品）**：背包已满时关闭、锻造途中断线、死亡、窗口被替换、Shift 点击、数字键交换、拖拽、连点按钮。
+**重点测试（防止丢失或复制物品）**：背包已满时关闭、锻造途中断线、死亡、窗口被替换、Shift 点击、数字键交换、拖拽、连点按钮（待维护者游戏内验证）。
 
 **完成标准**：上述场景物品守恒；两个窗口不再自行实现归还逻辑。
 
@@ -158,7 +154,6 @@ rummo 侧代码大多已写好，只是从未在游戏内生效：
 | 问题 | 影响 | 建议 |
 | --- | --- | --- |
 | 玩家射箭和射弩不触发 `EntityShootBowEvent`（弩目前只有怪物会触发） | Archery、Crossbows 经验不生效 | 向上游提 issue 或 PR |
-| `FurnaceExtractEvent` 的 `exp_gained` 恒为 `0.0` | 熔炉经验仍需绕过 | 向上游提 issue 或 PR |
 | `EntityDamageByEntityEvent.cause` 是调试格式字符串 | 战斗归因依赖字符串解析，上游改名即失效 | 提议改为 `damage-type` 类型 |
 | 附魔 `exclusive_set` 只存储、不校验 | 自动熔炼的互斥只在 rummo 窗口内有效 | 提议接入铁砧与附魔台 |
 

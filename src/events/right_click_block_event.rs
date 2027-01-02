@@ -22,7 +22,12 @@ const CRACK_VOLUME: f32 = 1.0;
 const CRACK_PITCH: f32 = 1.0;
 
 pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
-    context.register_event_handler(RightClickBlock { state }, EventPriority::Normal, true);
+    context.register_event_handler(
+        RightClickBlock { state },
+        // Run after region protection plugins cancel block interaction before mutating blocks or opening GUIs.
+        EventPriority::Highest,
+        true,
+    );
 }
 
 struct RightClickBlock {

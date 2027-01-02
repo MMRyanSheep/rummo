@@ -14,7 +14,8 @@ pub(crate) fn register(context: &Context, state: Arc<PluginState>) {
     let harvest_exp = build_harvest_table(&state.block_experience);
     context.register_event_handler(
         PlayerHarvestBlock { harvest_exp, state },
-        EventPriority::Normal,
+        // Match BlockDropItemEvent: run after protection plugins cancel harvesting.
+        EventPriority::Highest,
         true,
     );
 }

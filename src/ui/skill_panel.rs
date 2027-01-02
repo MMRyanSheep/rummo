@@ -1217,17 +1217,6 @@ fn smelting_sections(
     level: u32,
     config: &SmeltingConfig,
 ) -> (Vec<SubSkillEntry>, Vec<StatEntry>) {
-    let understanding_the_art = if level < config.understanding_the_art.unlock_level {
-        SubSkillEntry::Locked {
-            unlock_level: config.understanding_the_art.unlock_level,
-        }
-    } else {
-        passive_sub_skill(
-            messages,
-            "skill_panel.sub_skill.understanding_the_art.name",
-            "skill_panel.sub_skill.understanding_the_art.description",
-        )
-    };
     let fuel_efficiency = if level < config.fuel_efficiency.unlock_level {
         SubSkillEntry::Locked {
             unlock_level: config.fuel_efficiency.unlock_level,
@@ -1250,20 +1239,13 @@ fn smelting_sections(
             "skill_panel.sub_skill.second_smelt.description",
         )
     };
-    let sub_skills = vec![understanding_the_art, fuel_efficiency, second_smelt];
+    let sub_skills = vec![fuel_efficiency, second_smelt];
 
-    let xp_multiplier =
-        smelting::understanding_the_art::exp_multiplier(&config.understanding_the_art, level);
     let burn_multiplier =
         smelting::fuel_efficiency::burn_time_multiplier(&config.fuel_efficiency, level);
     let second_smelt_chance =
         smelting::second_smelt::chance(&config.second_smelt, level) * PERCENT_SCALE;
     let stats = vec![
-        stat_kv(
-            messages,
-            "skill_panel.stat.smelting_xp_multiplier",
-            format!("{xp_multiplier:.2}x"),
-        ),
         stat_kv(
             messages,
             "skill_panel.stat.fuel_efficiency_multiplier",
@@ -2433,7 +2415,7 @@ mod tests {
         let en = Messages::bundled("en_us");
         let zh = Messages::bundled("zh_cn");
 
-        // Level 1: Fuel Efficiency (unlock 10) is locked; Understanding the Art and Second Smelt are unlocked.
+        // Level 1: Fuel Efficiency (unlock 10) is locked; Second Smelt is unlocked.
         let info_lv1 = ChildSkillInfo {
             player_uuid: 1,
             skill_id: ChildSkillType::Smelting.id(),
@@ -2450,16 +2432,15 @@ mod tests {
                 "XP GAIN: Gains levels from Parent Skills",
                 "Child Lv. 1: Mining(Lv.1), Forging(Lv.2)",
                 "[]=====[] Sub-Skills []=====[]",
-                "@Understanding the Art @??? @Second Smelt",
+                "@??? @Second Smelt",
                 "[]=====[] Stats []=====[]",
-                "Furnace XP Multiplier: 1.03x",
                 "Fuel Efficiency: 1.00x",
                 "Second Smelt Chance: 1.00%",
             ]
         );
         let lv1_groups = hover_groups(&panel_lv1);
         assert_eq!(
-            tooltip_plain_lines(lv1_groups[1].1),
+            tooltip_plain_lines(lv1_groups[0].1),
             vec!["???", "-=[LOCKED]=-", "", "Level Requirement: 10"]
         );
 
@@ -2472,11 +2453,7 @@ mod tests {
         };
         let panel_lv50 =
             build_child_skill_panel(&en, ChildSkillType::Smelting, &info_lv50, &context);
-        assert!(
-            plain_lines(&panel_lv50)
-                .contains(&"@Understanding the Art @Fuel Efficiency @Second Smelt".to_owned())
-        );
-        assert!(plain_lines(&panel_lv50).contains(&"Furnace XP Multiplier: 2.50x".to_owned()));
+        assert!(plain_lines(&panel_lv50).contains(&"@Fuel Efficiency @Second Smelt".to_owned()));
         assert!(plain_lines(&panel_lv50).contains(&"Fuel Efficiency: 2.50x".to_owned()));
         assert!(plain_lines(&panel_lv50).contains(&"Second Smelt Chance: 50.00%".to_owned()));
 
@@ -2498,9 +2475,8 @@ mod tests {
                 "经验来源: 从主技能获取等级",
                 "子等级 Lv.100 : 挖矿(Lv.100), 锻造(Lv.100)",
                 "[]=====[] 子技能 []=====[]",
-                "@冶炼之道 @燃料增效 @二次冶炼",
+                "@燃料增效 @二次冶炼",
                 "[]=====[] 统计 []=====[]",
-                "熔炉经验倍率: 4.00x",
                 "燃料燃烧倍率: 4.00x",
                 "二次冶炼概率: 100.00%",
             ]
