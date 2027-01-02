@@ -4,13 +4,13 @@ use std::pin::pin;
 
 use pumpkin_plugin_api::Player;
 use pumpkin_plugin_api::world::EquipmentSlot;
-use serde::Deserialize;
 
 use crate::async_batch::run_concurrent_pinned;
 
 /// Per-skill configuration for Limit Break trigger chance and armor durability damage scaling.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-#[serde(default)]
+///
+/// Each skill defines and passes its own hardcoded `LimitBreakConfig` explicitly.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LimitBreakConfig {
     /// Minimum skill level required to trigger Limit Break (inclusive).
     pub(crate) unlock_level: u32,
@@ -24,55 +24,6 @@ pub(crate) struct LimitBreakConfig {
     pub(crate) base_damage: f32,
     /// Additional armor durability loss per skill level up to `max_level`.
     pub(crate) damage_per_level: f32,
-}
-
-impl Default for LimitBreakConfig {
-    fn default() -> Self {
-        Self {
-            unlock_level: 1,
-            max_level: 100,
-            base_chance: 0.0,
-            max_chance: 0.325,
-            base_damage: 0.0,
-            damage_per_level: 3.0,
-        }
-    }
-}
-
-impl LimitBreakConfig {
-    /// Validates config fields for skill TOML loaders, prefixing error messages with `section`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Used by skill configs that embed LimitBreakConfig"
-        )
-    )]
-    pub(crate) fn validate(&self, section: &str) -> std::result::Result<(), String> {
-        if self.unlock_level == 0 {
-            return Err(format!("{section}.unlock_level of at least 1"));
-        }
-        if self.max_level < self.unlock_level {
-            return Err(format!(
-                "{section}.max_level of at least {section}.unlock_level"
-            ));
-        }
-        if !(0.0..=1.0).contains(&self.base_chance) {
-            return Err(format!("{section}.base_chance from 0.0 to 1.0"));
-        }
-        if !(self.base_chance..=1.0).contains(&self.max_chance) {
-            return Err(format!(
-                "{section}.max_chance from {section}.base_chance to 1.0"
-            ));
-        }
-        if !self.base_damage.is_finite() || self.base_damage < 0.0 {
-            return Err(format!("a finite non-negative {section}.base_damage"));
-        }
-        if !self.damage_per_level.is_finite() || self.damage_per_level < 0.0 {
-            return Err(format!("a finite non-negative {section}.damage_per_level"));
-        }
-        Ok(())
-    }
 }
 
 const ARMOR_SLOTS: [EquipmentSlot; 4] = [
@@ -161,8 +112,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scales_default_curve_to_level_100() {
-        let config = LimitBreakConfig::default();
+    fn scales_linearly_to_max_level() {
+        let config = LimitBreakConfig {
+            unlock_level: 1,
+            max_level: 100,
+            base_chance: 0.0,
+            max_chance: 0.325,
+            base_damage: 0.0,
+            damage_per_level: 3.0,
+        };
 
         assert_eq!(chance(&config, 0), 0.0);
         assert_eq!(chance(&config, 1), 0.0);
@@ -186,7 +144,6 @@ mod tests {
             base_damage: 10.0,
             damage_per_level: 1.5,
         };
-        assert!(config.validate("limit_break").is_ok());
 
         assert_eq!(chance(&config, 19), 0.0);
         assert!((chance(&config, 20) - 0.10).abs() < 1e-9);
@@ -211,16 +168,18 @@ mod tests {
             base_damage: 40.0,
             damage_per_level: 0.0,
         };
-        assert!(flat.validate("limit_break").is_ok());
         assert_eq!(chance(&flat, 49), 0.0);
         assert!((chance(&flat, 50) - 0.25).abs() < 1e-9);
         assert_eq!(durability_loss(&flat, 49), 0);
         assert_eq!(durability_loss(&flat, 50), 40);
 
         let nan_config = LimitBreakConfig {
+            unlock_level: 1,
+            max_level: 100,
             base_chance: f64::NAN,
+            max_chance: 0.325,
+            base_damage: 0.0,
             damage_per_level: f32::NAN,
-            ..LimitBreakConfig::default()
         };
         assert_eq!(chance(&nan_config, 50), 0.0);
         assert_eq!(durability_loss(&nan_config, 50), 0);
@@ -233,36 +192,5 @@ mod tests {
         assert!(should_trigger(0.25, 0.249));
         assert!(!should_trigger(0.25, 0.25));
         assert!(!should_trigger(0.25, 0.75));
-    }
-
-    #[test]
-    fn validates_and_deserializes_limit_break_config() {
-        let partial: LimitBreakConfig =
-            toml::from_str("unlock_level = 10\nmax_chance = 0.4\n").unwrap();
-        assert!(partial.validate("limit_break").is_ok());
-        assert_eq!(partial.unlock_level, 10);
-        assert_eq!(partial.max_level, 100);
-        assert_eq!(partial.base_chance, 0.0);
-        assert_eq!(partial.max_chance, 0.4);
-        assert_eq!(partial.base_damage, 0.0);
-        assert_eq!(partial.damage_per_level, 3.0);
-
-        for invalid in [
-            "unlock_level = 0",
-            "unlock_level = 50\nmax_level = 40",
-            "base_chance = -0.1",
-            "base_chance = 1.1",
-            "base_chance = nan",
-            "base_chance = 0.5\nmax_chance = 0.3",
-            "max_chance = 1.1",
-            "max_chance = inf",
-            "base_damage = -1.0",
-            "base_damage = nan",
-            "damage_per_level = -0.5",
-            "damage_per_level = inf",
-        ] {
-            let parsed: LimitBreakConfig = toml::from_str(invalid).unwrap();
-            assert!(parsed.validate("limit_break").is_err(), "{invalid}");
-        }
     }
 }

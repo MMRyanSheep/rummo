@@ -67,4 +67,18 @@ mod tests {
         assert!(!is_axe("minecraft:diamond_sword"));
         assert!(!is_axe("custom:iron_axe"));
     }
+
+    #[test]
+    fn armor_impact_scales_to_level_100() {
+        assert_eq!(limit_break::chance(&ARMOR_IMPACT, 0), 0.0);
+        assert_eq!(limit_break::chance(&ARMOR_IMPACT, 1), 0.0);
+        assert!((limit_break::chance(&ARMOR_IMPACT, 100) - 0.325).abs() < 1e-9);
+        assert!((limit_break::chance(&ARMOR_IMPACT, u32::MAX) - 0.325).abs() < 1e-9);
+
+        assert_eq!(limit_break::durability_loss(&ARMOR_IMPACT, 0), 0);
+        assert_eq!(limit_break::durability_loss(&ARMOR_IMPACT, 1), 3);
+        assert_eq!(limit_break::durability_loss(&ARMOR_IMPACT, 50), 150);
+        assert_eq!(limit_break::durability_loss(&ARMOR_IMPACT, 100), 300);
+        assert_eq!(limit_break::durability_loss(&ARMOR_IMPACT, u32::MAX), 300);
+    }
 }
